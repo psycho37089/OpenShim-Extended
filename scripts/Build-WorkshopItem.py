@@ -13,13 +13,22 @@ auto-copy and OpenShim's own updater/asset-sync understand it:
     openshim/renderer/enhanced/...   renderer asset set (source side)
     OpenShimPayload/ui/...           customWidgets asset set (source side)
 """
+import argparse
 import hashlib, os, shutil, sys
 
-DESKTOP = r"C:/Users/giova/Desktop"
-GAME = r"D:/SteamLibrary/steamapps/common/Battlezone 98 Redux"
-REPO = r"C:/Users/giova/Documents/Craft Anything/battlezone-98-redux/reference/OpenShim"
-CRITEM = r"D:/SteamLibrary/steamapps/workshop/content/301650/3686673790"
-OUT = os.path.join(DESKTOP, "OpenShim-Workshop")
+parser = argparse.ArgumentParser(description="Build the OpenShim Workshop upload folder.")
+parser.add_argument("--repo", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                    help="OpenShim repo root (default: parent of this script)")
+parser.add_argument("--game", default=r"D:/SteamLibrary/steamapps/common/Battlezone 98 Redux")
+parser.add_argument("--cr-item", default=r"D:/SteamLibrary/steamapps/workshop/content/301650/3686673790",
+                    help="installed Campaign Reimagined item (supplies bzfile_replace_helper.exe/bzfile.dll)")
+parser.add_argument("--out", default=os.path.join(os.path.expanduser("~"), "Desktop", "OpenShim-Workshop"))
+args = parser.parse_args()
+
+GAME = args.game
+REPO = args.repo
+CRITEM = args.cr_item
+OUT = args.out
 ITEM = os.path.join(OUT, "openshim")
 VERSION = "1.0.0.91"
 
