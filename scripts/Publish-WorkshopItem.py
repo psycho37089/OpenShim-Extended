@@ -1,4 +1,4 @@
-"""Publish or update the OpenShim Workshop item through the running Steam client.
+r"""Publish or update the OpenShim Workshop item through the running Steam client.
 
 Why not the official "Battlezone 98 Redux - Uploader Tool"? It refuses any
 content folder with subfolders other than language overrides (".otf, .des,
