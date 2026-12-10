@@ -377,6 +377,17 @@ namespace BZROpenShim
             const Policy::Redirect* entry = Policy::RedirectForImport(name);
             if (!g_RedirectEnabled || !entry)
                 return false;
+            // The Enhanced copy swaps in en-* techniques and a BC4 (ATI1)
+            // team map - a DX10 texture format the D3D9 and GL renderers
+            // cannot create. On a DX9 run the profile falls back to Redux
+            // while `enhancedResourcesReady` still reports true (the
+            // resources themselves are format-compatible), so the redirect
+            // fired anyway: every BZBase material then failed on the team
+            // map and every mesh that inherits it stayed invisible
+            // ("could not load avtank.mesh"). Follow the *effective*
+            // profile, like the other Enhanced-only paths do.
+            if (RenderProfiles::Exports::GetEffectiveRenderProfile() != RenderProfiles::Abi::kProfileEnhanced)
+                return false;
             const char* file = entry->payloadFile;
 
             Policy::RedirectInputs in;

@@ -188,6 +188,10 @@ namespace BZROpenShim
         LiveEngineToggle,   // plain runtime flags (hop-out alert, satellite
                             // visibility, sun flashbang) that re-read with no
                             // patch site or hook install behind them
+        AiPlanScale,        // AiPlanScale::RequestReload re-reads [Gameplay]
+                            // AIPlanScale and re-scales the live plans
+        TeamRegen,          // TeamRegen::RequestReload re-reads PilotRegen /
+                            // ScrapRegen and resets the accumulators
         ReadOnNextUse,      // saved now; the feature reads the key when its
                             // next user action occurs
         RestartRequired,    // no live path; takes effect next launch

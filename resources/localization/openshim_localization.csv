@@ -320,6 +320,20 @@ openshim_opt:AutoGroupNewUnits:label~Auto Group~Groupe auto~Auto-Gruppe~Grupo au
 openshim_opt:AutoGroupNewUnits:desc~New Recycler or Factory units join an F1-F7 group: the first same-type group under 10, else the first empty one. Scavengers, constructors and pilots are skipped. Single player only.~Les unitйs construites par votre Recycleur ou Usine rejoignent un groupe sur F1-F7 : le premier groupe oщ toutes les unitйs sont du mкme type et en nombre infйrieur а 10, sinon le premier groupe vide. Pilleurs, constructeurs et pilotes sont exclus. Solo uniquement.~Einheiten, die Ihr Recycler oder Ihre Fabrik baut, treten einer Gruppe auf F1-F7 bei: der ersten Gruppe, in der alle Einheiten gleichen Typs sind und weniger als 10 stehen, sonst der ersten leeren. Scavenger, Konstruktoren und Piloten sind ausgenommen. Nur Einzelspieler.~Las unidades que construye tu Reciclador o Fбbrica se unen a un grupo de F1-F7: el primer grupo donde todas las unidades son del mismo tipo y hay menos de 10, o si no el primer grupo vacнo. Se excluyen recolectores, constructores y pilotos. Solo un jugador.~Le unitа costruite dal tuo Riciclatore o dalla tua Fabbrica entrano in un gruppo F1-F7: il primo gruppo in cui tutte le unitа sono dello stesso tipo e sono meno di 10, altrimenti il primo gruppo vuoto. Spazzini, costruttori e piloti esclusi. Solo giocatore singolo.~Юниты, построенные Переработчиком или Заводом, входят в группу на F1-F7: первую, где все юниты одного типа и их меньше 10, иначе первую пустую. Мусорщики, конструкторы и пилоты исключены. Только одиночная игра.~As unidades que sua Recicladora ou Fбbrica constrуi entram num grupo em F1-F7: o primeiro grupo em que todas as unidades sгo do mesmo tipo e hб menos de 10, senгo o primeiro grupo vazio. Coletores, construtores e pilotos ficam de fora. Somente um jogador.
 openshim_opt:ExtendedUnitCap:label~Extended Unit Cap~Limite d'unitйs йtendue~Erweitertes Einheitenlimit~Lнmite de unidades ampliado~Limite unitа esteso~Расширенный лимит юнитов~Limite de unidades ampliado
 openshim_opt:ExtendedUnitCap:desc~Build more than 10 offensive units: past the 10 Offense slots, a unit builds only if it can join a same-type F1-F7 group under 10, or an empty one. Turns Auto Group on too. Single player only.~Construisez plus de 10 unitйs offensives. Au-delа des 10 emplacements du menu Attaque, une nouvelle unitй n'est construite que si elle peut rejoindre un groupe F1-F7 de son type comptant moins de 10 unitйs, ou un groupe vide ; active aussi Groupe auto. Solo uniquement.~Mehr als 10 Angriffseinheiten bauen. Ьber die 10 Plдtze des Angriffsmenьs hinaus wird eine neue Einheit nur gebaut, wenn sie einer F1-F7-Gruppe ihres Typs mit weniger als 10 Einheiten oder einer leeren Gruppe beitreten kann; schaltet auch Auto-Gruppe ein. Nur Einzelspieler.~Construye mбs de 10 unidades ofensivas. Superadas las 10 casillas del menъ Ataque, una unidad nueva solo se construye si puede unirse a un grupo F1-F7 de su tipo con menos de 10, o a un grupo vacнo; activa tambiйn Grupo automбtico. Solo un jugador.~Costruisci piщ di 10 unitа offensive. Oltre i 10 slot del menu Attacco, una nuova unitа viene costruita solo se puт unirsi a un gruppo F1-F7 del suo tipo con meno di 10 unitа, o a un gruppo vuoto; attiva anche Gruppo Auto. Solo giocatore singolo.~Стройте больше 10 боевых юнитов. Сверх 10 ячеек меню атаки новый юнит строится, только если он может войти в группу F1-F7 своего типа, где меньше 10 юнитов, или в пустую группу; также включает авто-группу. Только одиночная игра.~Construa mais de 10 unidades ofensivas. Alйm dos 10 espaзos do menu Ataque, uma nova unidade sу й construнda se puder entrar num grupo F1-F7 do seu tipo com menos de 10, ou num grupo vazio; ativa tambйm Auto Grupo. Apenas um jogador.
+openshim_opt:ExtendedBuildingCap:label~Extended Building Cap~~~~~~
+openshim_opt:ExtendedBuildingCap:desc~Build more than 10 of any structure type (power, comm, repair, supply, silo, barracks, gun tower). Past the 10 slots the entry stays enabled and the extra structures carry no team slot; the engine's "has a barracks/silo/pad" checks are answered from the live structures instead. Single player only.~~~~~~
+openshim_opt:AIPlanScale:label~AI Plan Scale~~~~~~
+openshim_opt:AIPlanScale:desc~Multiplies the AI's own construction plan (the .aip NUMBER_TO_HAVE / NUMBER_TO_BUILD amounts), so the enemy can want past ten like your extended caps: 3 turns inst01's six gun towers into eighteen and its five tanks into fifteen. Unique items (a Recycler) keep their count. Single player only.~~~~~~
+openshim_opt:PilotRegen:label~Pilot Regen~~~~~~
+openshim_opt:PilotRegen:desc~Pilots regenerate over time up to the team pilot limit, and each barracks makes it faster (PilotRegenSeconds, default 20 s per pilot per barracks). Both the player and the AI get it. Single player only.~~~~~~
+openshim_opt:ScrapRegen:label~Scrap Regen~~~~~~
+openshim_opt:ScrapRegen:desc~Scrap regenerates over time up to the team scrap cap, faster for every geyser a recycler, factory or armory of that team stands on (ScrapRegenSeconds, default 20 s per scrap; ScrapRegenGeyserRadius, default 60 m). Scavengers behave as stock. Both the player and the AI get it. Single player only.~~~~~~
+openshim_opt:PilotRegenSeconds:label~Pilot Regen Speed~~~~~~
+openshim_opt:PilotRegenSeconds:desc~Seconds per pilot per barracks. Lower is faster: 20 s means one barracks adds a pilot every 20 seconds, five barracks one every 4 s.~~~~~~
+openshim_opt:ScrapRegenSeconds:label~Scrap Regen Speed~~~~~~
+openshim_opt:ScrapRegenSeconds:desc~Seconds per one scrap, per geyser in use: the same steps as Pilot Regen Speed. 20 s means two geysers add one scrap every 10 seconds, up to the team's scrap cap.~~~~~~
+openshim_opt:ScrapRegenGeyserRadius:label~Scrap Regen Range~~~~~~
+openshim_opt:ScrapRegenGeyserRadius:desc~How close a recycler, factory or armory must stand to a geyser for that geyser to count as in use. Raise it if a deployed structure stands further from its geyser.~~~~~~
 openshim_opt:GroupMemberMenu:label~Group Member Menu~Menu des membres du groupe~Gruppenmitglieder-Menь~Menъ de miembros del grupo~Menu membri del gruppo~Меню состава группы~Menu de membros do grupo
 openshim_opt:GroupMemberMenu:desc~Press a group's F-key twice to list its units on keys 1-0. Ctrl turns Offense, Defense and Utility into "All ..."; with Extended Unit Cap, Ctrl+Offense selects grouped units. Single player only.~Appuyez une seconde fois sur la touche F d'un groupe pour lister ses unitйs sur les touches 1-0 du menu des unitйs. Ctrl enfoncй, les libellйs Attaque, Dйfense et Utilitaire deviennent « Tous ... » ; avec Limite d'unitйs йtendue, Ctrl+Attaque sйlectionne aussi les unitйs groupйes au-delа des 10 emplacements. Solo uniquement.~Drьcken Sie die F-Taste einer Gruppe ein zweites Mal, um ihre Einheiten im Einheitenmenь auf den Tasten 1-0 aufzulisten. Mit gehaltener Strg-Taste lauten die Bezeichnungen Angriff, Verteidigung und Versorgung "Alle ..."; mit Erweitertem Einheitenlimit wдhlt Strg+Angriff auch gruppierte Einheiten ьber die 10 Plдtze hinaus. Nur Einzelspieler.~Pulsa por segunda vez la tecla F de un grupo para listar sus unidades en las teclas 1-0 del menъ de unidades. Con Ctrl pulsado, las etiquetas Ataque, Defensa y Utilidad dicen "Todo ..."; con Lнmite de unidades ampliado, Ctrl+Ataque tambiйn selecciona las unidades agrupadas mбs allб de las 10 casillas. Solo un jugador.~Premi una seconda volta il tasto F di un gruppo per elencarne le unitа sui tasti 1-0 del menu unitа. Tenendo premuto Ctrl, le etichette Attacco, Difesa e Supporto diventano "Tutti ..."; con Limite unitа esteso, Ctrl+Attacco seleziona anche le unitа raggruppate oltre i 10 slot. Solo giocatore singolo.~Нажмите клавишу F группы второй раз, чтобы вывести её юнитов на клавиши 1-0 в меню юнитов. При зажатом Ctrl надписи Атака, Оборона и Поддержка читаются как "Все ..."; с расширенным лимитом юнитов Ctrl+Атака также выбирает юнитов из групп сверх 10 ячеек. Только одиночная игра.~Prima a tecla F de um grupo uma segunda vez para listar as suas unidades nas teclas 1-0 do menu de unidades. Com Ctrl premido, os rуtulos Ataque, Defesa e Utilidade passam a "Todos ..."; com Limite de unidades ampliado, Ctrl+Ataque tambйm seleciona as unidades agrupadas alйm dos 10 espaзos. Apenas um jogador.
 openshim_opt:GroupStrip:label~Group Strip~Bandeau groupes~Gruppenleiste~Barra de grupos~Barra Gruppi~Полоса групп~Faixa de Grupos
@@ -630,6 +644,20 @@ openshim_value:500~500~500~500~500~500~500~500
 openshim_value:Gold~Gold~~~~~~
 openshim_value:All teams~All teams~Toutes йquipes~Alle Teams~Todos equipos~Tutti i team~Все команды~Todos os times
 openshim_value:AI teams only~AI teams only~Йquipes IA~Nur KI-Teams~Solo equipos IA~Solo team IA~Только ИИ~Sу times de IA
+openshim_value:Off (1x)~Off (1x)~~~~~~
+openshim_value:4x~4x~~~~~~
+openshim_value:5x~5x~~~~~~
+openshim_value:10 s~10 s~~~~~~
+openshim_value:15 s~15 s~~~~~~
+openshim_value:20 s~20 s~~~~~~
+openshim_value:30 s~30 s~~~~~~
+openshim_value:45 s~45 s~~~~~~
+openshim_value:60 s~60 s~~~~~~
+openshim_value:30 m~30 m~~~~~~
+openshim_value:45 m~45 m~~~~~~
+openshim_value:60 m~60 m~60 m~60 m~60 m~60 m~60 м~60 m
+openshim_value:90 m~90 m~90 m~90 m~90 m~90 m~90 м~90 m
+openshim_value:120 m~120 m~120 m~120 m~120 m~120 m~120 м~120 m
 openshim_value:Key + Shift Menu~Key + Shift Menu~Touche + menu Shift~Taste + Shift-Menь~Tecla + menъ Shift~Tasto + Menu Maiusc~Клавиша + меню Shift~Tecla + Menu Shift
 openshim_value:Key Only~Key Only~Touche seule~Nur Taste~Solo tecla~Solo Tasto~Только клавиша~Sу Tecla
 openshim_value:Wedge~Wedge~~~~~~
@@ -641,7 +669,6 @@ openshim_value:Enemy teams only~Enemy teams only~Йquipes ennemies~Nur Feind-Team
 openshim_value:My team only~My team only~Mon йquipe~Nur mein Team~Solo mi equipo~Solo il mio team~Только моя команда~Sу meu time
 openshim_value:0.5x~0.5x~~~~~~
 openshim_value:1x~1x~~~~~~
-openshim_value:4x~4x~~~~~~
 openshim_value:Orange~Orange~Orange~Orange~Naranja~Arancio~Оранжевый~Laranja
 openshim_value:Purple~Purple~Violet~Lila~Morado~Viola~Фиолетовый~Roxo
 openshim_value:Teal~Teal~Sarcelle~Tьrkis~Verde azul~Acqua~Бирюзовый~Verde-azulado
@@ -650,9 +677,6 @@ openshim_value:Focused~Focused~Ciblй~Fokussiert~Enfocado~Stretto~Узкий~Focado
 openshim_value:Wide~Wide~Large~Breit~Ancho~Largo~Широкий~Largo
 openshim_value:Natural~Natural~Naturel~Natьrlich~Natural~Naturale~Естеств.~Natural
 openshim_value:Automatic~Automatic~Automatique~Automatisch~Automбtico~Automatica~Авто~Automбtico
-openshim_value:60 m~60 m~60 m~60 m~60 m~60 m~60 м~60 m
-openshim_value:90 m~90 m~90 m~90 m~90 m~90 m~90 м~90 m
-openshim_value:120 m~120 m~120 m~120 m~120 m~120 m~120 м~120 m
 openshim_value:180 m~180 m~180 m~180 m~180 m~180 m~180 м~180 m
 openshim_value:250 m~250 m~250 m~250 m~250 m~250 m~250 м~250 m
 openshim_value:Past 50 m~Past 50 m~Au-delа 50 m~Ab 50 m~Mбs de 50 m~Oltre 50 m~Свыше 50 m~Alйm de 50 m
@@ -698,6 +722,7 @@ openshim_ui:row:ScreenFX:label~Screen FX~~~~~~
 openshim_ui:row:DebrisGibs:label~Debris & Gibs~~~~~~
 openshim_ui:row:Ranges:label~Ranges~~~~~~
 openshim_ui:row:Lobby:label~Lobby~~~~~~
+openshim_ui:row:OpenShimFeatures:label~OpenShim Features~~~~~~
 openshim_cat:Video:name~Video~Vidйo~Video~Vнdeo~Video~Видео~Vнdeo
 openshim_cat:Video:title~VIDEO~VIDЙO~VIDEO~VНDEO~VIDEO~ВИДЕО~VНDEO
 openshim_cat:Video:blurb~Renderer, render profile, the DX11 Enhanced passes, shadows and terrain; visual effects open from here.~Moteur de rendu, profil de rendu, passes DX11 Enhanced, ombres et terrain ; les effets visuels s'ouvrent d'ici.~Renderer, Render-Profil, die DX11-Enhanced-Durchgдnge, Schatten und Gelдnde; visuelle Effekte цffnen sich von hier.~Renderizador, perfil grбfico, las pasadas DX11 Mejorado, sombras y terreno; desde aquн se abren los efectos visuales.~Renderer, profilo grafico, passaggi DX11 Enhanced, ombre e terreno; da qui si aprono gli effetti visivi.~Рендерер, профиль графики, проходы DX11 Enhanced, тени и местность; отсюда открываются визуальные эффекты.~Renderizador, perfil grбfico, os passes DX11 Enhanced, sombras e terreno; os efeitos visuais abrem a partir daqui.
@@ -773,6 +798,9 @@ openshim_cat:Ranges:blurb~Weapon, radar, mine and artillery range rings, arc lab
 openshim_cat:Lobby:name~Lobby~~~~~~
 openshim_cat:Lobby:title~LOBBY~~~~~~
 openshim_cat:Lobby:blurb~Map list filters, lobby readouts, ban button, briefing, persistent mutes and MP setup screen.~~~~~~
+openshim_cat:OpenShim:name~OpenShim~~~~~~
+openshim_cat:OpenShim:title~OPENSHIM FEATURES~~~~~~
+openshim_cat:OpenShim:blurb~The features this shim adds beyond the stock game: unit and building caps, the AI's plan scale, rally points and the group controls.~~~~~~
 ~~~~~~~
 openshim_ui:bans_unnamed~(unnamed)~(sans nom)~(unbenannt)~(sin nombre)~(senza nome)~(без имени)~(sem nome)
 openshim_ui:bans_confirm~Confirm~Confirmer~Bestдtigen~Confirmar~Conferma~Подтвердить~Confirmar
@@ -816,6 +844,7 @@ openshim_ui:row:ScreenFX:desc~Screen-space ambient occlusion and the cinematic l
 openshim_ui:row:DebrisGibs:desc~Destruction chunks, shell casings, skinned person gibs, gore and mesh-accurate impacts.~~~~~~
 openshim_ui:row:Ranges:desc~Weapon, radar, mine and artillery range rings, arc labels and command/radar pings.~~~~~~
 openshim_ui:row:Lobby:desc~Map list filters, lobby readouts, ban button, briefing, persistent mutes and MP setup screen.~~~~~~
+openshim_ui:row:OpenShimFeatures:desc~Everything this shim adds on top of the stock game: the unit and building caps, the AI plan scale, rally points and the group controls.~~~~~~
 openshim_ui:render_profile_dx9_desc~Enhanced requires DX11; on DX9 it falls back to Redux (Stock). Retro and Redux work on both. Your choice is kept for DX11.~Enhanced nйcessite DX11 ; sous DX9 il revient а Redux (Stock). Retro et Redux fonctionnent sur les deux. Votre choix est conservй pour DX11.~Enhanced benцtigt DX11; unter DX9 fдllt es auf Redux (Standard) zurьck. Retro und Redux laufen auf beiden. Ihre Wahl bleibt fьr DX11 erhalten.~Mejorado requiere DX11; en DX9 recurre a Redux (Original). Retro y Redux funcionan en ambos. Tu elecciуn se conserva para DX11.~Enhanced richiede DX11; su DX9 ripiega su Redux (Originale). Retro e Redux funzionano su entrambi. La tua scelta resta per DX11.~Enhanced требует DX11; на DX9 он переключается на Redux (Stock). Retro и Redux работают на обоих. Ваш выбор сохраняется для DX11.~Enhanced exige DX11; no DX9 volta para Redux (Original). Retro e Redux funcionam nos dois. Sua escolha й mantida para o DX11.
 openshim_ui:category_hint~Click a value to change it. Point at a setting to read what it does.~Cliquez sur une valeur pour la changer. Pointez un rйglage pour lire son effet.~Klicken Sie auf einen Wert, um ihn zu дndern. Zeigen Sie auf eine Einstellung, um ihre Wirkung zu lesen.~Haz clic en un valor para cambiarlo. Apunta a un ajuste para leer quй hace.~Clicca un valore per cambiarlo. Punta un'impostazione per leggere cosa fa.~Нажмите на значение, чтобы изменить его. Наведите на параметр, чтобы прочитать, что он делает.~Clique em um valor para alterб-lo. Aponte para uma opзгo para ver o que ela faz.
 openshim_ui:restart_note~* Takes effect after restarting Battlezone.~* Prend effet aprиs le redйmarrage de Battlezone.~* Wirkt nach einem Neustart von Battlezone.~* Surte efecto tras reiniciar Battlezone.~* Ha effetto dopo il riavvio di Battlezone.~* Вступает в силу после перезапуска Battlezone.~* Vale apуs reiniciar o Battlezone.
@@ -1049,3 +1078,5 @@ openshim_ui:skirmish_launch~LAUNCH~~~~~~
 openshim_ui:skirmish_button~SKIRMISH~~~~~~
 openshim_ui:unit_loadouts_stock~Stock~~~~~~
 openshim_ui:unit_loadouts_more~More~~~~~~
+openshim_ui:unit_page_badge~PAGE 2/2~~~~~~
+openshim_ui:unit_page_alt_label~Change Page~~~~~~

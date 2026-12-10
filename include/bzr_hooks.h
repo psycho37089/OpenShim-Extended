@@ -227,6 +227,9 @@ namespace BZROpenShim
     bool SetCoopProductionSharingNetworkAllowed(bool allowed);
     void ResetCoopProductionSharing();
     void TickCoopProductionSharing();
+    // team_regen.cpp: Team::AddScrap's entry is detoured by the co-op module,
+    // so a guard check on the stock prologue fails; route income through it.
+    bool CoopProductionAddScrap(void* team, int amount);
     bool SetAiStrandedCreditAllowedInNetworkFromBridge(bool allowed);
     bool SetHowitzerVolleyEnabledFromBridge(bool enabled);
     bool SetWeaponMaskCarrierBiasEnabledFromBridge(bool enabled);

@@ -4,6 +4,7 @@
 
 #include "bzr_options_ui.h"
 #include "hook_engine.h"
+#include "offense_overflow_policy.h"
 #include "shim_log.h"
 #include "techbuilding.h"
 
@@ -30,6 +31,47 @@ namespace BZROpenShim
             bool g_Installed = false;
             ProducerStartBuildObserver g_Observer = nullptr;
 
+            // Building-cap diagnostics (paired with offense_overflow.cpp's
+            // gate log): a structure order's stock result, once per
+            // (class, result) change from its own budget, so the menu gate's
+            // budget cannot hide the order stage. Read-only.
+            void LogBuildingOrder(void* self, void* buildClass, unsigned result, bool refusedByPrereq)
+            {
+                static void* s_lastCls = nullptr;
+                static unsigned s_lastResult = 0xFFFFFFFFu;
+                static long s_budget = 12;
+                if (s_budget <= 0 || buildClass == nullptr)
+                    return;
+                int lo = -1;
+                int hi = -1;
+                uint32_t team = 0xFFFFFFFFu;
+                char odf[32] = {};
+                __try
+                {
+                    lo = *reinterpret_cast<const int*>(static_cast<const uint8_t*>(buildClass) + 0x13C);
+                    hi = *reinterpret_cast<const int*>(static_cast<const uint8_t*>(buildClass) + 0x140);
+                    if (self != nullptr)
+                        team = *reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(self) + 0x174);
+                    const char* name = reinterpret_cast<const char*>(static_cast<const uint8_t*>(buildClass) + 0x30);
+                    for (int i = 0; i < 31 && name[i] != '\0'; ++i)
+                        odf[i] = name[i];
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return;
+                }
+                if (!OffenseOverflowPolicy::IsBuildingCategory(lo, hi))
+                    return;
+                if (buildClass == s_lastCls && result == s_lastResult)
+                    return;
+                s_lastCls = buildClass;
+                s_lastResult = result;
+                --s_budget;
+                LogShimA(LogLevel::Info, "STARTBUILD",
+                    "[OVERFLOW] start build odf='%hs' range=%d-%d team=%u result=%u%s",
+                    odf, lo, hi, team, result, refusedByPrereq ? " (prerequisite)" : "");
+            }
+
             unsigned __fastcall StartBuildHook(void* self, void* edx, void* buildClass)
             {
                 const uintptr_t caller = reinterpret_cast<uintptr_t>(_ReturnAddress());
@@ -40,12 +82,14 @@ namespace BZROpenShim
                 {
                     if (g_Observer)
                         g_Observer(self, buildClass, caller, 0);
+                    LogBuildingOrder(self, buildClass, 0, true);
                     return 0;
                 }
                 const unsigned result = g_Original(self, edx, buildClass);
                 TechBuildingOnStartBuildResult(self, result);
                 if (g_Observer)
                     g_Observer(self, buildClass, caller, result);
+                LogBuildingOrder(self, buildClass, result, false);
                 return result;
             }
         }

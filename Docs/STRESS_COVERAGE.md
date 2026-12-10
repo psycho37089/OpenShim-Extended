@@ -41,6 +41,11 @@ Key = first cell of the row up to its first ` (`.
 | Single-player player paint | none:needs the Options row and a paint selection; plan has no input |
 | Auto-group new units | none:needs player-built units; plan has no input |
 | Extended unit cap | none:needs the cap reached; plan has no input |
+| AI plan scale | none:default 1 (inert) and the stress config does not set AIPlanScale |
+| Pilot regeneration | none:default off and the stress config does not set PilotRegen |
+| Scrap regeneration | none:default off and the stress config does not set ScrapRegen |
+| HW shadow-PCF render-system guard | none:needs a D3D9 session; the plan has no input |
+| Extended building cap | none:needs a structure range full; plan has no input |
 | Group member list | none:needs in-game UI interaction; plan has no input |
 | HUD group strip | none:needs groups assigned in game; plan has no input |
 | Weapon-mount transform getters | none:only called by scripts that use the EXU getters; no stress mission does |

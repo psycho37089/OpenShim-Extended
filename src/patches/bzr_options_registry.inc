@@ -51,6 +51,14 @@ static const char* const kShimSettingsTurboLabels[] = { "Off", "All teams", "Ene
 // Index 1 (1.0) is stock and leaves the wrapper inert.
 static const char* const kShimSettingsGameSpeedValues[] = { "0.5", "1.0", "1.5", "2.0", "3.0", "4.0" };
 static const char* const kShimSettingsGameSpeedLabels[] = { "0.5x", "1x", "1.5x", "2x", "3x", "4x" };
+// AI plan scale: the multiplier applied to the AI's own construction amounts
+// (ai_plan_scale.cpp). 1 is stock.
+static const char* const kShimSettingsAiPlanScaleValues[] = { "1", "2", "3", "4", "5" };
+static const char* const kShimSettingsAiPlanScaleLabels[] = { "Off (1x)", "2x", "3x", "4x", "5x" };
+static const char* const kShimSettingsPilotRegenSecondsValues[] = { "5", "10", "15", "20", "30", "45", "60" };
+static const char* const kShimSettingsPilotRegenSecondsLabels[] = { "5 s", "10 s", "15 s", "20 s", "30 s", "45 s", "60 s" };
+static const char* const kShimSettingsScrapRegenRangeValues[] = { "30", "45", "60", "90", "120" };
+static const char* const kShimSettingsScrapRegenRangeLabels[] = { "30 m", "45 m", "60 m", "90 m", "120 m" };
 // Screen-space AO and Cinematic Look ([DX11Enhanced]). The strings match the
 // ini defaults, and ShimSettingIndexFromText reads them numerically.
 static const char* const kShimSettingsSsaoStrengthValues[] = { "0.5", "0.75", "1.0", "1.25", "1.5", "2.0" };
@@ -872,21 +880,69 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "New Recycler or Factory units join an F1-F7 group: the first same-type group under "
       "10, else the first empty one. Scavengers, constructors and pilots are skipped. "
       "Single player only." },
-    // [Gameplay], Controls page next to Auto Group. Ships OFF: default "Off" (1).
+    // [Gameplay], OpenShim page. Ships OFF: default "Off" (1).
     { "Extended Unit Cap", "Gameplay", "ExtendedUnitCap", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::GlobalImprovement,
       "Build more than 10 offensive units: past the 10 Offense slots, a unit builds only if "
       "it can join a same-type F1-F7 group under 10, or an empty one. Turns Auto Group on "
       "too. Single player only." },
-    // [Gameplay], Controls page next to Extended Unit Cap. Ships ON: default "On" (0).
+    // [Gameplay], OpenShim page. Structures have no
+    // group list, so this one is its own switch. Ships OFF: default "Off" (1).
+    { "Extended Building Cap", "Gameplay", "ExtendedBuildingCap", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::GlobalImprovement,
+      "Build more than 10 of any structure type (power, comm, repair, supply, silo, "
+      "barracks, gun tower). Past the 10 slots the entry stays enabled and the extra "
+      "structures carry no team slot; the engine's \"has a barracks/silo/pad\" checks "
+      "are answered from the live structures instead. Single player only." },
+    // [Gameplay], OpenShim page. ai_plan_scale.cpp reads it at startup and on
+    // apply; 3 puts every repeatable inst01 goal past ten.
+    { "AI Plan Scale", "Gameplay", "AIPlanScale", nullptr, 0,
+      kShimSettingsAiPlanScaleValues, kShimSettingsAiPlanScaleLabels, 5, 2,
+      ShimSettingApplyGroup::AiPlanScale,
+      "Multiplies the AI's own construction plan (the .aip NUMBER_TO_HAVE / NUMBER_TO_BUILD amounts), so the "
+      "enemy can want past ten like your extended caps: 3 turns inst01's six gun towers into eighteen and "
+      "its five tanks into fifteen. Unique items (a Recycler) keep their count. Single player only." },
+    // [Gameplay], OpenShim page. team_regen.cpp reads both keys on startup and
+    // on apply; the tuning keys are ini-only.
+    { "Pilot Regen", "Gameplay", "PilotRegen", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::TeamRegen,
+      "Pilots regenerate over time up to the team pilot limit, and each barracks makes it "
+      "faster (PilotRegenSeconds, default 20 s per pilot per barracks). Both the player and "
+      "the AI get it. Single player only." },
+    { "Scrap Regen", "Gameplay", "ScrapRegen", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::TeamRegen,
+      "Scrap regenerates over time up to the team scrap cap, faster for every geyser a "
+      "recycler, factory or armory of that team stands on (ScrapRegenSeconds, default 20 s "
+      "per scrap; ScrapRegenGeyserRadius, default 60 m). Scavengers behave as stock. Both "
+      "the player and the AI get it. Single player only." },
+    // Regen dials: the TeamRegen apply path re-reads these on every click.
+    { "Pilot Regen Speed", "Gameplay", "PilotRegenSeconds", nullptr, 0,
+      kShimSettingsPilotRegenSecondsValues, kShimSettingsPilotRegenSecondsLabels, 7, 3,
+      ShimSettingApplyGroup::TeamRegen,
+      "Seconds per pilot per barracks. Lower is faster: 20 s means one barracks adds a "
+      "pilot every 20 seconds, five barracks one every 4 s." },
+    { "Scrap Regen Speed", "Gameplay", "ScrapRegenSeconds", nullptr, 0,
+      kShimSettingsPilotRegenSecondsValues, kShimSettingsPilotRegenSecondsLabels, 7, 3,
+      ShimSettingApplyGroup::TeamRegen,
+      "Seconds per one scrap, per geyser in use: the same steps as Pilot Regen Speed. 20 s "
+      "means two geysers add one scrap every 10 seconds, up to the team's scrap cap." },
+    { "Scrap Regen Range", "Gameplay", "ScrapRegenGeyserRadius", nullptr, 0,
+      kShimSettingsScrapRegenRangeValues, kShimSettingsScrapRegenRangeLabels, 5, 2,
+      ShimSettingApplyGroup::TeamRegen,
+      "How close a recycler, factory or armory must stand to a geyser for that geyser to "
+      "count as in use. Raise it if a deployed structure stands further from its geyser." },
+    // [Gameplay], OpenShim page. Ships ON: default "On" (0).
     { "Group Member Menu", "Gameplay", "GroupMemberMenu", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::GlobalImprovement,
       "Press a group's F-key twice to list its units on keys 1-0. Ctrl turns Offense, "
       "Defense and Utility into \"All ...\"; with Extended Unit Cap, Ctrl+Offense selects "
       "grouped units. Single player only." },
-    // [Gameplay], Controls page next to Auto Group. Ships ON: default "On" (0).
+    // [Gameplay], OpenShim page. Ships ON: default "On" (0).
     { "Group Strip", "Gameplay", "GroupStrip", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::GlobalImprovement,
@@ -1528,7 +1584,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "SmartReticleRange", "200" }, { "SmartScavengerPathing", "0" }, { "TurretAimPitch", "0" },
     { "OrdnanceVelocityInheritance", "0" }, { "LegacyTankAi", "0" },
     { "AiOdfGameplayTuning", "0" }, { "AiWeaponMaskArtillery", "0" }, { "AiWeaponMaskMinelayer", "0" }, { "HowitzerAttackApproach", "0" }, { "DepotMultiUnitService", "0" }, { "GlobalCrAssets", "0" }, { "GogWorkshopAutoDownload", "0" },
-    { "AllowNeutralAttackOrders", "0" }, { "ProducerRallyPoints", "0" }, { "AutoGroupNewUnits", "0" }, { "ExtendedUnitCap", "0" }, { "GroupMemberMenu", "0" }, { "GroupStrip", "0" }, { "Bz2ControlScheme", "0" }, { "RtsCommandPings", "0" }, { "RtsRadarPings", "0" }, { "RtsArtilleryRange", "0" }, { "RtsWeaponRange", "0" }, { "RtsRadarRange", "0" }, { "RtsMineRange", "0" }, { "SatelliteAllUnitRanges", "0" }, { "RtsRemoteTarget", "0" }, { "RtsSmartCommandMenu", "0" }, { "RtsSmartRepairReload", "0" }, { "RtsAreaSelect", "0" }, { "RtsHold", "0" }, { "RtsQuickCommands", "0" }, { "RtsPersonOrders", "0" }, { "RtsGunTowerOrders", "0" }, { "RtsFollowCamera", "0" }, { "RtsBuildAtNav", "0" }, { "RtsBuildGhost", "0" }, { "RtsPendingBuildGhost", "0" }, { "RtsPowerRange", "0" }, { "RtsStrictPowerPlacement", "0" }, { "RtsWaypointLines", "0" }, { "RtsProducerBadges", "0" }, { "RtsIdleUnitAlert", "0" }, { "RtsAmmoAlert", "0" }, { "RtsScrapFullAlert", "0" }, { "RtsAttackMarks", "0" }, { "RtsOrderQueue", "0" }, { "RtsAttackMove", "0" }, { "SquadFormations", "0" }, { "SquadCombatAi", "0" }, { "SquadFocusFire", "0" }, { "ScavengerThreatAvoidance", "0" }, { "SmartStuckRecovery", "0" }, { "RtsBuildQueue", "0" }, { "UnitLoadouts", "0" }, { "Turbo", "0" }, { "NoDamageSlowdown", "0" }, { "GameSpeed", "1.0" }, { "ScreenSpaceAO", "0" }, { "ScreenSpaceAOStrength", "1.0" }, { "ScreenSpaceAODirect", "0.3" }, { "CinematicLook", "0" }, { "CinematicLookStrength", "1.0" }, { "CinematicSharpen", "0.35" }, { "HdrPipeline", "0" }, { "HdrBloomStrength", "0.35" }, { "HeadlightBrightness", "1.00" },
+    { "AllowNeutralAttackOrders", "0" }, { "ProducerRallyPoints", "0" }, { "AutoGroupNewUnits", "0" }, { "ExtendedUnitCap", "0" }, { "ExtendedBuildingCap", "0" }, { "GroupMemberMenu", "0" }, { "GroupStrip", "0" }, { "Bz2ControlScheme", "0" }, { "RtsCommandPings", "0" }, { "RtsRadarPings", "0" }, { "RtsArtilleryRange", "0" }, { "RtsWeaponRange", "0" }, { "RtsRadarRange", "0" }, { "RtsMineRange", "0" }, { "SatelliteAllUnitRanges", "0" }, { "RtsRemoteTarget", "0" }, { "RtsSmartCommandMenu", "0" }, { "RtsSmartRepairReload", "0" }, { "RtsAreaSelect", "0" }, { "RtsHold", "0" }, { "RtsQuickCommands", "0" }, { "RtsPersonOrders", "0" }, { "RtsGunTowerOrders", "0" }, { "RtsFollowCamera", "0" }, { "RtsBuildAtNav", "0" }, { "RtsBuildGhost", "0" }, { "RtsPendingBuildGhost", "0" }, { "RtsPowerRange", "0" }, { "RtsStrictPowerPlacement", "0" }, { "RtsWaypointLines", "0" }, { "RtsProducerBadges", "0" }, { "RtsIdleUnitAlert", "0" }, { "RtsAmmoAlert", "0" }, { "RtsScrapFullAlert", "0" }, { "RtsAttackMarks", "0" }, { "RtsOrderQueue", "0" }, { "RtsAttackMove", "0" }, { "SquadFormations", "0" }, { "SquadCombatAi", "0" }, { "SquadFocusFire", "0" }, { "ScavengerThreatAvoidance", "0" }, { "SmartStuckRecovery", "0" }, { "RtsBuildQueue", "0" }, { "UnitLoadouts", "0" }, { "Turbo", "0" }, { "NoDamageSlowdown", "0" }, { "GameSpeed", "1.0" }, { "ScreenSpaceAO", "0" }, { "ScreenSpaceAOStrength", "1.0" }, { "ScreenSpaceAODirect", "0.3" }, { "CinematicLook", "0" }, { "CinematicLookStrength", "1.0" }, { "CinematicSharpen", "0.35" }, { "HdrPipeline", "0" }, { "HdrBloomStrength", "0.35" }, { "HeadlightBrightness", "1.00" },
     { "OtherHeadlights", "0" }, { "HeadlightColor", "Stock" }, { "HeadlightBeam", "Stock" },
     { "HeadlightReach", "0" },
     { "PilotFlashlight", "0" }, { "RunInBackground", "0" }, { "VehicleGeometryContact", "0" }, { "MeshAccurateHits", "0" }, { "MeshAccurateImpacts", "0" }, { "TurretAttackOrders", "0" }, { "DaywreckerDefence", "0" },

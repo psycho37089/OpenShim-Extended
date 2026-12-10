@@ -1706,6 +1706,8 @@ namespace BZROpenShim
             {"InitializeGlobalTurboConfig", &InitializeGlobalTurboConfig},
             {"InitializeNoDamageSlowdownConfig", &InitializeNoDamageSlowdownConfig},
             {"InitializeAiConstructionCounterRepairConfig", &InitializeAiConstructionCounterRepairConfig},
+            {"InitializeAiPlanScaleConfig", &InitializeAiPlanScaleConfig},
+            {"InitializeTeamRegenConfig", &InitializeTeamRegenConfig},
             {"InitializeAiBuildLedgerTraceConfig", &InitializeAiBuildLedgerTraceConfig},
             {"InitializeAiStrandedCreditConfig", &InitializeAiStrandedCreditConfig},
             {"InitializeModSubfoldersConfig", &InitializeModSubfoldersConfig},

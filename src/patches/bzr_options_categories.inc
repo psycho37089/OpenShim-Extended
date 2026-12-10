@@ -25,6 +25,7 @@ constexpr const char* kShimRowScreenFx = "Screen FX";
 constexpr const char* kShimRowDebrisGibs = "Debris & Gibs";
 constexpr const char* kShimRowRanges = "Ranges";
 constexpr const char* kShimRowLobby = "Lobby";
+constexpr const char* kShimRowOpenFeatures = "OpenShim Features";
 
 static const char* const kShimCategoryVideo[] = {
     "Renderer", "Render Profile", "Field of View", "DX11 FXAA", "DX11 Refraction", "DX11 Local Lights",
@@ -76,8 +77,7 @@ static const char* const kShimCategoryPalette[] = {
 static const char* const kShimCategoryControls[] = {
     kShimRowKeyBindings, "Custom Keybinds", "Raw Mouse Input", "Input Smoothing",
     "Satellite Zoom", "Satellite Pan", "Editor Placement", "Background Mouse", "List Wheel Scroll",
-    "Controller UI",
-    "Auto Group", "Group Member Menu", "Group Strip", "BZ2 Control Scheme",
+    "Controller UI", "BZ2 Control Scheme",
     kShimRowRtsCommands };
 static const char* const kShimCategoryRtsCommands[] = {
     "Remote Target", "Smart Command Menu", "Smart Repair/Reload", "Area Select", "Hold", "Howitzer Approach",
@@ -94,7 +94,7 @@ static const char* const kShimCategoryRanges[] = {
 static const char* const kShimCategoryGameplay[] = {
     "Target Convergence", "Reticle Convergence", "Reticle Range", "Ordnance Velocity",
     "Jump-Snipe Crouch", "Global Turbo", "No Damage Slowdown", "Game Speed", "Satellite Fog", "Attack Neutrals",
-    "Rally Points", "Extended Unit Cap", "Depot Multi-Service", "Mesh-Accurate Hits", kShimRowAiBehavior };
+    "Depot Multi-Service", "Mesh-Accurate Hits", kShimRowAiBehavior, kShimRowOpenFeatures };
 static const char* const kShimCategoryAiBehavior[] = {
     "Smart Scavengers", "Scav Threat Avoid", "Smart Stuck Escape", "Squad Formations", "Squad Combat AI",
     "Squad Focus Fire", "Turret AA Pitch", "Legacy Tank AI", "Howitzer Volley",
@@ -113,6 +113,13 @@ static const char* const kShimCategoryNetwork[] = {
 static const char* const kShimCategoryLobby[] = {
     "Map Filters+", "Lobby Ban Button", "Lobby Readouts", "Lobby Briefing", "Persistent Mutes",
     "MP Setup Screen", "Workshop Auto-Download" };
+// Everything this shim adds on top of the stock army and command limits, in
+// one page (reached from Gameplay). Rows live here only - the screens list a
+// row on exactly one category.
+static const char* const kShimCategoryOpenFeatures[] = {
+    "Extended Unit Cap", "Extended Building Cap", "AI Plan Scale",
+    "Pilot Regen", "Pilot Regen Speed", "Scrap Regen", "Scrap Regen Speed", "Scrap Regen Range",
+    "Rally Points", "Auto Group", "Group Member Menu", "Group Strip" };
 static const char* const kShimCategorySystem[] = {
     kShimRowUpdateCheck, "Auto-Install", "Skip Launcher", "Career Stats", "Reset Career", "Reset to Stock",
     "AutoSave", "AutoSave Interval", "AutoSave Backups", "QuickSave Keys", "Menu Caching", "Map Mode Colors", "Briefing Pages", "Database", "Run Benchmark",
@@ -206,5 +213,11 @@ static const ShimSettingsCategory kShimSettingsCategories[] =
     BZR_SHIM_CATEGORY("Lobby", "LOBBY",
         "Map list filters, lobby readouts, ban button, briefing, persistent mutes and MP setup screen.",
         kShimCategoryLobby),
+    // Subpage reached from Gameplay: everything this shim adds on top of the
+    // stock army and command limits, in one page.
+    BZR_SHIM_CATEGORY("OpenShim", "OPENSHIM FEATURES",
+        "The features this shim adds beyond the stock game: unit and building caps, "
+        "the AI's plan scale, rally points and the group controls.",
+        kShimCategoryOpenFeatures),
 };
 #undef BZR_SHIM_CATEGORY

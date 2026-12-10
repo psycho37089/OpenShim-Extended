@@ -114,12 +114,45 @@ namespace BZROpenShim
             {
                 void* root = g_Ogre.root();
                 void* renderSystem = root ? g_Ogre.renderSystem(root) : nullptr;
-                void* device = renderSystem ? g_Ogre.getDevice(renderSystem) : nullptr;
+                if (!renderSystem)
+                    return nullptr;
+                // The device/context accessors below are D3D11RenderSystem
+                // methods. On a D3D9 or GL run the active render system is a
+                // different class, and calling them reads its memory as if it
+                // were a D3D11 one - the accessors return garbage that then
+                // faults outside this guard, on the first COM call made to it.
+                // The module being loaded proves nothing (the engine installs
+                // every render system at startup), so check the object itself:
+                // its vtable has to live in RenderSystem_Direct3D11.dll.
+                HMODULE d3d11 = GetModuleHandleW(L"RenderSystem_Direct3D11.dll");
+                if (!d3d11)
+                    return nullptr;
+                const uintptr_t vtable = *reinterpret_cast<const uintptr_t*>(renderSystem);
+                MEMORY_BASIC_INFORMATION mbi{};
+                if (vtable == 0 || VirtualQuery(reinterpret_cast<LPCVOID>(vtable), &mbi, sizeof(mbi)) == 0 ||
+                    mbi.AllocationBase != reinterpret_cast<LPCVOID>(d3d11))
+                    return nullptr;
+                void* device = g_Ogre.getDevice(renderSystem);
                 return device ? g_Ogre.getContext(device) : nullptr;
             }
             __except (EXCEPTION_EXECUTE_HANDLER)
             {
                 return nullptr;
+            }
+        }
+
+        // GetType is a COM call on an interface the guard above can only
+        // vouch for at query time; keep it under SEH too (a destroyed device
+        // leaves a dangling vtable, and this runs on every render frame).
+        bool ContextIsImmediateGuarded(ID3D11DeviceContext* context)
+        {
+            __try
+            {
+                return context->GetType() == D3D11_DEVICE_CONTEXT_IMMEDIATE;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
             }
         }
 
@@ -214,7 +247,7 @@ namespace BZROpenShim
         void Bind()
         {
             ID3D11DeviceContext* context = QueryContextGuarded();
-            if (!context || context->GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE)
+            if (!context || !ContextIsImmediateGuarded(context))
                 return;
             if (!g_Enabled.load(std::memory_order_acquire) || g_Shutdown.load(std::memory_order_acquire) || !ProfileIsEnhanced())
             {
@@ -323,6 +356,12 @@ namespace BZROpenShim
                 return;
             }
         }
+        // The file's contract: DX11 only, and only under the Enhanced profile
+        // (the effective one - Redux/Retro fallbacks never reach the D3D11
+        // accessors). Without this the listener registers on a D3D9 run that
+        // merely has the D3D11 module installed, which the engine does anyway.
+        if (!ProfileIsEnhanced())
+            return;
         if (!ResolveOgreApi())
             return;
         void* sceneManager = ReadSceneManagerGuarded();

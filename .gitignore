@@ -130,3 +130,4 @@ tmp/*.obj
 # Intermediates from building the installer project outside the solution
 installer/*/Release/
 installer/*/Debug/
+dist/

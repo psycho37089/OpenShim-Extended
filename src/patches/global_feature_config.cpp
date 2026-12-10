@@ -7,6 +7,8 @@
 #include "hud_feedback.h"
 #include "contextual_hud.h"
 #include "hud_palette.h"
+#include "ai_plan_scale.h"
+#include "team_regen.h"
 #include "bzr_object_layout.h"
 #include "bzr_hooks_internal.h"
 #include "modern_rts_ai.h"
@@ -778,6 +780,18 @@ namespace BZROpenShim
             // lists. Reset closes an open member list.
             { "ExtendedUnitCap", FeatureTier::SinglePlayer,
               &ResetOffenseOverflow, &RefreshOffenseOverflowState },
+            // [Gameplay] ExtendedBuildingCap: structures past their 10 team
+            // slots. Same reset/refresh as the unit cap; the two flags are
+            // read independently in ReloadOffenseOverflowConfig.
+            { "ExtendedBuildingCap", FeatureTier::SinglePlayer,
+              &ResetOffenseOverflow, &RefreshOffenseOverflowState },
+            // [Gameplay] PilotRegen / ScrapRegen: passive team economy, every
+            // team (player and AI). The tick stands down online; nothing
+            // latched needs restoring.
+            { "PilotRegen", FeatureTier::SinglePlayer,
+              &ResetTeamRegen, &RefreshTeamRegenState },
+            { "ScrapRegen", FeatureTier::SinglePlayer,
+              &ResetTeamRegen, &RefreshTeamRegenState },
             // [Gameplay] Bz2ControlScheme: local UI & key map only (no sim/cap
             // changes). Group arrays, the order-menu remap and auto-grouping
             // live in the local ControlPanel; orders go out through the stock
@@ -1011,6 +1025,12 @@ namespace BZROpenShim
             break;
         case ShimSettingApplyGroup::RenderProfile:
             RenderProfiles::ReloadRenderProfileConfig();
+            break;
+        case ShimSettingApplyGroup::AiPlanScale:
+            AiPlanScale::RequestReload();
+            break;
+        case ShimSettingApplyGroup::TeamRegen:
+            TeamRegen::RequestReload();
             break;
         case ShimSettingApplyGroup::LiveEngineToggle:
             InitializeHopOutAttackAlertConfig();

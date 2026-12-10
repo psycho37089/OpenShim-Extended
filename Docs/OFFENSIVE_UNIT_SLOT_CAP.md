@@ -1,6 +1,10 @@
 # Offensive unit slot cap (10 units) — RE and feasibility
 
-Status: research only, nothing implemented. Question: can the player command
+Status: option A is implemented ([Gameplay] ExtendedUnitCap); option B's page 2
+is implemented on Alt (`src/patches/unit_page_swap.cpp`) - see the note at the
+end of this file. Options C and D remain research.
+
+Question: can the player command
 more than 10 offensive units, for example through a second page of the
 Offensive (key 2) menu?
 
@@ -171,3 +175,52 @@ Points to settle when implementing:
 - A hand-bound group can exceed 10. The member list shows its first 10.
 - `TeamHasFreeSlot` must also be lifted, or pilots cannot board overflow
   vehicles.
+
+## Implemented: option B's page 2 (Alt)
+
+`src/patches/unit_page_swap.cpp`. Two offsets from the live image settled what
+the research left open:
+
+- **`Team+0`** is the slot array with one object pointer per slot (0 = empty):
+  `Team::SetSlot` 0x005E0F50 (`*(team + index*4) = value`), `Team::GetSlot`
+  0x005E0F70, `FirstEmptySlot` 0x005E0F90.
+- The object's own index is **`GameObject+0x178`** (1.5's `+364` plus the
+  layout's `+0xC`), written next to the array in `GameObject::Init`
+  0x004DB650; the object's `Team*` is at +0x17C. `ControlPanel::Render`
+  (FUN_004a08e0) calls `GetSlot` while drawing the open range, so no render
+  hook is needed.
+
+Alt (plain, no Ctrl/Shift/Win) swaps the three command ranges together:
+the ten listed units are recorded and parked (`+0x178 = -1`), the range is
+then filled with up to ten slotless units of the same category and their
+`+0x178` set to the new index; Alt again reverses it, each recorded unit back
+at its own index. A category with no slotless unit keeps its page 1. The key
+is read in the game window's WndProc (chained, plain Alt swallowed) and the
+swap runs on the frame thread in the AutoSave/QuickSave tick, so the slot
+writes never race the simulation. Single player, behind `ExtendedUnitCap`'s
+installed state.
+
+**The re-claim had to be suppressed.** `FUN_004AB380`'s tail (Craft::Simulate,
+lines 528-536 of the decompile) hands a free slot to any craft of the team
+sitting at `teamSlot == -1` with a class range above 4, every tick. The parked
+page-1 units match that description for exactly as long as page 2 is up, so
+they took the page's free entries and the page filled with page-1 units - seen
+live before the fix. `unit_page_swap.cpp` redirects that call site (the row
+`CraftSlotReclaimFirstEmptySlotCall`, call at 0x004ACB53, identity in
+`scripts/patches.json`) to a thunk that answers -1 while the range's page 2 is
+shown. Gaps stay gaps; everything else is stock.
+
+Live-verified 2026-12-07 (D3D9 session): `[UNITPAGE] page 2 shown: 2 unit(s)
+listed, 10 parked`, repeated Alt round-trips restore all ten, no crash. Offense
+verified 2026-12-08 (13 units, 10 slotless): the same swap pages offense, and the
+log now names the category (`(offense=2/10)`). While the ALT row holds no command
+the row itself reads "Change Page" - that override rides the order-queue
+dispatcher that already owns the ALT label call (`AltLabelLocalize`, 0x004A26C1
+redirect), gated on `ControlPanel+0x112C == 0`.
+
+Closed 2026-12-08: the **"PAGE 2/2" HUD chip** draws in the top-right corner
+while page 2 is up (`HudGaugeOverlay` slot `UnitPage`), **Ctrl+2** also selects
+the slotless overflow units (`AppendOverflowOffense` - the F-group walk never
+saw them), and **save/load with page 2 shown** is guarded: `SimSessionStarted` /
+`SimSessionEnded` clear the page state, so a loaded session cannot re-link the
+previous scene's parked set (`SessionEventSink`).

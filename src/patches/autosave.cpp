@@ -21,6 +21,9 @@
 #include "native_save_flag.h"
 #include "openshim_assets.h"
 #include "quicksave.h"
+#include "unit_page_swap.h"
+#include "ai_plan_scale.h"
+#include "team_regen.h"
 #include "save_label_policy.h"
 #include "shim_log.h"
 
@@ -895,6 +898,9 @@ namespace BZROpenShim
                 previous(thisPtr, renderQueue);
             AutoSaveTick();
             QuickSave::Tick();
+            UnitPageSwap::Tick();
+            AiPlanScale::Tick();
+            TeamRegen::Tick();
         }
 
         bool InstallMainThreadHook()
