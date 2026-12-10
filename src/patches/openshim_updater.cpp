@@ -41,8 +41,8 @@ namespace BZROpenShim
     namespace
     {
         constexpr char kComponent[] = "updater";
-        constexpr char kWorkshopItemId[] = "3686673790";
-        constexpr wchar_t kWorkshopItemIdW[] = L"3686673790";
+        constexpr char kWorkshopItemId[] = "3853755357";
+        constexpr wchar_t kWorkshopItemIdW[] = L"3853755357";
         constexpr wchar_t kSteamAppIdW[] = L"301650";
         constexpr ULONGLONG kWorkshopTimeoutMs = 2 * 60 * 1000;
         constexpr ULONGLONG kWorkshopPollIntervalMs = 500;
@@ -324,7 +324,7 @@ namespace BZROpenShim
             }
             if (itemDirectory.empty())
             {
-                error = "Workshop item 3686673790 is not installed in a Steam library or the game's mods folder";
+                error = "Workshop item 3853755357 is not installed in a Steam library or the game's mods folder";
                 return false;
             }
             return true;

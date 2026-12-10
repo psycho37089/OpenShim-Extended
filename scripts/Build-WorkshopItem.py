@@ -30,7 +30,7 @@ REPO = args.repo
 CRITEM = args.cr_item
 OUT = args.out
 ITEM = os.path.join(OUT, "openshim")
-VERSION = "1.0.0.91"
+VERSION = "1.0.0.92"
 
 def sha256(path):
     h = hashlib.sha256()
@@ -163,7 +163,7 @@ with open(P("OPENSHIM_PIN.txt"), "w", newline="\r\n") as f:
 
 DESCRIPTION_TEXT = r"""[b]OpenShim — extended caps, regeneration, and an AI that builds big.[/b]
 
-The OpenShim engine patch suite (upstream v1.0.0.90) with the full local feature set on top — every switch lives on the in-game [b]Options → OpenShim Features[/b] page.
+The OpenShim engine patch suite (build 1.0.0.92, upstream v1.0.0.90 base) with the full local feature set on top — every switch lives on the in-game [b]Options → OpenShim Features[/b] page.
 
 [b]What this adds[/b]
 [list]
@@ -180,6 +180,7 @@ The caps, regeneration and AI scaling are [b]single-player[/b] features; multipl
 [b]Requirements[/b]
 [list]
 [*]Battlezone 98 Redux 2.2.301 (Steam)
+[*][b]OpenShim installed once[/b] — a Workshop item cannot install the loader itself (Windows only loads winmm.dll from the game folder). See Install below; after that, this item keeps the build and its assets updated automatically.
 [*]x86 Visual C++ 2015–2022 Redistributable (the 32-bit one, even on 64-bit Windows — without it the game closes right after Play and writes no log)
 [/list]
 
