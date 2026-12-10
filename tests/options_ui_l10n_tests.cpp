@@ -32,7 +32,7 @@ namespace Registry
         GlobalImprovement, UnderAttackAlert, TargetReticle, JetFlames, UnitVo, GlobalTurbo,
         NoDamageSlowdown,
         Headlights, PilotFlashlight, AutoSave, HudFeedback, HudPalette, ContextualHud,
-        BzrNetRoute, RenderProfile, LiveEngineToggle, ReadOnNextUse, RestartRequired,
+        BzrNetRoute, RenderProfile, LiveEngineToggle, AiPlanScale, TeamRegen, ReadOnNextUse, RestartRequired,
         SteamLauncher,
         CareerStatsReset, ResetToStock, TroubleshootingBundle, RunBenchmark,
     };
