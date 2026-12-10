@@ -161,26 +161,43 @@ with open(P("OpenShim.ini"), "w", newline="\r\n") as f:
 with open(P("OPENSHIM_PIN.txt"), "w", newline="\r\n") as f:
     f.write("e2fa557+609880f-local-merge (version %s)\n" % VERSION)
 
+DESCRIPTION_TEXT = r"""[b]OpenShim — extended caps, regeneration, and an AI that builds big.[/b]
+
+The OpenShim engine patch suite (upstream v1.0.0.90) with the full local feature set on top — every switch lives on the in-game [b]Options → OpenShim Features[/b] page.
+
+[b]What this adds[/b]
+[list]
+[*][b]Structures past 10 per family[/b] — the 11th power plant, barracks or gun tower builds and works like the first ten.
+[*][b]Units past 10 per category[/b] — an ALT "page 2" of the unit selector with a PAGE 2/2 badge, so the 11th tank is as manageable as the first.
+[*][b]Pilot regeneration[/b] — barracks add pilots over time, up to the team limit. More barracks, faster pilots.
+[*][b]Scrap regeneration[/b] — every geyser a recycler, factory or armory of yours stands on trickles scrap in, up to the cap. More geysers in use, faster scrap.
+[*][b]Speed dials[/b] for both regen systems (5–60 s), plus the "in use" radius for geysers.
+[*][b]AI plan scaling (x1–x5)[/b] — the AI's own construction plan scales too, so the enemy wants past ten like you do.
+[/list]
+
+The caps, regeneration and AI scaling are [b]single-player[/b] features; multiplayer stays stock.
+
+[b]Requirements[/b]
+[list]
+[*]Battlezone 98 Redux 2.2.301 (Steam)
+[*]x86 Visual C++ 2015–2022 Redistributable (the 32-bit one, even on 64-bit Windows — without it the game closes right after Play and writes no log)
+[/list]
+
+[b]Install[/b]
+Subscribe and launch the game once — the loader stages its support files next to the executable itself. If the patch doesn't take (no logs\openshim.log), copy winmm.dll, bzloader.dll and bzfile_replace_helper.exe from this item next to battlezone98redux.exe, and openshim.dll into plugins\, then launch again.
+
+[b]Notes[/b]
+[list]
+[*]Settings live in openshim\openshim.ini; the Options page edits them live.
+[*]Runs alongside Campaign Reimagined — its updater sees this build as newer and leaves it alone.
+[*]Existing saves load fine.
+[/list]
+
+Unofficial fan project, not affiliated with Rebellion. Built on OpenShim (github.com/GrizzlyOne95/Battlezone98Redux_Shim); the binaries are modified copies of the upstream suite plus the local feature set.
+"""
+
 with open(f"{OUT}/DESCRIPTION.txt", "w", newline="\r\n", encoding="utf-8") as f:
-    f.write(
-        "OpenShim %s - Open Community Patch runtime for Battlezone 98 Redux (2.2.301)\n"
-        "\n"
-        "The native engine patch suite, back with the local feature set on top of upstream v1.0.0.90:\n"
-        "\n"
-        "- Structures beyond the stock 10 per family (power, barracks, gun towers...)\n"
-        "- Units beyond 10 per category, with the ALT page 2 selector and the PAGE 2/2 HUD badge\n"
-        "- Passive pilot and scrap regeneration, scaled by barracks count / geysers in use (dials in Options)\n"
-        "- AI construction plans scaled up to x10 (.aip amounts), so the AI builds big too\n"
-        "- Enhanced renderer, DX11 device-loss recovery, Skirmish, and every upstream 1.0.0.90 fix\n"
-        "\n"
-        "Requirements: Battlezone 98 Redux 2.2.301 (Steam), x86 VC++ 2015-2022 redistributable.\n"
-        "Install: subscribe, copy winmm.dll + bzloader.dll + openshim.dll + bzfile_replace_helper.exe next to\n"
-        "battlezone98redux.exe and into plugins\\, then launch (the suite stages its support files itself).\n"
-        "Run windowed if 4K fullscreen gives trouble; 1920x1080 windowed is the safe default.\n"
-        "\n"
-        "Unofficial fan project. Not affiliated with Rebellion or the OpenShim/CR authors.\n"
-        "Contains modified copies of OpenShim binaries (source: github.com/GrizzlyOne95/Battlezone98Redux_Shim).\n"
-        % VERSION)
+    f.write(DESCRIPTION_TEXT)
 
 with open(f"{OUT}/Upload-README.txt", "w", newline="\r\n", encoding="utf-8") as f:
     f.write(
