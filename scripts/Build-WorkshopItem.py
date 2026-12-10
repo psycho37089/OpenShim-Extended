@@ -184,7 +184,11 @@ The caps, regeneration and AI scaling are [b]single-player[/b] features; multipl
 [/list]
 
 [b]Install[/b]
-Subscribe and launch the game once — the loader stages its support files next to the executable itself. If the patch doesn't take (no logs\openshim.log), copy winmm.dll, bzloader.dll and bzfile_replace_helper.exe from this item next to battlezone98redux.exe, and openshim.dll into plugins\, then launch again.
+[list]
+[*]This item cannot install itself: Windows only loads winmm.dll from the game folder, so a Workshop subscription alone can never activate it. Install OpenShim once (OpenShimSetup.exe from github.com/GrizzlyOne95/Battlezone98Redux_Shim releases), then subscribe here.
+[*]Do [b]not[/b] tick this item in the in-game Mods menu. It is the shim and its support files, not a content mod; with OpenShim installed it is picked up automatically. Enabling it on a game without OpenShim installed crashes the game.
+[*]The features are switches on [b]Options → OpenShim Features[/b]. If the patch doesn't take (no logs\openshim.log), copy winmm.dll, bzloader.dll and bzfile_replace_helper.exe from this item next to battlezone98redux.exe, and openshim.dll into plugins\, then launch again.
+[/list]
 
 [b]Notes[/b]
 [list]
