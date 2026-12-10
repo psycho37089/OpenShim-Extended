@@ -2592,6 +2592,11 @@ namespace BZROpenShim
         void InitializeNoDamageSlowdownConfig();
         void ReloadNoDamageSlowdownConfig();
         void RefreshNoDamageSlowdownState();
+
+        // --- Unlimited minelayer mines (unlimited_minelayer_mines.cpp) -------
+        void InitializeUnlimitedMinelayerMinesConfig();
+        void ReloadUnlimitedMinelayerMinesConfig();
+        void RefreshUnlimitedMinelayerMinesState();
         void InitializeModSubfoldersConfig();
         void ReloadModSubfoldersConfig();
         void SetSuppressModSubfolderExpansion(bool suppress);

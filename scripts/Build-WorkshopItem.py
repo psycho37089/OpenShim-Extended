@@ -30,7 +30,7 @@ REPO = args.repo
 CRITEM = args.cr_item
 OUT = args.out
 ITEM = os.path.join(OUT, "openshim")
-VERSION = "1.0.0.92"
+VERSION = "1.0.0.93"
 
 def sha256(path):
     h = hashlib.sha256()
@@ -163,7 +163,7 @@ with open(P("OPENSHIM_PIN.txt"), "w", newline="\r\n") as f:
 
 DESCRIPTION_TEXT = r"""[b]OpenShim — extended caps, regeneration, and an AI that builds big.[/b]
 
-The OpenShim engine patch suite (build 1.0.0.92, upstream v1.0.0.90 base) with the full local feature set on top — every switch lives on the in-game [b]Options → OpenShim Features[/b] page.
+The OpenShim engine patch suite (build 1.0.0.93, upstream v1.0.0.90 base) with the full local feature set on top — every switch lives on the in-game [b]Options → OpenShim Features[/b] page.
 
 [b]What this adds[/b]
 [list]
@@ -173,6 +173,7 @@ The OpenShim engine patch suite (build 1.0.0.92, upstream v1.0.0.90 base) with t
 [*][b]Scrap regeneration[/b] — every geyser a recycler, factory or armory of yours stands on trickles scrap in, up to the cap. More geysers in use, faster scrap.
 [*][b]Speed dials[/b] for both regen systems (5–60 s), plus the "in use" radius for geysers.
 [*][b]AI plan scaling (x1–x5)[/b] — the AI's own construction plan scales too, so the enemy wants past ten like you do.
+[*][b]Unlimited minelayer mines[/b] — a lay-mines run keeps spiralling outward instead of stopping at 15 placement positions and re-laying over the first mines (Gameplay page).
 [/list]
 
 The caps, regeneration and AI scaling are [b]single-player[/b] features; multiplayer stays stock.

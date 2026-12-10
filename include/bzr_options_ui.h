@@ -175,6 +175,9 @@ namespace BZROpenShim
         UnitVo,
         GlobalTurbo,
         NoDamageSlowdown,
+        MinelayerMineCap,   // ReloadUnlimitedMinelayerMinesConfig re-reads
+                            // [SinglePlayer] UnlimitedMinelayerMines and
+                            // flips the LayMinesTask cap patch
         Headlights,         // latched initializer; the lights are restored to
                             // their captured stock values, then the latch is
                             // cleared and re-run

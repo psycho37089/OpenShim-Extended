@@ -4164,6 +4164,13 @@ TurboTolerance = 0.9
 ; Accepted: boolean. Default: OFF.
 NoDamageSlowdown = 0
 
+; Unlimited minelayer mines: a lay-mines run is not limited to the stock 15
+; placement positions; the mine pattern keeps spiralling outward instead of
+; stopping and re-laying over the first mines. Single player only; network
+; games always use the stock behaviour.
+; Accepted: boolean. Default: OFF.
+UnlimitedMinelayerMines = 0
+
 ; Game speed: how fast game time runs against real time in single-player
 ; missions (Options > Gameplay > Game Speed). Each frame's real interval is
 ; scaled before the engine measures it, so timers, physics and AI all follow.

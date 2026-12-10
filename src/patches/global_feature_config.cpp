@@ -721,6 +721,10 @@ namespace BZROpenShim
             // One static byte patch; refresh also restores stock bytes online.
             { "NoDamageSlowdown", FeatureTier::SinglePlayer,
               nullptr, &RefreshNoDamageSlowdownState },
+            // Same shape as NoDamageSlowdown: one static byte patch; the
+            // refresh restores stock bytes online (and in network games).
+            { "UnlimitedMinelayerMines", FeatureTier::SinglePlayer,
+              nullptr, &RefreshUnlimitedMinelayerMinesState },
             // Local Ogre lights; applied everywhere, including MP. The refresh
             // function is their per-tick driver, not a gate.
             { "Headlights", FeatureTier::Display,
@@ -1000,6 +1004,9 @@ namespace BZROpenShim
             break;
         case ShimSettingApplyGroup::NoDamageSlowdown:
             ReloadNoDamageSlowdownConfig();
+            break;
+        case ShimSettingApplyGroup::MinelayerMineCap:
+            ReloadUnlimitedMinelayerMinesConfig();
             break;
         case ShimSettingApplyGroup::Headlights:
             ReapplyHeadlightConfigFromUserConfig();

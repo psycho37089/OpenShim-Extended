@@ -6369,6 +6369,12 @@
       "identity": "GetPerformance(float healthRatio) cdecl, result in ST0 (1.5 decompile name; called from the Hover, Producer, SAV, Torpedo, TurretCraft, TurretTank and Walker Simulate paths with [this+0x200]). Entry through comiss [0.5] and the jb at +0x12 that skips fld1. Unique in the GOG 2.2.301 exe. NoDamageSlowdown NOPs the jb."
     },
     {
+      "name": "LayMinesTaskNextPosition",
+      "address": "0x00512660",
+      "expected": "55 8B EC 83 EC 50 A1 00 70 8E 00 33 C5 89 45 FC 89 4D E0 8B 45 E0 8B 88 5C 01 00 00 89 4D C4",
+      "identity": "LayMinesTask::NextPosition (0x00512660), the minelayer field generator: counter at task+0x15C, mineCount at task+0x150 (copied from [MinelayerClass] mineCount, default 15), spiral of radius/radiusInc/angleInc around the run origin, each candidate terrain-checked at 0x0058FD90 (64 tries). +0x46 is the jne past the xor-al-al return-false once idx == mineCount. UnlimitedMinelayerMines turns that jne into a jmp so the spiral never reports exhausted. Bytes read from the live 2.2.301 image 2026-12-10."
+    },
+    {
       "name": "AiBuildConstructUnit",
       "address": "0x006A4230",
       "expected": "55 8B EC 83 EC 08 8B 45 08 C7 40 1C 03 00 00 00",
