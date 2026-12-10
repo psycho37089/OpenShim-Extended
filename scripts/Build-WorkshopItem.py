@@ -193,7 +193,22 @@ Subscribe and launch the game once — the loader stages its support files next 
 [*]Existing saves load fine.
 [/list]
 
-Unofficial fan project, not affiliated with Rebellion. Built on OpenShim (github.com/GrizzlyOne95/Battlezone98Redux_Shim); the binaries are modified copies of the upstream suite plus the local feature set.
+[b]Made by AI[/b]
+This build was made by AI: the feature work on top of OpenShim — the extended building and unit caps with the ALT page 2, pilot and scrap regeneration, AI plan scaling and their Options → OpenShim Features controls — and the packaging of this Workshop item were designed and built by an AI agent (Hermes Agent by Nous Research) working with the uploader.
+
+[b]Resources and credits[/b]
+[list]
+[*][b]OpenShim[/b] — the engine patch suite this build extends: winmm.dll, bzloader.dll, openshim.dll, the patch data and the base feature set. By [b]GrizzlyOne95[/b] and the BZR Open Shim contributors — github.com/GrizzlyOne95/Battlezone98Redux_Shim — MIT licensed.
+[*][b]Enhanced renderer resources[/b] (openshim\renderer, 118 files: shaders, terrain and environment textures, paint masks) and [b]custom interface resources[/b] (OpenShimPayload\ui, 29 files: UI art and the Odyssey video) — part of OpenShim, same authors, same license.
+[*][b]bzfile.dll[/b] and [b]bzfile_replace_helper.exe[/b] — the file-replacement helper from [b]GrizzlyOne95's[/b] Battlezone modding tooling (it also ships with Campaign Reimagined). MIT licensed.
+[*][b]Battlezone Modding Toolbox[/b] — by [b]GrizzlyOne95[/b] — github.com/GrizzlyOne95/Battlezone98_Modding_Toolbox — used to build, validate and publish this item. MIT licensed.
+[*][b]Battlezone[/b] (1998) © Activision; [b]Battlezone 98 Redux[/b] © Rebellion — unofficial fan work, not affiliated with either.
+[/list]
+
+[b]Use it for anything[/b]
+Every file in this item can be used by anyone, free of charge, including in other projects and mods — copy them, modify them, ship your own version, no permission needed from us. The MIT parts (OpenShim, the bzfile helper, the Toolbox) already grant that; credit to their authors is appreciated.
+
+Unofficial fan project, not affiliated with Rebellion. Built on OpenShim (github.com/GrizzlyOne95/Battlezone98Redux_Shim).
 """
 
 with open(f"{OUT}/DESCRIPTION.txt", "w", newline="\r\n", encoding="utf-8") as f:
@@ -201,23 +216,32 @@ with open(f"{OUT}/DESCRIPTION.txt", "w", newline="\r\n", encoding="utf-8") as f:
 
 with open(f"{OUT}/Upload-README.txt", "w", newline="\r\n", encoding="utf-8") as f:
     f.write(
-        "HOW TO UPLOAD THIS TO THE STEAM WORKSHOP\r\n"
-        "========================================\r\n"
+        "HOW THIS ITEM IS PUBLISHED TO THE STEAM WORKSHOP\r\n"
+        "================================================\r\n"
         "\r\n"
-        "Content folder to upload: the 'openshim' folder next to this file.\r\n"
-        "(Point the uploader at that folder, not at the parent.)\r\n"
+        "The official \"Battlezone 98 Redux - Uploader Tool\" CANNOT publish this item:\r\n"
+        "it rejects content folders that hold subfolders other than language overrides\r\n"
+        "(\"Content directory contains subfolders other than language override folders\"),\r\n"
+        "and this item ships the openshim\\ and OpenShimPayload\\ asset folders. Campaign\r\n"
+        "Reimagined has the same constraint and is published through the Battlezone\r\n"
+        "Modding Toolbox's Steamworks path instead - and so is this item.\r\n"
         "\r\n"
-        "1. In Steam: Library -> Tools -> 'Battlezone 98 Redux - Uploader Tool' (free, comes with the game).\r\n"
-        "2. Set the content folder to ...\\OpenShim-Workshop\\openshim\r\n"
-        "3. Title:    OpenShim - extended caps, regen, AI scale\r\n"
-        "   Desc:     paste DESCRIPTION.txt\r\n"
-        "   Preview:  use preview.jpg\r\n"
-        "   Tags:     Mod (mapType already says \"mod\" in OpenShim.ini)\r\n"
-        "4. Visibility: PRIVATE for the first upload. Publish, then subscribe to it yourself and test.\r\n"
-        "5. Switch visibility to Public only after the item works in-game.\r\n"
+        "PUBLISH / UPDATE (scripted, no password, rides the running Steam client):\r\n"
         "\r\n"
-        "Alternative publisher: the Battlezone Modding Toolbox (Project -> Workshop / Publish),\r\n"
-        "same folder, same fields, steamcmd fallback if the Steam connection fails.\r\n"
+        "  python scripts/Publish-WorkshopItem.py --item 3853755357 --visibility 2 --note \"what changed\"\r\n"
+        "\r\n"
+        "  Run from the OpenShim repo. '--item 0' creates a new item; visibility is\r\n"
+        "  0 public, 1 friends, 2 private, 3 unlisted. The script drives the game's\r\n"
+        "  32-bit steam_api.dll through the Modding Toolbox's helper (no SteamCMD).\r\n"
+        "\r\n"
+        "CURRENT ITEM\r\n"
+        "  id 3853755357   https://steamcommunity.com/sharedfiles/filedetails/?id=3853755357\r\n"
+        "\r\n"
+        "CHECKLIST\r\n"
+        "  [x] Content folder built with scripts/Build-WorkshopItem.py (openshim\\ next to this file).\r\n"
+        "  [x] Validated with scripts/ws_validate.cpp against the runtime's own manifest parsers.\r\n"
+        "  [x] Published PRIVATE with scripts/Publish-WorkshopItem.py.\r\n"
+        "  [ ] Subscribe, verify in game, then re-run the script with --visibility 0 to go public.\r\n"
         "\r\n"
         "What is inside (mirrors the Campaign Reimagined item layout, so the game-side\r\n"
         "auto-copy and OpenShim's own updater/asset-sync understand it):\r\n"
@@ -228,12 +252,12 @@ with open(f"{OUT}/Upload-README.txt", "w", newline="\r\n", encoding="utf-8") as 
         "  OpenShimPayload/ui/           custom widget asset set (29 files)\r\n"
         "  OpenShim.ini                  mod entry ([WORKSHOP] mapType = \"mod\")\r\n"
         "\r\n"
-        "After the first upload you get an item id. The runtime in this bundle still stages updates\r\n"
-        "from item 3686673790 (Campaign Reimagined's) - to make THIS item the update source, set\r\n"
-        "kWorkshopItemId to the new id in src/patches/openshim_updater.cpp and rebuild.\r\n"
+        "The runtime in this bundle still stages auto-updates from item 3686673790\r\n"
+        "(Campaign Reimagined's). To make THIS item the update source, set\r\n"
+        "kWorkshopItemId to 3853755357 in src/patches/openshim_updater.cpp and rebuild.\r\n"
         "\r\n"
-        "Note: this item ships DLLs. Valve's host silences the editor-licence clause about COM/EXE/DLL\r\n"
-        "modifications for CR, but publishing your own DLL mod is at your own name and risk.\r\n")
+        "Note: this item ships DLLs. Valve hosts CR's DLL mod, but publishing your own\r\n"
+        "is at your own name and risk.\r\n")
 
 # --- summary ---------------------------------------------------------------
 total = 0; files = 0
