@@ -187,7 +187,7 @@ The caps, regeneration and AI scaling are [b]single-player[/b] features; multipl
 
 [b]Install[/b]
 [list]
-[*]This item cannot install itself: Windows only loads winmm.dll from the game folder, so a Workshop subscription alone can never activate it. Install OpenShim once (OpenShimSetup.exe from github.com/GrizzlyOne95/Battlezone98Redux_Shim releases), then subscribe here.
+[*]This item cannot install itself: Windows only loads winmm.dll from the game folder, so a Workshop subscription alone can never activate it. Install OpenShim once - the install package from [url=https://github.com/psycho37089/OpenShim-Extended/releases/latest]github.com/psycho37089/OpenShim-Extended/releases[/url] (or OpenShimSetup.exe from the upstream project) - then subscribe here.
 [*]Do [b]not[/b] tick this item in the in-game Mods menu. It is the shim and its support files, not a content mod; with OpenShim installed it is picked up automatically. Enabling it on a game without OpenShim installed crashes the game.
 [*]The features are switches on [b]Options → OpenShim Features[/b]. If the patch doesn't take (no logs\openshim.log), copy winmm.dll, bzloader.dll and bzfile_replace_helper.exe from this item next to battlezone98redux.exe, and openshim.dll into plugins\, then launch again.
 [/list]
@@ -197,6 +197,11 @@ The caps, regeneration and AI scaling are [b]single-player[/b] features; multipl
 [*]Settings live in openshim\openshim.ini; the Options page edits them live.
 [*]Runs alongside Campaign Reimagined — its updater sees this build as newer and leaves it alone.
 [*]Existing saves load fine.
+[/list]
+
+[b]Source code and downloads[/b]
+[list]
+[*]Full source, install packages and release notes: [url=https://github.com/psycho37089/OpenShim-Extended]github.com/psycho37089/OpenShim-Extended[/url]
 [/list]
 
 [b]Made by AI[/b]
