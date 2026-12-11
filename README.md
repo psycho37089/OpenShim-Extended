@@ -1,10 +1,24 @@
 # BZR Open Shim
 
+> **This is the extended community build** (AI-assisted, by [psycho37089](https://github.com/psycho37089)) - a fork of [GrizzlyOne95/Battlezone98Redux_Shim](https://github.com/GrizzlyOne95/Battlezone98Redux_Shim) with the extra feature set below, built on version **1.0.0.93**.
+> **Download the install package from [Releases](https://github.com/psycho37089/OpenShim-Extended/releases/latest)** - Steam Workshop page: **https://steamcommunity.com/sharedfiles/filedetails/?id=3853755357**
+>
+> **Added on top of upstream:**
+> - Structures past 10 per family and units past 10 per category (ALT "page 2" selector).
+> - AI plan scaling (x1-x5); pilot and scrap regeneration with speed dials.
+> - **Unlimited Minelayer Mines** - a lay-mines run keeps spiralling outward instead of stopping at 15 placement positions and re-laying over the first mines (Options > Gameplay).
+>
+> **Made by AI.** Built with an AI agent (Hermes) driving the reverse engineering, code, tests and packaging; the author reviewed and tested it.
+>
+> **Resources and credits:** upstream [BZR Open Shim](https://github.com/GrizzlyOne95/Battlezone98Redux_Shim) (MIT, BZR Open Shim contributors / GrizzlyOne95); renderer and UI asset sets ship from the same project; [Battlezone Modding Toolbox](https://github.com/GrizzlyOne95/Battlezone98_Modding_Toolbox) (MIT, GrizzlyOne95); `bzfile` helper DLLs from the Campaign Reimagined Workshop tooling. Battlezone (C) Activision; Battlezone 98 Redux (C) Rebellion.
+>
+> **Use it for anything.** The source and build artifacts are MIT - reuse, modify and ship them in other projects.
+
 An open-source native patch and compatibility layer for **Battlezone 98 Redux 2.2.301**. OpenShim fixes engine and gameplay bugs, restores selected Battlezone 1.5 behavior, improves multiplayer, and exposes functionality that normal Lua/ODF/Workshop mods cannot reach.
 
 <img src="https://github.com/user-attachments/assets/7da1eab5-50d1-417a-9d76-4004dcd11300" width="960" alt="Battlezone 98 Redux with OpenShim" />
 
-**Get the current release:** [OpenShimSetup.exe](https://github.com/GrizzlyOne95/Battlezone98Redux_Shim/releases/latest/download/OpenShimSetup.exe) · [Releases and checksums](https://github.com/GrizzlyOne95/Battlezone98Redux_Shim/releases/latest)
+**Get the current release:** [OpenShim-Extended install package (Releases)](https://github.com/psycho37089/OpenShim-Extended/releases/latest) · [upstream OpenShim releases](https://github.com/GrizzlyOne95/Battlezone98Redux_Shim/releases)
 
 > **Release vs. development:** `main` changes frequently and may contain features or defaults that have not been released. The files and `openshim.ini` bundled with a release are authoritative for that release. Other Redux versions are not assumed compatible.
 
