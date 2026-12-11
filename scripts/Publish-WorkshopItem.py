@@ -24,7 +24,7 @@ parser.add_argument("--item", default="0", help="Workshop item id ('0' creates a
 parser.add_argument("--visibility", default="2", help="0 public, 1 friends, 2 private, 3 unlisted, -1 keep")
 parser.add_argument("--title", default="OpenShim \u2013 Extended Caps, Regen, AI Scale")
 parser.add_argument("--appid", default="301650", help="Battlezone 98 Redux")
-parser.add_argument("--pkg", default=os.path.join(os.path.expanduser("~"), "Desktop", "OpenShim-Workshop"),
+parser.add_argument("--pkg", default=r"A:\battlezone-98-redux\_deliverables\OpenShim-Workshop",
                     help="package folder holding 'openshim/' and 'preview.jpg' (and DESCRIPTION.txt when present)")
 parser.add_argument("--toolbox", default=os.environ.get(
     "BZ_TOOLBOX",

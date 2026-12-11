@@ -22,7 +22,7 @@ parser.add_argument("--repo", default=os.path.dirname(os.path.dirname(os.path.ab
 parser.add_argument("--game", default=r"D:/SteamLibrary/steamapps/common/Battlezone 98 Redux")
 parser.add_argument("--cr-item", default=r"D:/SteamLibrary/steamapps/workshop/content/301650/3686673790",
                     help="installed Campaign Reimagined item (supplies bzfile_replace_helper.exe/bzfile.dll)")
-parser.add_argument("--out", default=os.path.join(os.path.expanduser("~"), "Desktop", "OpenShim-Workshop"))
+parser.add_argument("--out", default=r"A:\battlezone-98-redux\_deliverables\OpenShim-Workshop")
 args = parser.parse_args()
 
 GAME = args.game
