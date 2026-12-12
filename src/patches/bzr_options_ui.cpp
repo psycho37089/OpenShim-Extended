@@ -3588,7 +3588,14 @@ namespace BZROpenShim
             if (row == kShimPseudoRowReticle || row == kShimPseudoRowPalette || row == kShimPseudoRowDamage || row == kShimPseudoRowFading || row == kShimPseudoRowMeters || row == kShimPseudoRowRadar || row == kShimPseudoRowMenuTheme || row == kShimPseudoRowEffects || row == kShimPseudoRowBans ||
                 row == kShimPseudoRowRtsCommands || row == kShimPseudoRowRtsOverlays || row == kShimPseudoRowExperimental ||
                 row == kShimPseudoRowPerformance || row == kShimPseudoRowAiBehavior || row == kShimPseudoRowScreenFx ||
-                row == kShimPseudoRowDebrisGibs || row == kShimPseudoRowRanges || row == kShimPseudoRowLobby)
+                row == kShimPseudoRowDebrisGibs || row == kShimPseudoRowRanges || row == kShimPseudoRowLobby ||
+                row == kShimPseudoRowOpenFeatures)
+                return ShimText("openshim_ui:value_open", "Open");
+            // Defensive: every row at or past the end of the registry is a link
+            // row. 1.0.0.98 crashed here reading the registry past its end for
+            // the "OpenShim Features" row (it had no branch above), whenever any
+            // value on the Gameplay page changed.
+            if (row >= kShimSettingsRegistryCount)
                 return ShimText("openshim_ui:value_open", "Open");
             const ShimSettingDescriptor& setting = g_ShimSettingsRegistry[row];
             if (ShimSettingUnavailableReason(setting))
