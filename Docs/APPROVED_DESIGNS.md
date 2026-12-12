@@ -173,3 +173,15 @@ The user's spec, modelled on BZ2's FactoryPanel:
 - Readiness needs the BZRNet websocket to reach state 3 (`reverse_engineering/notes/mp_not_ready_readiness_chain.md`).
 - The likely IPv6 link is a getaddrinfo or connect stall on a broken IPv6 DNS path (confidence about 45%). The matchmaking host has only an A record.
 - Candidate fix: in the existing `Hook_getaddrinfo` (`src/patches/net_optimizer.cpp`), force AF_INET for BZRNet names. It needs an affected player's `[MPREADY]` log first.
+
+## Item 25: Instant Action AI v2 (requirements approved 2026-12-12; implementation plan in draft)
+
+The implementation plan is `Docs/AI_INSTANT_ACTION_V2_DESIGN.md` (draft for review). The user's
+stated requirements are binding direction for the work:
+
+- **Player-like agency:** the AI makes its own choices and builds and sends out units like a player would; the current "one structure on Easy" outcome (our provisioning starving it) must go.
+- **Difficulty scales pressure, not existence:** every level plays the full game; levels change economy, tempo, aggression, composition and micro.
+- **Resource parity:** the AI uses its resources, and every player benefit (shim features included) has an AI-side counterpart; the design keeps a benefit ledger that new features must update.
+- **Adaptation/variety:** the AI is always different depending on what the player does - posture, construction and composition follow observed player behaviour, plus a per-match personality seed; variety is measured by a harness, not assumed.
+- **Needs-based construction:** buildings and turrets are chosen from the AI's current needs (threat, income, army gap, losses), not a fixed script.
+- Single player only (balance-changing). Campaign, Soviet campaign and MP AI remain deferred (user, 2026-12-12).

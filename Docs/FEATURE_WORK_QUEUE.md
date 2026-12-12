@@ -50,6 +50,7 @@ Scoping notes are first impressions only; each needs its own research pass befor
     - *Difficulty*: first-class per-level profile - economy (start scrap, scav tempo), build tempo (order spacing, concurrent builders), aggression (wave interval/size/target pick), composition (heavies early only on high), micro toggles (retreat on/off). Difficulty must never reduce the AI to a single building again; it changes pressure, not existence. The stock `difficultySetting` formulas (BuildScrapCost 0x004E1B90 / Craft::DamageAlloc adjustments, enemy scale 0.5-2.0) are not fully documented - measure live before defining profiles.
     - *Scope*: single player only (balance-changing); does not touch MP; uses the same AI-side machinery for every AI team.
     - *Open*: native vs Lua split; engine scheduler vs our own goal scoring; whether profiles ship as Options rows (Gameplay page) or ini tables.
+    - *Design doc (draft, 2026-12-12)*: `Docs/AI_INSTANT_ACTION_V2_DESIGN.md` - requirements, commander architecture (provisioning / commander / micro), needs-based construction, intent model, difficulty profiles table, milestones M0-M5.
 
 ## Fixes found in the 1.0.0.81 release (added 2026-11-23)
 
