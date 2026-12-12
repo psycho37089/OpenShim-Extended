@@ -230,14 +230,16 @@ player selecting each one. Player and AI teams alike.
   2: ammo under 25% / hull under 50%. 3: ammo under 50% / hull under 75%.
   Repair wins when both apply; the pass re-runs after the service.
 - **Rules.** Runs in the alerts' 250 ms pass (the same object snapshot).
-  Eligible: an own armed unit (Combat, TurretTank, Howitzer, Minelayer) of a
-  team that owns an `armory`-labelled building (classLabel, so `avslf` and
-  kin), never the player's own piloted object. Only **idle** units (current
-  and pending command records 0/1/2, the idle features' rule) - an order in
-  progress is never overridden. A 15 s per-unit issue cooldown stops churn
-  while an armory is busy or scrap-held. The health getters are
-  `HudFadeHealth` / `HudFadeMaxHealth` (the `contextual_hud` rows, bound
-  beside the ammo rows).
+  Eligible: an own armed unit (Combat, TurretTank, Howitzer, Minelayer) with
+  ammo capacity (maxAmmo 0 units, e.g. a stock APC whose "ammo" is its
+  passengers, are skipped) of a friendly or AI team (team 1+; neutrals,
+  team 0, are never touched) that owns an `armory`-labelled building
+  (classLabel, so `avslf` and kin), never the player's own piloted object.
+  Only **idle** units (current and pending command records 0/1/2, the idle
+  features' rule) - an order in progress is never overridden. A 15 s
+  per-unit issue cooldown stops churn while an armory is busy or scrap-held.
+  The health getters are `HudFadeHealth` / `HudFadeMaxHealth` (the
+  `contextual_hud` rows, bound beside the ammo rows).
 - **Gates.** Single player only (the order changes the simulation) and runs
   only while the getter rows bound (`g_AlertsReady`). Log: the start-up
   `[RTS] Baseline` line and `[RTS] auto resupply level=... active=...` on

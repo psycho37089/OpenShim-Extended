@@ -80,7 +80,7 @@ static const char* const kShimCategoryControls[] = {
     "Controller UI", "BZ2 Control Scheme",
     kShimRowRtsCommands };
 static const char* const kShimCategoryRtsCommands[] = {
-    "Remote Target", "Smart Command Menu", "Smart Repair/Reload", "Auto Resupply", "Area Select", "Hold", "Howitzer Approach",
+    "Remote Target", "Smart Command Menu", "Smart Repair/Reload", "Area Select", "Hold", "Howitzer Approach",
     "Quick Commands", "Person Orders", "Gun Tower Orders", "Build at Nav", "Queue Orders", "Attack-Move",
     "Build Queue", "Unit Loadouts",
     kShimRowRtsOverlays };
@@ -93,8 +93,8 @@ static const char* const kShimCategoryRanges[] = {
     "Command Pings", "Radar Pings", "Artillery Range" };
 static const char* const kShimCategoryGameplay[] = {
     "Target Convergence", "Reticle Convergence", "Reticle Range", "Ordnance Velocity",
-    "Jump-Snipe Crouch", "Global Turbo", "No Damage Slowdown", "Unlimited Minelayer Mines", "Persistent Mine Fields", "Game Speed", "Satellite Fog", "Attack Neutrals",
-    "Depot Multi-Service", "Mesh-Accurate Hits", kShimRowAiBehavior, kShimRowOpenFeatures };
+    "Jump-Snipe Crouch", "Global Turbo", "No Damage Slowdown", "Unlimited Minelayer Mines", "Persistent Mine Fields", "Auto Resupply", "Game Speed", "Satellite Fog", "Attack Neutrals",
+    "Depot Multi-Service", kShimRowAiBehavior, kShimRowOpenFeatures };
 static const char* const kShimCategoryAiBehavior[] = {
     "Smart Scavengers", "Scav Threat Avoid", "Smart Stuck Escape", "Squad Formations", "Squad Combat AI",
     "Squad Focus Fire", "Turret AA Pitch", "Legacy Tank AI", "Howitzer Volley",
@@ -102,7 +102,7 @@ static const char* const kShimCategoryAiBehavior[] = {
 static const char* const kShimCategoryFixes[] = {
     "AI Multi-Producer", "APC Allied Deploy", "Splinter Fix", "Howitzer Fix",
     "Tug Cargo Deploy", "Recycle Fix", "Build Order Fix", "Builder Cleanup", "Material Guard", "Sniper Eject Aim",
-    "Precise Timestep", "Music Track Start", "Map List Fixes", "Offline Messages" };
+    "Precise Timestep", "Music Track Start", "Map List Fixes", "Offline Messages", "Mesh-Accurate Hits" };
 static const char* const kShimCategoryPerformance[] = {
     "Thread Scheduling", "Craft Culling", "Distant Animation LOD",
     "Half-Rate Far Shadows", "Skip Debris Shadows", "Skip Non-Glowing Bloom",

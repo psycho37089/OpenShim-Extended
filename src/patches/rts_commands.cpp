@@ -2404,7 +2404,7 @@ namespace BZROpenShim::Hooks
                 if (!TryGetCraftClassLabel(obj, label, sizeof(label)) || std::strcmp(label, "armory") != 0)
                     continue;
                 int team = 0;
-                if (ReadInt(reinterpret_cast<uintptr_t>(obj) + kObjectTeamOffset, team) && team >= 0 && team < 32)
+                if (ReadInt(reinterpret_cast<uintptr_t>(obj) + kObjectTeamOffset, team) && team >= 1 && team < 32)
                     armoryTeams |= 1u << team;
             }
             if (armoryTeams == 0)
@@ -2420,7 +2420,7 @@ namespace BZROpenShim::Hooks
                 if (!Policy::AmmoTracksFamily(family) || !SafeCanCommand(obj))
                     continue;
                 int team = 0;
-                if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + kObjectTeamOffset, team) || team < 0 || team >= 32 ||
+                if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + kObjectTeamOffset, team) || team < 1 || team >= 32 ||
                     (armoryTeams & (1u << team)) == 0)
                     continue;
                 const uint32_t handle = SafeGetHandle(obj);

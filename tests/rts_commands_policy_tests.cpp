@@ -968,6 +968,8 @@ namespace
         Check(DecideAutoResupply(3, true, false, 0, 100, 50.0f, 100.0f) == ResupplyAction::Repair, "unarmed still repairs");
         Check(DecideAutoResupply(3, true, true, 0, 100, 0.0f, 0.0f) == ResupplyAction::Reload,
               "no hull data: reload still works");
+        Check(DecideAutoResupply(3, true, true, 0, 0, 90.0f, 100.0f) == ResupplyAction::None,
+              "a unit with no ammo capacity is never reloaded");
 
         // Modes and availability.
         Check(ResupplyMode(ResupplyAction::Repair) == kModeGetRepair &&

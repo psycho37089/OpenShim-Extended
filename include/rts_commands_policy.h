@@ -700,6 +700,8 @@ namespace BZROpenShim
         };
 
         // Repair wins when both apply; the pass re-runs after the service.
+        // A unit with no ammo capacity (maxAmmo 0, e.g. a stock APC whose
+        // "ammo" is its passengers) can never be reloaded: skipped.
         inline ResupplyAction DecideAutoResupply(int level, bool idle, bool armed, int ammo, int maxAmmo,
                                                  float health, float maxHealth)
         {
@@ -709,12 +711,11 @@ namespace BZROpenShim
             if (repairPercent > 0 && maxHealth > 0.0f &&
                 static_cast<double>(health) * 100.0 < static_cast<double>(maxHealth) * repairPercent)
                 return ResupplyAction::Repair;
-            if (!armed)
+            if (!armed || maxAmmo <= 0)
                 return ResupplyAction::None;
             const int reloadPercent = AutoReloadPercent(level);
             if (ammo <= 0 ||
-                (reloadPercent > 0 && maxAmmo > 0 &&
-                 static_cast<long long>(ammo) * 100 < static_cast<long long>(maxAmmo) * reloadPercent))
+                (reloadPercent > 0 && static_cast<long long>(ammo) * 100 < static_cast<long long>(maxAmmo) * reloadPercent))
                 return ResupplyAction::Reload;
             return ResupplyAction::None;
         }
