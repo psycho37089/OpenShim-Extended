@@ -73,10 +73,16 @@ scavengers + scav threat avoidance, the 250 ms object scan, the command-issuing 
 queries, map `[AiPaths]`.
 
 ### 2.3 Why "Easy = one structure" (diagnosis, to fix in M0)
-Three compounding causes, all ours to fix: (a) the skirmish screen scales **starting** scrap
+Four compounding causes, all ours to fix: (a) the skirmish screen scales **starting** scrap
 0.5× on Very Easy / 0.75× on Easy; (b) `inst01.aip` wants at most 6 of anything, so even a
-rich AI drifts; (c) maps vary in scrap pools, and nothing guarantees the AI's economy. None of
-these is an engine limit — the campaign AI builds bases fine.
+rich AI drifts; (c) maps vary in scrap pools, and nothing guarantees the AI's economy; (d)
+**AIPlanScale multiplied the economy account** — live-measured 2026-12-12 (multst01, Easy,
+`skirm_sv.aip`): the scavenger wants 2→10 and 5→25 turned both AI teams into a ~25-strong
+scavenger swarm that spent every scrap earned (team scrap pinned at 0–1 for 8 minutes, 4
+buildings, zero turrets, zero combat units, no attacks). Fixed in `c0617eb1b`: the scaler now
+leaves level 0 (the economy account in every shipped and generated plan) at plan values;
+defense and offense accounts still scale. None of these is an engine limit — the campaign AI
+builds bases fine.
 
 ### 2.4 Precedent
 Campaign Reimagined's `aiCore` (Lua) already proves a scripted commander runs in this engine
