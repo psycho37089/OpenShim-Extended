@@ -53,15 +53,24 @@ stand-in for "one of ours could see it"; the full sight model replaces it in M3)
 knowledge builder stays a pure function so its test can assert no input without an
 observation can produce a contact.
 
-## API sketch (ai_plan_scale.h)
+## API sketch (ai_plan_scale.h) — as built
 
 ```cpp
 struct PlanWant { int level; int classId; int type; int* addr; };
 int  VisitTeamPlanWants(uint32_t teamAI, bool (*fn)(const PlanWant&, void*), void* ctx);
 int  OriginalOf(int* addr);            // remembered .aip amount, -1 if unseen
 void WriteWant(int* addr, int value);  // through the shared bookkeeping
-void SetTeamNeedFactor(int team, int level, float factor);  // commander input
+int  CurrentScale();                   // the live AIPlanScale multiplier
+bool AipPrereqNameForId(uint16_t id, char* out, size_t cap);  // bzr_hooks.h
 ```
+
+The commander (ai_commander.cpp) recomputes and writes `original * scale *
+factor` per want on every apply pass (250 ms), matching the scale pass's own
+write when every factor is 1.0 — so the two writers agree by construction and
+a plan value is restored the moment a need passes. Its state scan (own
+objects by role, scrap, pilots, contacts within 150 m of an own object, plan
+want sums by role via the prereq resolver) runs at 2 s. [Gameplay]
+AiCommander = 1 enables it; default off until the economy fix verifies live.
 
 ## M1 acceptance (live)
 

@@ -26,6 +26,10 @@ namespace BZROpenShim
         // The settings row's apply path: re-read the key and rescale live.
         void RequestReload();
 
+        // The live multiplier (1 = stock). Read by the AI commander to compose
+        // its need factors on the same base the scale pass writes.
+        int CurrentScale();
+
         // --- Plan-wants service -------------------------------------------------
         // The AI commander adjusts wants through the same bookkeeping the scale
         // pass uses, so repeated ticks never compound and there is exactly one

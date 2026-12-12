@@ -55,6 +55,14 @@ namespace BZROpenShim
             return Lookup(cache, [] { return HookEngine::ResolveNamedAddress("GameObject::Arena"); });
         }
 
+        // Team* [16] indexed by team number (patches.json "TeamPointerTable").
+        // Team scrap sits at +0x16C xor 0x33333333; pilots at +0x174.
+        uintptr_t TeamPointerTable()
+        {
+            static CachedGlobal cache;
+            return Lookup(cache, [] { return HookEngine::ResolveNamedAddress("TeamPointerTable"); });
+        }
+
         uintptr_t UserObjectSlot()
         {
             static CachedGlobal cache;

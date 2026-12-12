@@ -23,6 +23,7 @@
 #include "quicksave.h"
 #include "unit_page_swap.h"
 #include "ai_plan_scale.h"
+#include "ai_commander.h"
 #include "team_regen.h"
 #include "ai_credit_resync.h"
 #include "save_label_policy.h"
@@ -901,6 +902,7 @@ namespace BZROpenShim
             QuickSave::Tick();
             UnitPageSwap::Tick();
             AiPlanScale::Tick();
+            AiCommander::Tick();
             TeamRegen::Tick();
             AiCreditResync::Tick();
         }

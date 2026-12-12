@@ -229,6 +229,7 @@
     <ClCompile Include="src\patches\global_turbo.cpp" />
     <ClCompile Include="src\patches\ai_construction_counter_repair.cpp" />
     <ClCompile Include="src\patches\ai_plan_scale.cpp" />
+    <ClCompile Include="src\patches\ai_commander.cpp" />
     <ClCompile Include="src\patches\team_regen.cpp" />
     <ClCompile Include="src\patches\ai_build_ledger_trace.cpp" />
     <ClCompile Include="src\patches\ai_stranded_credit.cpp" />

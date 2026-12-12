@@ -1709,6 +1709,7 @@ namespace BZROpenShim
             {"InitializePersistentMinesConfig", &InitializePersistentMinesConfig},
             {"InitializeAiConstructionCounterRepairConfig", &InitializeAiConstructionCounterRepairConfig},
             {"InitializeAiPlanScaleConfig", &InitializeAiPlanScaleConfig},
+            {"InitializeAiCommanderConfig", &InitializeAiCommanderConfig},
             {"InitializeTeamRegenConfig", &InitializeTeamRegenConfig},
             {"InitializeAiBuildLedgerTraceConfig", &InitializeAiBuildLedgerTraceConfig},
             {"InitializeAiStrandedCreditConfig", &InitializeAiStrandedCreditConfig},

@@ -126,6 +126,12 @@ namespace BZROpenShim
     uint16_t __cdecl AipPrereqWhatIsProbeForceMatching(const char* itemName);
     uint16_t __cdecl AipPrereqWhatIsProbeBuildingMatching(const char* itemName);
 
+    // The ODF name behind a Prereq id (the small item index a parsed plan
+    // carries), resolved through the same table the census walks. False when
+    // the id is out of range or the table is not readable on this build; never
+    // logs. Used by the AI commander to identify plan wants by role.
+    bool AipPrereqNameForId(uint16_t id, char* out, size_t cap);
+
     // Multi-producer maker registration. Stock keeps one producer per built
     // class, so a team whose only producer is not that one cannot build the
     // item at all. [Fixes] AiMultiProducerMakers (on by default) appends the

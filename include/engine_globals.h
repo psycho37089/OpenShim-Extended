@@ -21,6 +21,10 @@ namespace BZROpenShim
         // patches.json "GameObject::userObject".
         uintptr_t UserObjectSlot();
 
+        // Team* [16] indexed by team number (patches.json "TeamPointerTable").
+        // Team scrap sits at +0x16C xor 0x33333333; pilots at +0x174.
+        uintptr_t TeamPointerTable();
+
         // The renderer's globals pointer slot; the structure it points at
         // carries the SceneManager at +0x08 and the Ogre log at +0x28.
         // patches.json "RenderGlobals".

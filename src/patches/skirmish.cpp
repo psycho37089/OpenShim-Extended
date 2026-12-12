@@ -1984,6 +1984,17 @@ namespace BZROpenShim
             return g_Bound;
         }
 
+        int AiDifficultyForTeam(int team)
+        {
+            if (!g_Bound)
+                return -1;
+            if (team == g_Config.ai2Team)
+                return g_Config.ai2Difficulty;
+            if (team == g_Config.aiTeam)
+                return g_Config.aiDifficulty;
+            return -1;
+        }
+
         void SetLaunchedMap(const char* stem)
         {
             char next[sizeof(g_LaunchedMap)] = {};

@@ -232,6 +232,58 @@ namespace BZROpenShim
         }
     }
 
+    // The AI commander's view of the Prereq universe: resolve the small id a
+    // parsed plan carries back to its ODF name. Same byte-guarded table walk
+    // the census uses, on demand, reading only.
+    bool AipPrereqNameForId(uint16_t id, char* out, size_t cap)
+    {
+        if (out == nullptr || cap == 0)
+            return false;
+        out[0] = '\0';
+
+        const int32_t* maxAssigned = nullptr;
+        const uint8_t* const* table = nullptr;
+        if (!Hooks::TryReadPrereqTableGlobals(
+                reinterpret_cast<const uint8_t*>(g_BzrFn_PrereqWhatIs),
+                maxAssigned,
+                table))
+            return false;
+
+        const char* name = nullptr;
+        __try
+        {
+            const int count = *maxAssigned;
+            const uint8_t* base = *table;
+            if (base && id > 0 && static_cast<int>(id) < count)
+            {
+                const uint8_t* entry =
+                    base + static_cast<size_t>(id) * Hooks::kPrereqEntryStride;
+                const unsigned kind = entry[0];
+                const uint8_t* data =
+                    *reinterpret_cast<const uint8_t* const*>(entry + 4);
+                if (data)
+                {
+                    if (kind == 0u)
+                        name = reinterpret_cast<const char*>(data + Hooks::kPrereqUnitNameOffset);
+                    else if (kind == 1u)
+                        name = reinterpret_cast<const char*>(data + Hooks::kPrereqBuildingNameOffset);
+                }
+            }
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            name = nullptr;
+        }
+
+        if (name == nullptr || name[0] == '\0')
+            return false;
+        size_t i = 0;
+        for (; i + 1 < cap && name[i] != '\0'; ++i)
+            out[i] = name[i];
+        out[i] = '\0';
+        return i > 0;
+    }
+
     namespace Hooks
     {
         // Pure pass-through: the stock return value is handed back untouched

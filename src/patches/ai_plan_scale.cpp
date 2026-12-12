@@ -223,6 +223,11 @@ namespace BZROpenShim
             }
         }
 
+        int CurrentScale()
+        {
+            return g_Scale;
+        }
+
         // --- Plan-wants service (public) ---------------------------------------
 
         int VisitTeamPlanWants(uint32_t teamAI, bool (*fn)(const PlanWant&, void*), void* ctx)

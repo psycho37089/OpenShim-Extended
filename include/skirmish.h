@@ -42,5 +42,11 @@ namespace BZROpenShim
         void OnMainMenuBuilt();
         // The rows MountLaunchedMap needs are bound on this build.
         bool CanMountWorkshopMaps();
+
+        // The AI difficulty (0..4, Very Easy..Very Hard) configured for one AI
+        // team in the skirmish setup; -1 while the team follows the game's
+        // difficulty. Used by the AI commander's profiles (the -1 resolution to
+        // the engine's current difficulty is a follow-up; callers use Medium).
+        int AiDifficultyForTeam(int team);
     }
 }

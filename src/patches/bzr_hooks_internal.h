@@ -2633,6 +2633,10 @@ namespace BZROpenShim
         void InitializeAiConstructionCounterRepairConfig();
         // --- AI plan scale (ai_plan_scale.cpp) ------------------------------
         void InitializeAiPlanScaleConfig();
+        // AI commander (ai_commander.cpp): per-team need factors over the plan
+        // wants. [Gameplay] AiCommander = 1 enables; default off until live-run
+        // verification (Docs/AI_COMMANDER_M1_SPIKE.md).
+        void InitializeAiCommanderConfig();
         // --- Team regeneration (team_regen.cpp) ----------------------------
         void InitializeTeamRegenConfig();
         void ResetTeamRegen();
