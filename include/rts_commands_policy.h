@@ -763,9 +763,14 @@ namespace BZROpenShim
             return pct > 0 && static_cast<long long>(ammo) * 100 < static_cast<long long>(maxAmmo) * pct;
         }
 
+        // Distances are SQUARED metres; negative = no such building for the
+        // team. The nearest option wins: the user's play (2026-12-12) showed a
+        // unit walking across the map to a supply depot while an armory next
+        // to it could have catapulted a pod.
         inline ResupplyRoute DecideResupplyRoute(int level, bool idle, bool still, bool underFire, bool armed,
                                                  int ammo, int maxAmmo, float health, float maxHealth,
-                                                 bool haveArmory, bool haveRepairDepot, bool haveSupplyDepot)
+                                                 double armoryDistSq, double repairDepotDistSq,
+                                                 double supplyDepotDistSq)
         {
             if (level <= 0 || !idle)
                 return ResupplyRoute::None;
@@ -773,17 +778,28 @@ namespace BZROpenShim
             const bool ammoNeed = ResupplyAmmoDeficit(level, armed, ammo, maxAmmo);
             if (!hull && !ammoNeed)
                 return ResupplyRoute::None;
+            const bool armory = armoryDistSq >= 0.0;
+            const bool repairDepot = repairDepotDistSq >= 0.0;
+            const bool supplyDepot = supplyDepotDistSq >= 0.0;
             if (underFire)
             {
-                // Mid-battle: disengage to a service building; no pod calls
-                // while taking hits.
-                if (hull && haveRepairDepot)
-                    return ResupplyRoute::RetreatRepair;
-                if (ammoNeed && haveSupplyDepot)
-                    return ResupplyRoute::RetreatSupply;
+                // Mid-battle: take whichever service is closest - walk to the
+                // depot when it is nearer, call the armory pod when that is.
+                if (hull && (repairDepot || armory))
+                {
+                    if (repairDepot && (!armory || repairDepotDistSq <= armoryDistSq))
+                        return ResupplyRoute::RetreatRepair;
+                    return ResupplyRoute::Pod;
+                }
+                if (ammoNeed && (supplyDepot || armory))
+                {
+                    if (supplyDepot && (!armory || supplyDepotDistSq <= armoryDistSq))
+                        return ResupplyRoute::RetreatSupply;
+                    return ResupplyRoute::Pod;
+                }
                 return ResupplyRoute::None;
             }
-            if (still && haveArmory)
+            if (still && armory)
                 return ResupplyRoute::Pod;
             return ResupplyRoute::None;
         }

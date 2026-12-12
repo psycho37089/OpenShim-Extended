@@ -35,6 +35,14 @@ BUILDINGS = {"recy": 3.0, "muf": 2.0, "slf": 1.0}
 # The barracks ODF per faction (classLabel "barracks": +5 pilot cap, pilot
 # regen source; built by the faction constructor).
 BARRACKS = {"av": "abbarr", "sv": "sbbarr", "cv": "cbbarr", "bv": "bbbarr"}
+# Service buildings (2026-12-12): the armory launches apammo/aprepa pods, the
+# hangar (classLabel "repairdepot") repairs and the supply depot
+# (classLabel "supplydepot") reloads. The auto-resupply circles send units to
+# whichever of these is nearest (retreat under fire) - the AI needs them to
+# service its own units, like any player base.
+ARMORY = {"av": "avslf", "sv": "svslf", "cv": "cvslf", "bv": "bvslf"}
+HANGAR = {"av": "abhang", "sv": "sbhang", "cv": "cbhang", "bv": "bbhang"}
+SUPPLY = {"av": "absupp", "sv": "sbsupp", "cv": "cbsupp", "bv": "bbsupp"}
 
 
 def plan(prefix: str, f: dict) -> str:
@@ -127,7 +135,7 @@ UNIT_CONSTRUCTION_PROGRAM unit_construction_program[MAX_UCP_LENGTH];
 
 ACCOUNT Economy[MAX_ACCOUNT_LENGTH];
 #DATA
-{rows([(20, f"{p}scav", "NUMBER_TO_HAVE", 2), (19, f"{p}muf", "NUMBER_TO_HAVE", 1), (18, f"{p}cnst", "NUMBER_TO_HAVE", 1), (17, BARRACKS[p], "NUMBER_TO_HAVE", 1), (16, f"{p}scav", "NUMBER_TO_HAVE", 5)])}
+{rows([(20, f"{p}scav", "NUMBER_TO_HAVE", 2), (19, f"{p}muf", "NUMBER_TO_HAVE", 1), (18, f"{p}cnst", "NUMBER_TO_HAVE", 1), (17, BARRACKS[p], "NUMBER_TO_HAVE", 1), (16, f"{p}scav", "NUMBER_TO_HAVE", 5), (15, ARMORY[p], "NUMBER_TO_HAVE", 1), (14, HANGAR[p], "NUMBER_TO_HAVE", 1), (13, SUPPLY[p], "NUMBER_TO_HAVE", 1)])}
 #END_DATA
 
 ACCOUNT Defense[MAX_ACCOUNT_LENGTH];

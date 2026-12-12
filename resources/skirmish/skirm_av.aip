@@ -69,6 +69,9 @@ ACCOUNT Economy[MAX_ACCOUNT_LENGTH];
     18, "avcnst", NUMBER_TO_HAVE, 1;
     17, "abbarr", NUMBER_TO_HAVE, 1;
     16, "avscav", NUMBER_TO_HAVE, 5;
+    15, "avslf", NUMBER_TO_HAVE, 1;
+    14, "abhang", NUMBER_TO_HAVE, 1;
+    13, "absupp", NUMBER_TO_HAVE, 1;
 #END_DATA
 
 ACCOUNT Defense[MAX_ACCOUNT_LENGTH];

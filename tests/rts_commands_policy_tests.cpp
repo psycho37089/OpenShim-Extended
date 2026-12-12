@@ -983,33 +983,39 @@ namespace
     void TestResupplyRoute()
     {
         // Calm + still + armory: pods. Just-stopped or armory-less: nothing.
-        Check(DecideResupplyRoute(3, true, true, false, true, 40, 100, 90.0f, 100.0f, true, false, false) ==
+        Check(DecideResupplyRoute(3, true, true, false, true, 40, 100, 90.0f, 100.0f, 10000.0, -1.0, -1.0) ==
                   ResupplyRoute::Pod,
               "calm and still calls the armory");
-        Check(DecideResupplyRoute(3, true, false, false, true, 40, 100, 90.0f, 100.0f, true, false, false) ==
+        Check(DecideResupplyRoute(3, true, false, false, true, 40, 100, 90.0f, 100.0f, 10000.0, -1.0, -1.0) ==
                   ResupplyRoute::None,
               "just-stopped units wait out the still timer");
-        Check(DecideResupplyRoute(3, true, true, false, true, 40, 100, 90.0f, 100.0f, false, true, true) ==
+        Check(DecideResupplyRoute(3, true, true, false, true, 40, 100, 90.0f, 100.0f, -1.0, -1.0, -1.0) ==
                   ResupplyRoute::None,
               "no armory: no pod while calm");
-        // Under fire: retreat, never a pod; without a depot: nothing.
-        Check(DecideResupplyRoute(3, true, true, true, true, 40, 100, 50.0f, 100.0f, true, true, true) ==
+        // Under fire: the nearest service wins, walk or pod.
+        Check(DecideResupplyRoute(3, true, true, true, true, 40, 100, 50.0f, 100.0f, 90000.0, 100.0, 100.0) ==
                   ResupplyRoute::RetreatRepair,
-              "hurt under fire retreats to the repair depot");
-        Check(DecideResupplyRoute(3, true, true, true, true, 40, 100, 90.0f, 100.0f, true, true, true) ==
+              "hurt under fire walks to the nearer repair depot");
+        Check(DecideResupplyRoute(3, true, true, true, true, 40, 100, 50.0f, 100.0f, 100.0, 90000.0, -1.0) ==
+                  ResupplyRoute::Pod,
+              "hurt under fire calls the nearer armory");
+        Check(DecideResupplyRoute(3, true, true, true, true, 40, 100, 90.0f, 100.0f, 90000.0, -1.0, 100.0) ==
                   ResupplyRoute::RetreatSupply,
-              "ammo-low under fire retreats to the supply depot");
-        Check(DecideResupplyRoute(3, true, true, true, true, 40, 100, 90.0f, 100.0f, true, false, false) ==
+              "ammo-low under fire walks to the nearer supply depot");
+        Check(DecideResupplyRoute(3, true, true, true, true, 40, 100, 90.0f, 100.0f, 100.0, -1.0, 90000.0) ==
+                  ResupplyRoute::Pod,
+              "ammo-low under fire calls the nearer armory");
+        Check(DecideResupplyRoute(3, true, true, true, true, 40, 100, 90.0f, 100.0f, -1.0, -1.0, -1.0) ==
                   ResupplyRoute::None,
-              "under fire without a service building: nothing (no pod calls mid-battle)");
+              "under fire with nowhere to service: nothing");
         // Dead ammo counts as a deficit; levels still clamp; busy units idle.
-        Check(DecideResupplyRoute(2, true, true, false, true, 0, 100, 90.0f, 100.0f, true, false, false) ==
+        Check(DecideResupplyRoute(2, true, true, false, true, 0, 100, 90.0f, 100.0f, 10000.0, -1.0, -1.0) ==
                   ResupplyRoute::Pod,
               "dry units still resupply at level 2");
-        Check(DecideResupplyRoute(0, true, true, false, true, 0, 100, 90.0f, 100.0f, true, true, true) ==
+        Check(DecideResupplyRoute(0, true, true, false, true, 0, 100, 90.0f, 100.0f, 10000.0, 100.0, 100.0) ==
                   ResupplyRoute::None,
               "level 0 is off");
-        Check(DecideResupplyRoute(3, false, true, true, true, 0, 100, 50.0f, 100.0f, true, true, true) ==
+        Check(DecideResupplyRoute(3, false, true, true, true, 0, 100, 50.0f, 100.0f, 100.0, 100.0, 100.0) ==
                   ResupplyRoute::None,
               "busy units are left alone");
     }

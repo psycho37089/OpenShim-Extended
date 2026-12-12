@@ -2394,15 +2394,16 @@ namespace BZROpenShim::Hooks
 
         // Service buildings: classLabel "repairdepot" (hangar) repairs,
         // "supplydepot" (supply) reloads; the "servicedepot" alias
-        // (service_depot.cpp) does both.
+        // (service_depot.cpp) does both; "armory" launches pods.
         constexpr uint8_t kSiteRepair = 1;
         constexpr uint8_t kSiteSupply = 2;
+        constexpr uint8_t kSiteArmory = 4;
         constexpr int kMaxServiceSites = 64;
 
         struct ServiceSite
         {
             uint8_t team;
-            uint8_t kinds; // kSiteRepair | kSiteSupply
+            uint8_t kinds; // kSiteRepair | kSiteSupply | kSiteArmory
             float x;
             float y;
             float z;
@@ -2435,6 +2436,20 @@ namespace BZROpenShim::Hooks
                 }
             }
             return best;
+        }
+
+        // Nearest site of a kind for the team, as a squared XZ distance;
+        // false (and the caller's -1.0 sentinel) when the team has none.
+        bool NearestServiceDistSq(int team, const ServiceSite* sites, int count, uint8_t kind, float x, float z,
+                                  double& outD2)
+        {
+            const ServiceSite* const best = NearestServiceSite(team, sites, count, kind, x, z);
+            if (!best)
+                return false;
+            const double dx = static_cast<double>(best->x) - static_cast<double>(x);
+            const double dz = static_cast<double>(best->z) - static_cast<double>(z);
+            outD2 = dx * dx + dz * dz;
+            return true;
         }
 
         // The retreat order uses GameObject::SetCommand(where) with AiCommand
@@ -2558,20 +2573,22 @@ namespace BZROpenShim::Hooks
             int pending = 0;
             if (!ReadIdleState(obj, handle, Policy::Family::Combat, idle, current, pending) || !idle)
                 return;
-            bool haveRepair = false;
-            bool haveSupply = false;
+            double armoryD2 = -1.0;
+            double repairD2 = -1.0;
+            double supplyD2 = -1.0;
             if (havePos)
             {
-                haveRepair = NearestServiceSite(team, sites, siteCount, kSiteRepair, px, pz) != nullptr;
-                haveSupply = NearestServiceSite(team, sites, siteCount, kSiteSupply, px, pz) != nullptr;
+                NearestServiceDistSq(team, sites, siteCount, kSiteArmory, px, pz, armoryD2);
+                NearestServiceDistSq(team, sites, siteCount, kSiteRepair, px, pz, repairD2);
+                NearestServiceDistSq(team, sites, siteCount, kSiteSupply, px, pz, supplyD2);
             }
             const bool still = havePos && now - track.lastMoveMs >= Policy::kResupplyStillMs;
             const bool underFire = now < track.underFireUntilMs;
             // The caller proved the family armed (AmmoTracksFamily), so
             // `armed` is true here.
             const Policy::ResupplyRoute route = Policy::DecideResupplyRoute(
-                level, idle, still, underFire, true, ammo, maxAmmo, health, maxHealth, hasArmory, haveRepair,
-                haveSupply);
+                level, idle, still, underFire, true, ammo, maxAmmo, health, maxHealth, armoryD2, repairD2,
+                supplyD2);
             if (route == Policy::ResupplyRoute::None || !g_ResupplyCooldown.Ready(handle, now))
                 return;
             if (route == Policy::ResupplyRoute::Pod)
@@ -2642,8 +2659,14 @@ namespace BZROpenShim::Hooks
                 if (std::strcmp(label, "armory") == 0)
                 {
                     int team = 0;
-                    if (ReadInt(reinterpret_cast<uintptr_t>(obj) + kObjectTeamOffset, team) && team >= 1 && team < 32)
-                        armoryTeams |= 1u << team;
+                    float ax = 0.0f;
+                    float ay = 0.0f;
+                    float az = 0.0f;
+                    if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + kObjectTeamOffset, team) || team < 1 || team >= 32)
+                        continue;
+                    armoryTeams |= 1u << team;
+                    if (siteCount < kMaxServiceSites && SafeReadObjectPosition(obj, ax, ay, az))
+                        sites[siteCount++] = ServiceSite{ static_cast<uint8_t>(team), kSiteArmory, ax, ay, az };
                     continue;
                 }
                 uint8_t kinds = 0;
