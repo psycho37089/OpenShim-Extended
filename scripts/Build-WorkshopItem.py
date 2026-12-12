@@ -30,7 +30,7 @@ REPO = args.repo
 CRITEM = args.cr_item
 OUT = args.out
 ITEM = os.path.join(OUT, "openshim")
-VERSION = "1.0.0.93"
+VERSION = "1.0.0.94"
 
 def sha256(path):
     h = hashlib.sha256()
@@ -163,7 +163,7 @@ with open(P("OPENSHIM_PIN.txt"), "w", newline="\r\n") as f:
 
 DESCRIPTION_TEXT = r"""[b]OpenShim — extended caps, regeneration, and an AI that builds big.[/b]
 
-The OpenShim engine patch suite (build 1.0.0.93, upstream v1.0.0.90 base) with the full local feature set on top — every switch lives on the in-game [b]Options → OpenShim Features[/b] page.
+The OpenShim engine patch suite (build 1.0.0.94, upstream v1.0.0.90 base) with the full local feature set on top — every switch lives on the in-game [b]Options → OpenShim Features[/b] page.
 
 [b]What this adds[/b]
 [list]
@@ -174,6 +174,7 @@ The OpenShim engine patch suite (build 1.0.0.93, upstream v1.0.0.90 base) with t
 [*][b]Speed dials[/b] for both regen systems (5–60 s), plus the "in use" radius for geysers.
 [*][b]AI plan scaling (x1–x5)[/b] — the AI's own construction plan scales too, so the enemy wants past ten like you do.
 [*][b]Unlimited minelayer mines[/b] — a lay-mines run keeps spiralling outward instead of stopping at 15 placement positions and re-laying over the first mines (Gameplay page).
+[*][b]Persistent mine fields[/b] — mines no longer self-destruct after the stock 300-second lifetime (the value the 1998 data itself ships), so a laid field stays until it is triggered or cleared, and survives save/load (Gameplay page).
 [/list]
 
 The caps, regeneration and AI scaling are [b]single-player[/b] features; multiplayer stays stock.
@@ -205,7 +206,7 @@ The caps, regeneration and AI scaling are [b]single-player[/b] features; multipl
 [/list]
 
 [b]Made by AI[/b]
-This build was made by AI: the feature work on top of OpenShim — the extended building and unit caps with the ALT page 2, pilot and scrap regeneration, AI plan scaling and their Options → OpenShim Features controls — and the packaging of this Workshop item were designed and built by an AI agent (Hermes Agent by Nous Research) working with the uploader.
+This build was made by AI: the feature work on top of OpenShim — the extended building and unit caps with the ALT page 2, pilot and scrap regeneration, AI plan scaling, the minelayer and mine-persistence options and their Options → OpenShim Features controls — and the packaging of this Workshop item were designed and built by an AI agent (Hermes Agent by Nous Research) working with the uploader.
 
 [b]Resources and credits[/b]
 [list]
@@ -224,6 +225,11 @@ Unofficial fan project, not affiliated with Rebellion. Built on OpenShim (github
 
 with open(f"{OUT}/DESCRIPTION.txt", "w", newline="\r\n", encoding="utf-8") as f:
     f.write(DESCRIPTION_TEXT)
+
+# The Workshop item's preview image. Kept in the repo so every rebuild ships
+# one (a manual staging-only copy was lost once to the rmtree above, and Steam
+# rejected the upload with EResult 9 FileNotFound).
+copy(f"{REPO}/scripts/workshop_preview.jpg", f"{OUT}/preview.jpg")
 
 with open(f"{OUT}/Upload-README.txt", "w", newline="\r\n", encoding="utf-8") as f:
     f.write(
