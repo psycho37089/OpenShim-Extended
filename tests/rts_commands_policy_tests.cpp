@@ -928,6 +928,56 @@ namespace
     }
 }
 
+    void TestAutoResupply()
+    {
+        // Clamp and level ladders.
+        Check(ClampAutoResupplyLevel(-1) == 0 && ClampAutoResupplyLevel(0) == 0 && ClampAutoResupplyLevel(3) == 3 &&
+                  ClampAutoResupplyLevel(9) == 3,
+              "auto resupply levels clamp to 0..3");
+        Check(AutoReloadPercent(1) == 0 && AutoReloadPercent(2) == 25 && AutoReloadPercent(3) == 50,
+              "reload thresholds rise 0/25/50");
+        Check(AutoRepairPercent(1) == 25 && AutoRepairPercent(2) == 50 && AutoRepairPercent(3) == 75,
+              "repair thresholds rise 25/50/75");
+
+        // Off, not idle: no action.
+        Check(DecideAutoResupply(0, true, true, 0, 100, 1.0f, 100.0f) == ResupplyAction::None, "level 0 is off");
+        Check(DecideAutoResupply(3, false, true, 0, 100, 1.0f, 100.0f) == ResupplyAction::None,
+              "busy units are left alone");
+
+        // Level 1: reload only when empty, repair under 25%.
+        Check(DecideAutoResupply(1, true, true, 0, 100, 90.0f, 100.0f) == ResupplyAction::Reload, "empty ammo reloads");
+        Check(DecideAutoResupply(1, true, true, 1, 100, 90.0f, 100.0f) == ResupplyAction::None,
+              "level 1 leaves a part-full magazine");
+        Check(DecideAutoResupply(1, true, true, 50, 100, 24.0f, 100.0f) == ResupplyAction::Repair, "hull under 25% repairs");
+        Check(DecideAutoResupply(1, true, true, 50, 100, 25.0f, 100.0f) == ResupplyAction::None, "25% hull is not under");
+
+        // Repair wins when both apply.
+        Check(DecideAutoResupply(2, true, true, 0, 100, 10.0f, 100.0f) == ResupplyAction::Repair, "repair wins over reload");
+
+        // Level 2/3 thresholds.
+        Check(DecideAutoResupply(2, true, true, 24, 100, 90.0f, 100.0f) == ResupplyAction::Reload,
+              "level 2 reloads under 25%");
+        Check(DecideAutoResupply(2, true, true, 25, 100, 90.0f, 100.0f) == ResupplyAction::None, "25% ammo is not under");
+        Check(DecideAutoResupply(3, true, true, 49, 100, 90.0f, 100.0f) == ResupplyAction::Reload,
+              "level 3 reloads under 50%");
+        Check(DecideAutoResupply(3, true, true, 95, 100, 74.0f, 100.0f) == ResupplyAction::Repair, "level 3 repairs under 75%");
+
+        // Unarmed units never reload; a unit with no hull data still reloads.
+        Check(DecideAutoResupply(3, true, false, 0, 100, 90.0f, 100.0f) == ResupplyAction::None,
+              "unarmed is never reloaded");
+        Check(DecideAutoResupply(3, true, false, 0, 100, 50.0f, 100.0f) == ResupplyAction::Repair, "unarmed still repairs");
+        Check(DecideAutoResupply(3, true, true, 0, 100, 0.0f, 0.0f) == ResupplyAction::Reload,
+              "no hull data: reload still works");
+
+        // Modes and availability.
+        Check(ResupplyMode(ResupplyAction::Repair) == kModeGetRepair &&
+                  ResupplyMode(ResupplyAction::Reload) == kModeGetReload && ResupplyMode(ResupplyAction::None) == kModeNone,
+              "orders map to modes 5, 6 and none");
+        Check(AutoResupplyAvailable(true, true, true) && !AutoResupplyAvailable(true, true, false) &&
+                  !AutoResupplyAvailable(true, false, true) && !AutoResupplyAvailable(false, true, true),
+              "auto resupply is single player only with its hooks ready");
+    }
+
 int main()
 {
     TestStockIntersectMatchesEngine();
@@ -946,6 +996,7 @@ int main()
     TestIdleUnits();
     TestAmmoAlert();
     TestScrapFullAlert();
+    TestAutoResupply();
     TestBuildAtNav();
     if (OpenShimTest::FailureCount() != 0)
     {

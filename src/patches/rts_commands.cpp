@@ -113,6 +113,7 @@ namespace BZROpenShim::Hooks
         // local Team*), and the thiscall GameObject / Team value getters.
         using FnGetLocalTeam = void*(__cdecl*)();
         using FnGetValue = uint32_t(__thiscall*)(void* self);
+        using FnGetFloat = float(__thiscall*)(void* self);
         using FnLocalize = const char*(__cdecl*)(const char* section, const char* key);
         using FnPlaySound = int(__cdecl*)(const char* filename, uint32_t, uint32_t, uint32_t);
         using FnGetPosition = const float*(__thiscall*)(void* entity);
@@ -155,6 +156,9 @@ namespace BZROpenShim::Hooks
         // (Reticle::Simulate FUN_005ba560 lines 150-179).
         constexpr size_t kReticleGroundPosOffset = 0xA8;
         constexpr size_t kReticleObjectOffset = 0xAC;
+        // GameObject +0x174: the team id (the offset the object census
+        // reads); used to bind an armory to the units it serves.
+        constexpr size_t kObjectTeamOffset = 0x174;
         // GameObject +0xF8 (GameObjectClass*), +0x178 (teamSlot; -1 while the
         // unit holds no team slot) and class +0x13C/+0x140 (categoryMin/Max).
         // A unit of a paged category (offense 5-14, defense 15-24, utility
@@ -263,6 +267,8 @@ namespace BZROpenShim::Hooks
         // Ammo-out and scrap-full alerts (its own copies of the HUD getter rows
         // contextual_hud.cpp binds).
         uint32_t g_AlertGetAmmoAddr = 0;
+        uint32_t g_AlertGetHealthAddr = 0;
+        uint32_t g_AlertMaxHealthAddr = 0;
         uint32_t g_AlertMaxAmmoAddr = 0;
         uint32_t g_AlertGetTeamAddr = 0;
         uint32_t g_AlertGetScrapAddr = 0;
@@ -307,6 +313,8 @@ namespace BZROpenShim::Hooks
         FnGetLocalTeam g_FnGetTeam = nullptr;
         FnGetValue g_FnGetScrap = nullptr;
         FnGetValue g_FnGetMaxScrap = nullptr;
+        FnGetFloat g_FnGetHealth = nullptr;
+        FnGetFloat g_FnMaxHealth = nullptr;
         FnObjectAimGetCommand g_FnObjectAimGetCommand = nullptr;
         FnGetEmptyVehicle g_FnGetEmptyVehicle = nullptr;
         FnThisVoid g_FnPersonUpdateModeList = nullptr;
@@ -364,6 +372,9 @@ namespace BZROpenShim::Hooks
         std::atomic<bool> g_IdleAlertActive{ false };
         std::atomic<bool> g_AmmoAlertActive{ false };
         std::atomic<bool> g_ScrapAlertActive{ false };
+        std::atomic<bool> g_AutoResupplyActive{ false };
+        std::atomic<bool> g_ResupplyResetPending{ false };
+        std::atomic<int> g_AutoResupplyLevel{ 0 }; // [Gameplay] RtsAutoResupply 0..3
         std::atomic<bool> g_FollowActive{ false };
         std::atomic<bool> g_PersonOrdersActive{ false };
         std::atomic<bool> g_GunTowerOrdersActive{ false };
@@ -671,6 +682,27 @@ namespace BZROpenShim::Hooks
             if (value > 100000000u)
                 return false;
             out = static_cast<int>(value);
+            return true;
+        }
+
+        // A thiscall float getter (health, max health) under SEH; the
+        // same sanity range contextual_hud.cpp applies.
+        bool SafeGetFloat(FnGetFloat fn, void* self, float& out)
+        {
+            if (!fn || !self)
+                return false;
+            float value = 0.0f;
+            __try
+            {
+                value = fn(self);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+            if (!(value >= 0.0f) || !(value <= 100000000.0f)) // NaN fails the first test
+                return false;
+            out = value;
             return true;
         }
 
@@ -2277,6 +2309,126 @@ namespace BZROpenShim::Hooks
                 Log(L"[RTS] scrap full alert scrap=%d/%d\n", scrap, maxScrap);
         }
 
+        // Auto resupply ([Gameplay] RtsAutoResupply): gives the stock Get
+        // Repair / Get Reload order (menu modes 5 and 6, the calls
+        // ControlPanel::DispatchMode makes) to own depleted idle units whose
+        // team has an Armory, so the armory launches pods without the player
+        // selecting each unit - player and AI teams alike. Everything after
+        // the order is stock: the unit's process commands the team's Armory
+        // (team slot 3) to catapult an apammo / aprepa pod to it.
+        constexpr ULONGLONG kAutoResupplyCooldownMs = 15000;
+
+        struct ResupplyCooldown
+        {
+            struct Entry
+            {
+                uint32_t handle;
+                ULONGLONG ms;
+            };
+            Entry entries[Policy::kIdleTrackCapacity] = {};
+            int count = 0;
+            void Clear() { count = 0; }
+            bool Ready(uint32_t handle, ULONGLONG now) const
+            {
+                for (int i = 0; i < count; ++i)
+                    if (entries[i].handle == handle)
+                        return now - entries[i].ms >= kAutoResupplyCooldownMs;
+                return true;
+            }
+            void Note(uint32_t handle, ULONGLONG now)
+            {
+                for (int i = 0; i < count; ++i)
+                    if (entries[i].handle == handle)
+                    {
+                        entries[i].ms = now;
+                        return;
+                    }
+                if (count >= Policy::kIdleTrackCapacity)
+                    --count; // drop the oldest slot's occupant
+                else if (count > 0)
+                    std::memmove(&entries[1], &entries[0], sizeof(Entry) * static_cast<size_t>(count));
+                entries[0] = { handle, now };
+                ++count;
+            }
+        };
+        ResupplyCooldown g_ResupplyCooldown;
+        long g_ResupplyLogBudget = 0;
+
+        void TryAutoResupplyUnit(void* obj, uint32_t handle, int level, int team, ULONGLONG now)
+        {
+            bool idle = false;
+            int current = 0;
+            int pending = 0;
+            if (!ReadIdleState(obj, handle, Policy::Family::Combat, idle, current, pending) || !idle)
+                return;
+            int ammo = 0;
+            int maxAmmo = 0;
+            if (!SafeGetValue(g_FnGetAmmo, obj, ammo) || !SafeGetValue(g_FnMaxAmmo, obj, maxAmmo))
+                return;
+            float health = 0.0f;
+            float maxHealth = 0.0f;
+            if (!SafeGetFloat(g_FnGetHealth, obj, health) || !SafeGetFloat(g_FnMaxHealth, obj, maxHealth))
+                return;
+            // The caller proved the family armed (AmmoTracksFamily), so
+            // `armed` is true here.
+            const Policy::ResupplyAction action =
+                Policy::DecideAutoResupply(level, true, true, ammo, maxAmmo, health, maxHealth);
+            if (action == Policy::ResupplyAction::None || !g_ResupplyCooldown.Ready(handle, now))
+                return;
+            bool accepted = false;
+            const int mode = Policy::ResupplyMode(action);
+            if (!SafeExecuteMode(obj, mode, accepted) || !accepted)
+                return;
+            g_ResupplyCooldown.Note(handle, now);
+            if (InterlockedDecrement(&g_ResupplyLogBudget) >= 0)
+                Log(L"[RTS] auto resupply handle=0x%08X team=%d order=%hs ammo=%d/%d hull=%.0f/%.0f mode=%d\n", handle,
+                    team, action == Policy::ResupplyAction::Repair ? "repair" : "reload", ammo, maxAmmo, health,
+                    maxHealth, mode);
+        }
+
+        // One pass over the object snapshot: every team that owns an armory
+        // (classLabel "armory", avslf and kin) may have its depleted idle
+        // units re-supplied.
+        void ScanAutoResupply(size_t n, void* user, ULONGLONG now)
+        {
+            const int level = g_AutoResupplyLevel.load(std::memory_order_acquire);
+            if (level <= 0 || !g_AlertsReady)
+                return;
+            uint32_t armoryTeams = 0;
+            for (size_t i = 0; i < n; ++i)
+            {
+                void* const obj = g_ObjectScratch[i];
+                if (!obj)
+                    continue;
+                char label[24] = {};
+                if (!TryGetCraftClassLabel(obj, label, sizeof(label)) || std::strcmp(label, "armory") != 0)
+                    continue;
+                int team = 0;
+                if (ReadInt(reinterpret_cast<uintptr_t>(obj) + kObjectTeamOffset, team) && team >= 0 && team < 32)
+                    armoryTeams |= 1u << team;
+            }
+            if (armoryTeams == 0)
+                return;
+            const bool persons = g_PersonOrdersActive.load(std::memory_order_acquire);
+            for (size_t i = 0; i < n; ++i)
+            {
+                void* const obj = g_ObjectScratch[i];
+                if (!obj || obj == user)
+                    continue;
+                RttiNameBuffer name;
+                const Policy::Family family = Policy::ClassifyFamilyWithPersons(RttiName(obj, name), persons);
+                if (!Policy::AmmoTracksFamily(family) || !SafeCanCommand(obj))
+                    continue;
+                int team = 0;
+                if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + kObjectTeamOffset, team) || team < 0 || team >= 32 ||
+                    (armoryTeams & (1u << team)) == 0)
+                    continue;
+                const uint32_t handle = SafeGetHandle(obj);
+                if (handle != 0)
+                    TryAutoResupplyUnit(obj, handle, level, team, now);
+            }
+        }
+
         // Every kIdleScanIntervalMs, while any of the idle, ammo-out or
         // scrap-full alerts is on: one object snapshot per pass tracks each
         // own unit's idle state (Policy::IdleTracker, kIdleAlertSound on an
@@ -2287,7 +2439,8 @@ namespace BZROpenShim::Hooks
             const bool idleOn = g_IdleAlertActive.load(std::memory_order_acquire);
             const bool ammoOn = g_AmmoAlertActive.load(std::memory_order_acquire);
             const bool scrapOn = g_ScrapAlertActive.load(std::memory_order_acquire);
-            if (!idleOn && !ammoOn && !scrapOn)
+            const bool resupplyOn = g_AutoResupplyActive.load(std::memory_order_acquire);
+            if (!idleOn && !ammoOn && !scrapOn && !resupplyOn)
                 return;
             const ULONGLONG now = GetTickCount64();
             if (now - g_IdleLastScanMs < kIdleScanIntervalMs)
@@ -2298,7 +2451,7 @@ namespace BZROpenShim::Hooks
             void* const user = UserObject();
             if (scrapOn)
                 ScanScrapAlert(user, now);
-            if (!idleOn && !ammoOn)
+            if (!idleOn && !ammoOn && !resupplyOn)
                 return;
             const size_t n = SnapshotObjects(g_ObjectScratch, kMaxObjects);
             if (n == 0)
@@ -2348,6 +2501,8 @@ namespace BZROpenShim::Hooks
                 g_IdleTracker.EndPass();
             if (ammoOn)
                 g_AmmoTracker.EndPass();
+            if (resupplyOn)
+                ScanAutoResupply(n, user, now);
         }
 
         void DoHoldKey()
@@ -3112,6 +3267,8 @@ namespace BZROpenShim::Hooks
                     { "HudFadeGetTeam", &g_AlertGetTeamAddr },
                     { "HudFadeGetScrap", &g_AlertGetScrapAddr },
                     { "HudFadeGetMaxScrap", &g_AlertGetMaxScrapAddr },
+                    { "HudFadeHealth", &g_AlertGetHealthAddr },
+                    { "HudFadeMaxHealth", &g_AlertMaxHealthAddr },
                 };
                 const uint32_t sound = HookEngine::ResolveNamedAddress("PlayGlobalSound");
                 if (sound != 0 && g_ObjectListGlobal != 0 &&
@@ -3122,13 +3279,15 @@ namespace BZROpenShim::Hooks
                     g_FnGetTeam = reinterpret_cast<FnGetLocalTeam>(g_AlertGetTeamAddr);
                     g_FnGetScrap = reinterpret_cast<FnGetValue>(g_AlertGetScrapAddr);
                     g_FnGetMaxScrap = reinterpret_cast<FnGetValue>(g_AlertGetMaxScrapAddr);
+                    g_FnGetHealth = reinterpret_cast<FnGetFloat>(g_AlertGetHealthAddr);
+                    g_FnMaxHealth = reinterpret_cast<FnGetFloat>(g_AlertMaxHealthAddr);
                     g_FnPlaySound = reinterpret_cast<FnPlaySound>(sound); // the same function idle binds
                     g_AlertsReady = true;
                 }
                 else if (!s_alertsFailLogged)
                 {
                     s_alertsFailLogged = true;
-                    Log(L"[RTS] ammo/scrap alerts: getter rows did not bind; RtsAmmoAlert and RtsScrapFullAlert "
+                    Log(L"[RTS] ammo/scrap alerts: getter rows did not bind; RtsAmmoAlert, RtsScrapFullAlert "
                         L"disabled\n");
                 }
             }
@@ -3172,6 +3331,8 @@ namespace BZROpenShim::Hooks
                   "Unavailable: the ammo alert did not hook on this game build (see openshim.log)." },
                 { "RtsScrapFullAlert", g_SharedReady && g_AlertsReady,
                   "Unavailable: the scrap full alert did not hook on this game build (see openshim.log)." },
+                { "RtsAutoResupply", g_SharedReady && g_AlertsReady,
+                  "Unavailable: auto resupply did not hook on this game build (see openshim.log)." },
                 { "RtsFollowCamera", g_SharedReady && g_FollowReady,
                   "Unavailable: Satellite Follow did not hook on this game build (see openshim.log)." },
                 { "RtsQuickCommands", QuickHooksReady(),
@@ -3207,6 +3368,11 @@ namespace BZROpenShim::Hooks
         g_IdleAlertEnabled = ReadBoolOption("RtsIdleUnitAlert", false);
         g_AmmoAlertEnabled = ReadBoolOption("RtsAmmoAlert", false);
         g_ScrapAlertEnabled = ReadBoolOption("RtsScrapFullAlert", false);
+        std::string resupply;
+        g_AutoResupplyLevel.store(0, std::memory_order_release);
+        if (TryGetUserConfigString("Gameplay", "RtsAutoResupply", resupply) && !resupply.empty())
+            g_AutoResupplyLevel.store(Policy::ClampAutoResupplyLevel(std::atoi(resupply.c_str())),
+                                      std::memory_order_release);
         g_FollowEnabled = ReadBoolOption("RtsFollowCamera", false);
         g_QuickEnabled = ReadBoolOption("RtsQuickCommands", false);
         g_PersonOrdersEnabled = ReadBoolOption("RtsPersonOrders", false);
@@ -3219,11 +3385,12 @@ namespace BZROpenShim::Hooks
         if (!g_ConfigRead)
             Log(L"[RTS] Baseline RtsRemoteTarget=%hs RtsSmartCommandMenu=%hs RtsSmartRepairReload=%hs "
                 L"RtsAreaSelect=%hs RtsHold=%d RtsBuildAtNav=%hs RtsIdleUnitAlert=%hs RtsAmmoAlert=%hs "
-                L"RtsScrapFullAlert=%hs RtsFollowCamera=%hs RtsPersonOrders=%hs RtsGunTowerOrders=%hs\n",
+                L"RtsScrapFullAlert=%hs RtsAutoResupply=%d RtsFollowCamera=%hs RtsPersonOrders=%hs RtsGunTowerOrders=%hs\n",
                 g_TargetEnabled ? "yes" : "no", g_SmartMenuEnabled ? "yes" : "no", g_SmartRepairEnabled ? "yes" : "no",
                 g_AreaEnabled ? "yes" : "no", g_HoldMode, g_BuildNavEnabled ? "yes" : "no",
                 g_IdleAlertEnabled ? "yes" : "no", g_AmmoAlertEnabled ? "yes" : "no",
-                g_ScrapAlertEnabled ? "yes" : "no", g_FollowEnabled ? "yes" : "no",
+                g_ScrapAlertEnabled ? "yes" : "no", g_AutoResupplyLevel.load(std::memory_order_relaxed),
+                g_FollowEnabled ? "yes" : "no",
                 g_PersonOrdersEnabled ? "yes" : "no", g_GunTowerOrdersEnabled ? "yes" : "no");
         g_ConfigRead = true;
         RefreshRtsCommandsState();
@@ -3330,7 +3497,18 @@ namespace BZROpenShim::Hooks
         if (InterlockedExchange(&s_towerState, towerState) != towerState)
             Log(L"[RTS] gun tower orders enabled=%d sp=%d hooks=%d active=%d\n", g_GunTowerOrdersEnabled ? 1 : 0,
                 sp ? 1 : 0, TowerHooksReady() ? 1 : 0, towerOrders ? 1 : 0);
-        g_HoldMenuActive.store(holdKey && g_HoldMode == Policy::kHoldKeyAndShiftMenu && g_HoldClickReady &&
+        const bool resupply =
+            Policy::AutoResupplyAvailable(g_AutoResupplyLevel.load(std::memory_order_acquire) > 0,
+                                           g_SharedReady && g_AlertsReady, sp);
+        if (g_AutoResupplyActive.exchange(resupply, std::memory_order_acq_rel) && !resupply)
+            g_ResupplyResetPending.store(true, std::memory_order_release);
+        static volatile long s_resupplyState = -1;
+        const long resupplyState = (g_AutoResupplyLevel.load(std::memory_order_acquire) & 0xF) | (sp ? 0x10 : 0) |
+                                    ((g_SharedReady && g_AlertsReady) ? 0x20 : 0) | (resupply ? 0x40 : 0);
+        if (InterlockedExchange(&s_resupplyState, resupplyState) != resupplyState)
+            Log(L"[RTS] auto resupply level=%d sp=%d hooks=%d active=%d\n",
+                g_AutoResupplyLevel.load(std::memory_order_acquire), sp ? 1 : 0,
+                (g_SharedReady && g_AlertsReady) ? 1 : 0, resupply ? 1 : 0);        g_HoldMenuActive.store(holdKey && g_HoldMode == Policy::kHoldKeyAndShiftMenu && g_HoldClickReady &&
                                    g_LabelReady,
                                std::memory_order_release);
     }
@@ -3352,6 +3530,7 @@ namespace BZROpenShim::Hooks
                             g_IdleAlertActive.load(std::memory_order_acquire) ||
                             g_AmmoAlertActive.load(std::memory_order_acquire) ||
                             g_ScrapAlertActive.load(std::memory_order_acquire) ||
+                            g_AutoResupplyActive.load(std::memory_order_acquire) ||
                             g_FollowActive.load(std::memory_order_acquire);
         if (!anyKey)
             return;
@@ -3394,6 +3573,8 @@ namespace BZROpenShim::Hooks
                 g_LastIdlePick = 0;
             if (g_AmmoResetPending.exchange(false))
                 g_AmmoTracker.Clear();
+            if (g_ResupplyResetPending.exchange(false))
+                g_ResupplyCooldown.Clear();
             if (g_ScrapResetPending.exchange(false))
                 g_ScrapDetector.Clear();
             if (g_FollowResetPending.exchange(false))
@@ -3424,8 +3605,10 @@ namespace BZROpenShim::Hooks
         g_IdlePickResetPending.store(true);
         g_AmmoResetPending.store(true); // a new mission's first observation is silent
         g_ScrapResetPending.store(true);
+        g_ResupplyResetPending.store(true); // cooldowns start fresh each mission
         g_IdleStateLogBudget = 300;
         g_AlertLogBudget = 300;
+        g_ResupplyLogBudget = 300;
         g_ScavStateLogBudget = 300;
         g_LogBudget = 48;
         g_PersonLogBudget = 64;

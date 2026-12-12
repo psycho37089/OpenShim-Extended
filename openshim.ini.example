@@ -3555,6 +3555,8 @@ RtsSmartCommandMenu = 0
 ; Accepted: boolean. Default: OFF.
 ; Exposed on the OpenShim Settings page as "Smart Repair/Reload".
 RtsSmartRepairReload = 0
+; Auto Resupply: 3 = reload below 50% / repair below 75%; 2 = reload below 25% / repair below 50%; 1 = reload when empty / repair below 25%; 0 = off. Idle units ask their Armory for a pod (player and AI alike). Single player only. Default: 0.
+RtsAutoResupply = 0
 
 ; Area select. X (RtsAreaSelectKey) adds your units of the same type as the
 ; unit under the reticle (else the first selected unit) within 100 m of it

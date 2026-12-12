@@ -665,6 +665,80 @@ namespace BZROpenShim
                    static_cast<long long>(ammo) * 100 < static_cast<long long>(maxAmmo) * kAmmoLowPercent;
         }
 
+        // ---- auto resupply ([Gameplay] RtsAutoResupply) ----------------------
+
+        // Levels 0..3. A depleted idle unit gets the stock Get Repair / Get
+        // Reload order (modes 5 and 6): the unit's own process then asks the
+        // team's Armory (team slot 3) to launch a pod - apammo (500 ammo) or
+        // aprepa (1000 hull), 1 scrap each - and the pod is catapulted to the
+        // unit. No stock unit self-issues the order; only a player menu pick
+        // does. Level 1 fires reload only when ammo is empty.
+        constexpr int kAutoResupplyLevels = 4;
+
+        inline int ClampAutoResupplyLevel(int value)
+        {
+            return value < 0 ? 0 : (value >= kAutoResupplyLevels ? kAutoResupplyLevels - 1 : value);
+        }
+
+        inline int AutoReloadPercent(int level)
+        {
+            static const int kPct[kAutoResupplyLevels] = { 0, 0, 25, 50 };
+            return kPct[ClampAutoResupplyLevel(level)];
+        }
+
+        inline int AutoRepairPercent(int level)
+        {
+            static const int kPct[kAutoResupplyLevels] = { 0, 25, 50, 75 };
+            return kPct[ClampAutoResupplyLevel(level)];
+        }
+
+        enum class ResupplyAction
+        {
+            None,
+            Repair, // mode 5, CMD_GET_REPAIR
+            Reload, // mode 6, CMD_GET_RELOAD
+        };
+
+        // Repair wins when both apply; the pass re-runs after the service.
+        inline ResupplyAction DecideAutoResupply(int level, bool idle, bool armed, int ammo, int maxAmmo,
+                                                 float health, float maxHealth)
+        {
+            if (level <= 0 || !idle)
+                return ResupplyAction::None;
+            const int repairPercent = AutoRepairPercent(level);
+            if (repairPercent > 0 && maxHealth > 0.0f &&
+                static_cast<double>(health) * 100.0 < static_cast<double>(maxHealth) * repairPercent)
+                return ResupplyAction::Repair;
+            if (!armed)
+                return ResupplyAction::None;
+            const int reloadPercent = AutoReloadPercent(level);
+            if (ammo <= 0 ||
+                (reloadPercent > 0 && maxAmmo > 0 &&
+                 static_cast<long long>(ammo) * 100 < static_cast<long long>(maxAmmo) * reloadPercent))
+                return ResupplyAction::Reload;
+            return ResupplyAction::None;
+        }
+
+        inline int ResupplyMode(ResupplyAction action)
+        {
+            return action == ResupplyAction::Repair ? kModeGetRepair
+                                                    : (action == ResupplyAction::Reload ? kModeGetReload : kModeNone);
+        }
+
+        // Single player only: the order changes the simulation, so
+        // multiplayer stays stock (like Hold and Quick Commands).
+        inline bool AutoResupplyAvailable(bool enabled, bool hooksReady, bool singlePlayer)
+        {
+            return enabled && hooksReady && singlePlayer;
+        }
+
+        inline const char* AutoResupplyLevelName(int level)
+        {
+            static const char* const kNames[kAutoResupplyLevels] = { "off", "ammo 0 / hull 25%", "ammo 25% / hull 50%",
+                                                                 "ammo 50% / hull 75%" };
+            return kNames[ClampAutoResupplyLevel(level)];
+        }
+
         struct AmmoObservation
         {
             bool skipped = false; // no ammo maximum: not tracked

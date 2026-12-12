@@ -80,7 +80,7 @@ static const char* const kShimCategoryControls[] = {
     "Controller UI", "BZ2 Control Scheme",
     kShimRowRtsCommands };
 static const char* const kShimCategoryRtsCommands[] = {
-    "Remote Target", "Smart Command Menu", "Smart Repair/Reload", "Area Select", "Hold", "Howitzer Approach",
+    "Remote Target", "Smart Command Menu", "Smart Repair/Reload", "Auto Resupply", "Area Select", "Hold", "Howitzer Approach",
     "Quick Commands", "Person Orders", "Gun Tower Orders", "Build at Nav", "Queue Orders", "Attack-Move",
     "Build Queue", "Unit Loadouts",
     kShimRowRtsOverlays };

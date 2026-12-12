@@ -213,6 +213,40 @@ three alerts is on and takes one `GameObject::objectList` snapshot.
   full alert scrap=<s>/<max>` per alert (budget 300 per mission); the start-up
   `[RTS] Baseline` line lists `RtsAmmoAlert` and `RtsScrapFullAlert`.
 
+## Auto resupply (RtsAutoResupply)
+
+A level dial (0 off / 1 / 2 / 3) that gives depleted idle units the stock
+Get Repair / Get Reload order, so an Armory re-supplies them without the
+player selecting each one. Player and AI teams alike.
+
+- **Mechanics.** The menu's Get Repair / Get Reload (modes 5 and 6) set
+  `CMD_GET_REPAIR` / `CMD_GET_RELOAD`; the unit's own process then commands
+  the team's Armory (team slot 3) to launch a pod - `apammo` (500 ammo) or
+  `aprepa` (1000 hull), 1 scrap each - and the pod is catapulted to the
+  unit. No stock unit self-issues the order; only a player menu pick does.
+  Everything after the order is stock, including the no-Armory fallback
+  (a unit drives to an `'RKIT'` pod within 30 m).
+- **Thresholds.** Level 1: reload when ammo is empty, repair under 25% hull.
+  2: ammo under 25% / hull under 50%. 3: ammo under 50% / hull under 75%.
+  Repair wins when both apply; the pass re-runs after the service.
+- **Rules.** Runs in the alerts' 250 ms pass (the same object snapshot).
+  Eligible: an own armed unit (Combat, TurretTank, Howitzer, Minelayer) of a
+  team that owns an `armory`-labelled building (classLabel, so `avslf` and
+  kin), never the player's own piloted object. Only **idle** units (current
+  and pending command records 0/1/2, the idle features' rule) - an order in
+  progress is never overridden. A 15 s per-unit issue cooldown stops churn
+  while an armory is busy or scrap-held. The health getters are
+  `HudFadeHealth` / `HudFadeMaxHealth` (the `contextual_hud` rows, bound
+  beside the ammo rows).
+- **Gates.** Single player only (the order changes the simulation) and runs
+  only while the getter rows bound (`g_AlertsReady`). Log: the start-up
+  `[RTS] Baseline` line and `[RTS] auto resupply level=... active=...` on
+  change; `[RTS] auto resupply handle=... order=repair|reload` per issue
+  (budget 300 per mission).
+- **Live test owed.** Deplete a unit near your armory, set the dial, watch
+  the pod launch and the log line; then verify an AI team does the same on
+  its own armory.
+
 ## Hold (Z, and Shift on the Defend entry)
 
 Hold registers `SetAiHold(handle, true)` (Docs/NATIVE_HOLD_DEFEND_FOLLOW.md),
