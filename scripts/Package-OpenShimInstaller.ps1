@@ -59,6 +59,7 @@ $tuned = [ordered]@{
     'ScrapRegenGeyserRadius'  = '60'
     'UnlimitedMinelayerMines' = '1'
     'PersistentMines'         = '1'
+    'AiCreditResync'          = '1'
 }
 $iniText = Get-Content -LiteralPath $ini -Raw
 foreach ($key in $tuned.Keys) {

@@ -240,6 +240,7 @@
     <ClCompile Include="src\patches\no_damage_slowdown.cpp" />
     <ClCompile Include="src\patches\unlimited_minelayer_mines.cpp" />
     <ClCompile Include="src\patches\persistent_mines.cpp" />
+    <ClCompile Include="src\patches\ai_credit_resync.cpp" />
     <ClCompile Include="src\patches\mp_block_freecam.cpp" />
     <ClCompile Include="src\patches\seismic_walker_velocity_scale.cpp" />
     <ClCompile Include="src\patches\seismic_wave_extent_clamp.cpp" />

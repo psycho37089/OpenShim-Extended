@@ -664,6 +664,14 @@ AIConstructionCounterRepair = 0
 ; Log tag [AICREDIT]. Debug kill switch: OPENSHIM_DISABLE_AI_STRANDED_CREDIT
 ; (beats a mission opt-in too, so it desyncs an opted-in network game).
 AIStrandedCredit = 1
+; Restore the AI planner's credit total from the team's actual scrap when a
+; long game has starved it: with scrap at the cap no new credit arrives, and a
+; failed build still debits the total, so the planner can hold 0 credit with a
+; full scrap bank and silently stop building forever (no orders, units frozen).
+; When the total is below the team's scrap, it is raised to the scrap and
+; re-split with the engine's own CreditDistribute. Single player only.
+; Log tag [AICRESTORE].
+AiCreditResync = 1
 
 ; Release a constructor from its deployed state when another constructor
 ; finishes recycling the same target first. Stock leaves the losing

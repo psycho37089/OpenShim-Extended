@@ -25,6 +25,7 @@ Key = first cell of the row up to its first ` (`.
 | Per-faction construction blobs and faction engine flames | assert:flame-check |
 | Ally lock survives UI rebuild | smoke:mp_host |
 | AI stranded credit | smoke:mission |
+| AI credit resync | smoke:mission (needs a scrap-capped AI team; covered by the live confirmation) |
 | GiveWeapon nil clears the selected bit | none:needs a mission script calling GiveWeapon(nil); no stress mission does |
 | Build menu team colour clamp | none:needs opening the build menu; the plan never drives in-game UI |
 | Lua `ObjectiveObjects()` iterator | none:only runs if a plan mission script calls ObjectiveObjects; not verified |

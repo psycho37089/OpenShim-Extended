@@ -6,8 +6,12 @@ picked by "Automatic" on the Skirmish screen, with or without Campaign
 Reimagined.
 
 Grammar and semantics: Battlezone_Source BZ1/AIP_System_Analysis_Report.md and
-stock inst01.aip. Only vehicles the faction's Recycler and Factory build are
-requested: stock AIPs never ask a constructor for buildings.
+stock inst01.aip. Vehicles are the Recycler's and Factory's build items. The
+Economy account additionally requests one constructor and one barracks the
+constructor builds (the barracks adds the team's fifth-slot pilot growth:
+engine cap 10 + 5 per barracks, OpenShim pilot regen 1 per PilotRegenSeconds
+per barracks); both are stock buildings with NUMBER_TO_HAVE 1, which the
+plan scale never scales.
 
 Run: python tools/gen_skirmish_aips.py
 """
@@ -28,6 +32,9 @@ STRENGTH = {
     "htnk": 2.8, "rckt": 1.8, "hraz": 1.6, "walk": 3.0, "artl": 1.5, "apc": 1.0, "mine": 0.3,
 }
 BUILDINGS = {"recy": 3.0, "muf": 2.0, "slf": 1.0}
+# The barracks ODF per faction (classLabel "barracks": +5 pilot cap, pilot
+# regen source; built by the faction constructor).
+BARRACKS = {"av": "abbarr", "sv": "sbbarr", "cv": "cbbarr", "bv": "bbbarr"}
 
 
 def plan(prefix: str, f: dict) -> str:
@@ -120,7 +127,7 @@ UNIT_CONSTRUCTION_PROGRAM unit_construction_program[MAX_UCP_LENGTH];
 
 ACCOUNT Economy[MAX_ACCOUNT_LENGTH];
 #DATA
-{rows([(20, f"{p}scav", "NUMBER_TO_HAVE", 2), (19, f"{p}muf", "NUMBER_TO_HAVE", 1), (18, f"{p}scav", "NUMBER_TO_HAVE", 5)])}
+{rows([(20, f"{p}scav", "NUMBER_TO_HAVE", 2), (19, f"{p}muf", "NUMBER_TO_HAVE", 1), (18, f"{p}cnst", "NUMBER_TO_HAVE", 1), (17, BARRACKS[p], "NUMBER_TO_HAVE", 1), (16, f"{p}scav", "NUMBER_TO_HAVE", 5)])}
 #END_DATA
 
 ACCOUNT Defense[MAX_ACCOUNT_LENGTH];
