@@ -30,7 +30,7 @@ REPO = args.repo
 CRITEM = args.cr_item
 OUT = args.out
 ITEM = os.path.join(OUT, "openshim")
-VERSION = "1.0.0.94"
+VERSION = "1.0.0.95"
 
 def sha256(path):
     h = hashlib.sha256()
@@ -163,7 +163,7 @@ with open(P("OPENSHIM_PIN.txt"), "w", newline="\r\n") as f:
 
 DESCRIPTION_TEXT = r"""[b]OpenShim — extended caps, regeneration, and an AI that builds big.[/b]
 
-The OpenShim engine patch suite (build 1.0.0.94, upstream v1.0.0.90 base) with the full local feature set on top — every switch lives on the in-game [b]Options → OpenShim Features[/b] page.
+The OpenShim engine patch suite (build 1.0.0.95, upstream v1.0.0.90 base) with the full local feature set on top — every switch lives on the in-game [b]Options → OpenShim Features[/b] page.
 
 [b]What this adds[/b]
 [list]
@@ -174,6 +174,7 @@ The OpenShim engine patch suite (build 1.0.0.94, upstream v1.0.0.90 base) with t
 [*][b]Speed dials[/b] for both regen systems (5–60 s), plus the "in use" radius for geysers.
 [*][b]AI plan scaling (x1–x5)[/b] — the AI's own construction plan scales too, so the enemy wants past ten like you do.
 [*][b]Unlimited minelayer mines[/b] — a lay-mines run keeps spiralling outward instead of stopping at 15 placement positions and re-laying over the first mines (Gameplay page).
+[*][b]AI on its feet again[/b] — an AI whose scrap bank sits full can no longer run out of spendable planner credit (a stock deadlock where no builds and no orders ever happen again); its planner credit is restored from the scrap it owns, and the skirmish plans now put up a constructor and a barracks (pilot growth). Fixes were confirmed live on a save that had been frozen for minutes: building, combat units and unit movement resumed within one tick.
 [*][b]Persistent mine fields[/b] — mines no longer self-destruct after the stock 300-second lifetime (the value the 1998 data itself ships), so a laid field stays until it is triggered or cleared, and survives save/load (Gameplay page).
 [/list]
 
