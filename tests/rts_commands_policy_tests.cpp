@@ -980,6 +980,40 @@ namespace
               "auto resupply is single player only with its hooks ready");
     }
 
+    void TestResupplyRoute()
+    {
+        // Calm + still + armory: pods. Just-stopped or armory-less: nothing.
+        Check(DecideResupplyRoute(3, true, true, false, true, 40, 100, 90.0f, 100.0f, true, false, false) ==
+                  ResupplyRoute::Pod,
+              "calm and still calls the armory");
+        Check(DecideResupplyRoute(3, true, false, false, true, 40, 100, 90.0f, 100.0f, true, false, false) ==
+                  ResupplyRoute::None,
+              "just-stopped units wait out the still timer");
+        Check(DecideResupplyRoute(3, true, true, false, true, 40, 100, 90.0f, 100.0f, false, true, true) ==
+                  ResupplyRoute::None,
+              "no armory: no pod while calm");
+        // Under fire: retreat, never a pod; without a depot: nothing.
+        Check(DecideResupplyRoute(3, true, true, true, true, 40, 100, 50.0f, 100.0f, true, true, true) ==
+                  ResupplyRoute::RetreatRepair,
+              "hurt under fire retreats to the repair depot");
+        Check(DecideResupplyRoute(3, true, true, true, true, 40, 100, 90.0f, 100.0f, true, true, true) ==
+                  ResupplyRoute::RetreatSupply,
+              "ammo-low under fire retreats to the supply depot");
+        Check(DecideResupplyRoute(3, true, true, true, true, 40, 100, 90.0f, 100.0f, true, false, false) ==
+                  ResupplyRoute::None,
+              "under fire without a service building: nothing (no pod calls mid-battle)");
+        // Dead ammo counts as a deficit; levels still clamp; busy units idle.
+        Check(DecideResupplyRoute(2, true, true, false, true, 0, 100, 90.0f, 100.0f, true, false, false) ==
+                  ResupplyRoute::Pod,
+              "dry units still resupply at level 2");
+        Check(DecideResupplyRoute(0, true, true, false, true, 0, 100, 90.0f, 100.0f, true, true, true) ==
+                  ResupplyRoute::None,
+              "level 0 is off");
+        Check(DecideResupplyRoute(3, false, true, true, true, 0, 100, 50.0f, 100.0f, true, true, true) ==
+                  ResupplyRoute::None,
+              "busy units are left alone");
+    }
+
 int main()
 {
     TestStockIntersectMatchesEngine();
@@ -999,6 +1033,7 @@ int main()
     TestAmmoAlert();
     TestScrapFullAlert();
     TestAutoResupply();
+    TestResupplyRoute();
     TestBuildAtNav();
     if (OpenShimTest::FailureCount() != 0)
     {

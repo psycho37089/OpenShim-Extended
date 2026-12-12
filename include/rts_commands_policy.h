@@ -726,6 +726,68 @@ namespace BZROpenShim
                                                     : (action == ResupplyAction::Reload ? kModeGetReload : kModeNone);
         }
 
+        // ---- resupply v2: retreat / still gate / twin pods (2026-12-12) -------
+        //
+        // From the user's live play feedback: depleted units called for pods
+        // while under fire mid-battle (they should disengage to a hangar or
+        // supply depot instead); the armory should only launch pods for units
+        // that have been stationary for about a minute; each pod event should
+        // send two requests and keep re-sending while the unit is below its
+        // thresholds.
+        constexpr unsigned long long kResupplyStillMs = 60ull * 1000ull; // "like 1 minute" (user)
+        constexpr unsigned long long kUnderFireDamageWindowMs = 8ull * 1000ull; // estimate: a hit within this window = under fire
+        constexpr float kResupplyMoveEpsilonSq = 1.0f; // metres^2; smaller moves count as not moving
+
+        enum class ResupplyRoute
+        {
+            None,
+            Pod,           // calm and still, armory present: stock Get Repair / Get Reload (armory pods)
+            RetreatRepair, // under fire, hull deficit, repair depot present: walk there
+            RetreatSupply, // under fire, ammo deficit, supply depot present: walk there
+        };
+
+        inline bool ResupplyHullDeficit(int level, float health, float maxHealth)
+        {
+            const int pct = AutoRepairPercent(level);
+            return pct > 0 && maxHealth > 0.0f &&
+                   static_cast<double>(health) * 100.0 < static_cast<double>(maxHealth) * pct;
+        }
+
+        inline bool ResupplyAmmoDeficit(int level, bool armed, int ammo, int maxAmmo)
+        {
+            if (!armed || maxAmmo <= 0)
+                return false;
+            if (ammo <= 0)
+                return true;
+            const int pct = AutoReloadPercent(level);
+            return pct > 0 && static_cast<long long>(ammo) * 100 < static_cast<long long>(maxAmmo) * pct;
+        }
+
+        inline ResupplyRoute DecideResupplyRoute(int level, bool idle, bool still, bool underFire, bool armed,
+                                                 int ammo, int maxAmmo, float health, float maxHealth,
+                                                 bool haveArmory, bool haveRepairDepot, bool haveSupplyDepot)
+        {
+            if (level <= 0 || !idle)
+                return ResupplyRoute::None;
+            const bool hull = ResupplyHullDeficit(level, health, maxHealth);
+            const bool ammoNeed = ResupplyAmmoDeficit(level, armed, ammo, maxAmmo);
+            if (!hull && !ammoNeed)
+                return ResupplyRoute::None;
+            if (underFire)
+            {
+                // Mid-battle: disengage to a service building; no pod calls
+                // while taking hits.
+                if (hull && haveRepairDepot)
+                    return ResupplyRoute::RetreatRepair;
+                if (ammoNeed && haveSupplyDepot)
+                    return ResupplyRoute::RetreatSupply;
+                return ResupplyRoute::None;
+            }
+            if (still && haveArmory)
+                return ResupplyRoute::Pod;
+            return ResupplyRoute::None;
+        }
+
         // Single player only: the order changes the simulation, so
         // multiplayer stays stock (like Hold and Quick Commands).
         inline bool AutoResupplyAvailable(bool enabled, bool hooksReady, bool singlePlayer)
