@@ -1,0 +1,148 @@
+#include "ai_commander_policy.h"
+
+#include <cmath>
+#include <cstdio>
+#include "test_check.h"
+
+using OpenShimTest::Check;
+using namespace BZROpenShim::AiCommander;
+
+namespace
+{
+    bool Near(float a, float b)
+    {
+        return std::fabs(a - b) < 1e-4f;
+    }
+
+    // A quiet, well-running AI: economy at its want, no contacts, army filled.
+    TeamState Healthy()
+    {
+        TeamState s;
+        s.scrap = 400;
+        s.pilots = 6;
+        s.pilotsMax = 20;
+        s.scavengers = 7;
+        s.buildings = 6;
+        s.turrets = 4;
+        s.army = 12;
+        s.scavengersWanted = 7;
+        s.turretsWanted = 10;
+        s.armyWanted = 12;
+        s.contactsNearBase = 0;
+        s.contactsAgeMs = 1 << 30;
+        return s;
+    }
+
+    void TestProfiles()
+    {
+        const DifficultyProfile ve = ProfileFor(0);
+        const DifficultyProfile m = ProfileFor(2);
+        const DifficultyProfile vh = ProfileFor(4);
+        CHECK(ve.offenseCap < m.offenseCap);
+        CHECK(m.offenseCap < vh.offenseCap);
+        CHECK(ve.threatMemoryMs < vh.threatMemoryMs);
+        CHECK(ve.armyFillTarget <= m.armyFillTarget);
+        CHECK(m.armyFillTarget <= vh.armyFillTarget);
+        // An out-of-range difficulty must not lose capability (callers resolve
+        // -1 to the game level before this is reached).
+        CHECK(ProfileFor(99).offenseCap >= vh.offenseCap);
+    }
+
+    void TestHealthyStaysAtPlan()
+    {
+        const NeedFactors f = ComputeNeedFactors(Healthy(), ProfileFor(2));
+        CHECK(Near(f.economy, 1.0f));
+        CHECK(Near(f.defense, 1.0f));
+        CHECK(Near(f.offense, 1.0f));
+    }
+
+    void TestMissingScavengersRaiseEconomy()
+    {
+        TeamState s = Healthy();
+        s.scavengers = 2; // 5 of 7 missing
+        const DifficultyProfile p = ProfileFor(2);
+        const NeedFactors f = ComputeNeedFactors(s, p);
+        CHECK(f.economy > 1.0f);
+        CHECK(f.economy <= p.economyCap + 1e-4f);
+        const float missing = 1.0f - 2.0f / 7.0f;
+        CHECK(Near(f.economy, 1.0f + missing * (p.economyCap - 1.0f)));
+    }
+
+    void TestThreatRaisesDefense()
+    {
+        TeamState s = Healthy();
+        s.contactsNearBase = 3;
+        s.contactsAgeMs = 0;
+        const DifficultyProfile p = ProfileFor(2);
+        const NeedFactors f = ComputeNeedFactors(s, p);
+        CHECK(Near(f.defense, p.defenseCap)); // freshest contact = full cap
+        s.contactsAgeMs = p.threatMemoryMs / 2;
+        const NeedFactors f2 = ComputeNeedFactors(s, p);
+        CHECK(f2.defense > 1.0f && f2.defense < p.defenseCap);
+        s.contactsAgeMs = p.threatMemoryMs + 1; // memory expired
+        const NeedFactors f3 = ComputeNeedFactors(s, p);
+        CHECK(Near(f3.defense, 1.0f));
+    }
+
+    void TestArmyInvestment()
+    {
+        TeamState s = Healthy();
+        s.army = 2; // well below the fill target of 12
+        const DifficultyProfile p = ProfileFor(2);
+        const NeedFactors withScrap = ComputeNeedFactors(s, p);
+        CHECK(withScrap.offense > 1.0f);
+        CHECK(withScrap.offense <= p.offenseCap + 1e-4f);
+        s.scrap = 0;
+        const NeedFactors broke = ComputeNeedFactors(s, p);
+        CHECK(Near(broke.offense, 1.0f));
+        s.scrap = 400;
+        s.army = 12; // filled
+        const NeedFactors full = ComputeNeedFactors(s, p);
+        CHECK(Near(full.offense, 1.0f));
+    }
+
+    void TestCapsHold()
+    {
+        TeamState s = Healthy();
+        s.scavengers = 0;
+        s.contactsNearBase = 9;
+        s.contactsAgeMs = 0;
+        s.army = 0;
+        s.scrap = 900;
+        for (int d = 0; d <= 4; ++d)
+        {
+            const DifficultyProfile p = ProfileFor(d);
+            const NeedFactors f = ComputeNeedFactors(s, p);
+            CHECK(f.economy <= p.economyCap + 1e-4f);
+            CHECK(f.defense <= p.defenseCap + 1e-4f);
+            CHECK(f.offense <= p.offenseCap + 1e-4f);
+            CHECK(f.economy >= 1.0f && f.defense >= 1.0f && f.offense >= 1.0f);
+        }
+    }
+
+    void TestHysteresis()
+    {
+        CHECK(Near(ApplyHysteresis(1.0f, 1.1f, 0.2f), 1.0f)); // inside band: held
+        CHECK(Near(ApplyHysteresis(1.0f, 1.3f, 0.2f), 1.3f)); // outside: target
+        CHECK(Near(ApplyHysteresis(1.5f, 1.35f, 0.2f), 1.5f)); // inside, downward
+        CHECK(Near(ApplyHysteresis(1.5f, 1.1f, 0.2f), 1.1f)); // outside, downward
+    }
+}
+
+int main()
+{
+    TestProfiles();
+    TestHealthyStaysAtPlan();
+    TestMissingScavengersRaiseEconomy();
+    TestThreatRaisesDefense();
+    TestArmyInvestment();
+    TestCapsHold();
+    TestHysteresis();
+    if (OpenShimTest::FailureCount() != 0)
+    {
+        std::fprintf(stderr, "ai_commander_policy_tests: %d check(s) failed\n", OpenShimTest::FailureCount());
+        return 1;
+    }
+    std::printf("ai_commander_policy_tests: all checks passed\n");
+    return 0;
+}

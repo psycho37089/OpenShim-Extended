@@ -1,0 +1,149 @@
+// ai_commander_policy.h
+// BZR Open Shim - AI commander: pure decision functions.
+//
+// No engine calls, no globals: every input is a plain struct so the tests can
+// pin the logic (tests/ai_commander_policy_tests.cpp) and the live collector
+// stays a thin adapter. Numbers here are feature tuning values, bounded and
+// documented - the design's "scores are data" rule (Docs/AI_INSTANT_ACTION_V2_DESIGN.md
+// section 4.3) moves them into tunable tables as the commander matures; until
+// then they live here with their rationale.
+//
+// See Docs/AI_COMMANDER_M1_SPIKE.md for how the factors reach the plan: the
+// plan-wants service in ai_plan_scale scales every want by
+// clamp(original * user_scale * account_factor, 0, cap).
+#pragma once
+
+#include <cstdint>
+
+namespace BZROpenShim
+{
+    namespace AiCommander
+    {
+        // ---- State the collector feeds in -------------------------------------
+        // Everything below was actually observed by our side (fair-scouting
+        // rule, design 4.6): contacts only enter the model when an own object
+        // could have seen them - see the collector's kContactRadius note.
+        struct TeamState
+        {
+            int scrap = 0;
+            int pilots = 0;
+            int pilotsMax = 0;
+
+            // Own objects by role (from the live object scan).
+            int scavengers = 0;
+            int buildings = 0;       // non-turret buildings, all kinds
+            int turrets = 0;
+            int army = 0;            // combat units (craft whose class is a war machine)
+
+            // Plan wants (level 0 economy / level 1 defense / level 2 offense),
+            // as the plan currently asks after every other writer has run.
+            int scavengersWanted = 0;
+            int turretsWanted = 0;
+            int armyWanted = 0;
+
+            // Contacts near the base in the recent window (see collector).
+            int contactsNearBase = 0;     // seen enemies within kContactRadius of any own object
+            int contactsAgeMs = 1 << 30;  // since the newest such contact; huge = none ever
+
+            // Recent losses (rolling window the collector maintains).
+            int unitsLostRecent = 0;
+            int buildingsLostRecent = 0;
+        };
+
+        // ---- Difficulty profile (design section 5; data, not code) -----------
+        // Values are the design table's cells for the knobs the commander reads
+        // today. -1 fields = "same as Medium" (not yet used by the commander).
+        struct DifficultyProfile
+        {
+            // How far need factors may push wants above their plan value.
+            float offenseCap = 2.5f;
+            float defenseCap = 1.5f;
+            float economyCap = 1.25f;
+            // The reaction band: threats younger than this raise defense.
+            int threatMemoryMs = 30000;
+            // Army appetite: offense factor rises while the army is below this
+            // fraction of the army want.
+            float armyFillTarget = 0.7f;
+        };
+
+        inline DifficultyProfile ProfileFor(int difficulty)
+        {
+            // 0 Very Easy .. 4 Very Hard (-1 callers resolve to the game level
+            // before calling; Medium is the shipped default).
+            DifficultyProfile p;
+            switch (difficulty)
+            {
+            case 0: p.offenseCap = 1.5f; p.defenseCap = 1.25f; p.economyCap = 1.1f;  p.threatMemoryMs = 15000; p.armyFillTarget = 0.5f;  break;
+            case 1: p.offenseCap = 2.0f; p.defenseCap = 1.35f; p.economyCap = 1.15f; p.threatMemoryMs = 20000; p.armyFillTarget = 0.6f;  break;
+            case 2: break; // Medium: the defaults above
+            case 3: p.offenseCap = 3.0f; p.defenseCap = 1.75f; p.economyCap = 1.35f; p.threatMemoryMs = 45000; p.armyFillTarget = 0.8f;  break;
+            default: p.offenseCap = 3.5f; p.defenseCap = 2.0f; p.economyCap = 1.5f;  p.threatMemoryMs = 60000; p.armyFillTarget = 0.9f; break;
+            }
+            return p;
+        }
+
+        // ---- Need factors -----------------------------------------------------
+        struct NeedFactors
+        {
+            float economy = 1.0f;
+            float defense = 1.0f;
+            float offense = 1.0f;
+        };
+
+        // The M1 levers, in order of certainty:
+        //  - scavengers below the plan's economy want while scrap is low: the
+        //    economy is below its own plan - push economy up to replace losses
+        //    (never above economyCap; the plan already wants what it wants).
+        //  - a fresh contact near the base: raise defense toward defenseCap.
+        //  - army below the target fill of its want while scrap is healthy:
+        //    raise offense toward offenseCap (this is the "send units" lever:
+        //    the same wants the engine already builds from, now defended with
+        //    the scrap the fixed scaler freed).
+        // Hysteresis is the caller's job (hold the previous factor until the
+        // state crosses a band) so the factors do not flap every cycle.
+        inline NeedFactors ComputeNeedFactors(const TeamState& s, const DifficultyProfile& p)
+        {
+            NeedFactors f;
+
+            // Economy: only when scavengers are actually missing (losses), not
+            // to grow beyond the plan.
+            if (s.scavengersWanted > 0 && s.scavengers < s.scavengersWanted)
+            {
+                const float missing = 1.0f - static_cast<float>(s.scavengers) / static_cast<float>(s.scavengersWanted);
+                f.economy = 1.0f + missing * (p.economyCap - 1.0f);
+            }
+
+            // Defense: threats pull turrets/fighters up.
+            if (s.contactsNearBase > 0 && s.contactsAgeMs <= p.threatMemoryMs)
+            {
+                const float closeness = 1.0f - static_cast<float>(s.contactsAgeMs) / static_cast<float>(p.threatMemoryMs);
+                f.defense = 1.0f + closeness * (p.defenseCap - 1.0f);
+            }
+
+            // Offense: invest in the army while it is under-filled, if there is
+            // scrap to spend (a poor AI saving every coin is not "using its
+            // resources"; a broke one cannot build).
+            if (s.armyWanted > 0 && s.scrap > 0)
+            {
+                const float fill = static_cast<float>(s.army) / static_cast<float>(s.armyWanted);
+                if (fill < p.armyFillTarget)
+                {
+                    const float deficit = 1.0f - fill / p.armyFillTarget;
+                    f.offense = 1.0f + deficit * (p.offenseCap - 1.0f);
+                }
+            }
+
+            return f;
+        }
+
+        // Hysteresis helper: the caller stores the applied factor and only
+        // moves it when the new target leaves a dead band around it. Keeps the
+        // commander from rewriting wants every cycle on noise.
+        inline float ApplyHysteresis(float applied, float target, float band)
+        {
+            if (target > applied + band || target < applied - band)
+                return target;
+            return applied;
+        }
+    }
+}

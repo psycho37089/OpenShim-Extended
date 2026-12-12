@@ -95,78 +95,114 @@ namespace BZROpenShim
                 }
             }
 
-            // Returns the number of amounts it changed on this team. All reads
-            // are bounds-checked; no C++ objects (safe in the SEH frame).
-            int ScaleTeamPlan(uint32_t teamAI)
+            // The shared walk behind both the scale pass and the commander:
+            // visits every live want of one team's plan. Self-contained SEH so
+            // callers cannot fault on a table that went away mid-walk; no C++
+            // objects cross the frame.
+            int VisitPlanWantsImpl(uint32_t teamAI, bool (*fn)(const PlanWant&, void*), void* ctx)
             {
-                const uintptr_t plan = *reinterpret_cast<const uint32_t*>(teamAI + kPlanTableOffset);
-                if (plan == 0)
-                    return 0;
-                int changed = 0;
-                for (int level = 0; level < kLevels; ++level)
+                int visited = 0;
+                __try
                 {
-                    // Level 0 is the first account in every shipped and
-                    // generated plan: the economy line (scavengers, factory,
-                    // constructor, barracks - UNIT_CONSTRUCTION_PROGRAM lists
-                    // Economy, Defense, Offense in that order). Multiplying
-                    // the economy turns the AI into a scavenger swarm that
-                    // eats the start budget and starves the base (live run:
-                    // 35 wanted scavengers, zero gun towers). The army
-                    // accounts (defense, offense) scale; the economy runs at
-                    // its plan values.
-                    if (level == kEconomyLevel)
-                        continue;
-                    const uint32_t levelPtr = *reinterpret_cast<const uint32_t*>(plan + level * 4);
-                    if (levelPtr == 0)
-                        continue;
-                    const int entryCount = *reinterpret_cast<const int*>(levelPtr);
-                    if (entryCount <= 0 || entryCount > kMaxEntryCount)
-                        continue;
-                    const uint32_t entries = *reinterpret_cast<const uint32_t*>(levelPtr + 4);
-                    if (entries == 0)
-                        continue;
-                    for (int e = 0; e < entryCount; ++e)
+                    const uintptr_t plan = *reinterpret_cast<const uint32_t*>(teamAI + kPlanTableOffset);
+                    if (plan == 0)
+                        return 0;
+                    for (int level = 0; level < kLevels; ++level)
                     {
-                        const uintptr_t entry = entries + static_cast<uintptr_t>(e) * kEntryStride;
-                        const int type = *reinterpret_cast<const int*>(entry + 4);
-                        if (type != 0 && type != 1)
-                            continue; // RATIO expressions are not counts.
-                        const int subCount = *reinterpret_cast<const int*>(entry + 8);
-                        if (subCount <= 0 || subCount > kMaxSubCount)
+                        const uint32_t levelPtr = *reinterpret_cast<const uint32_t*>(plan + level * 4);
+                        if (levelPtr == 0)
                             continue;
-                        const uint32_t subs = *reinterpret_cast<const uint32_t*>(entry + 0xC);
-                        if (subs == 0)
+                        const int entryCount = *reinterpret_cast<const int*>(levelPtr);
+                        if (entryCount <= 0 || entryCount > kMaxEntryCount)
                             continue;
-                        for (int s = 0; s < subCount; ++s)
+                        const uint32_t entries = *reinterpret_cast<const uint32_t*>(levelPtr + 4);
+                        if (entries == 0)
+                            continue;
+                        for (int e = 0; e < entryCount; ++e)
                         {
-                            const uintptr_t sub = subs + static_cast<uintptr_t>(s) * 0xC;
-                            const int classId = *reinterpret_cast<const uint16_t*>(sub);
-                            // Sanity: a prereq/class id is a small index; this
-                            // also keeps a wrong table layout from writing
-                            // anywhere but a plausibly-typed record.
-                            if (classId <= 0 || classId >= 0x2000)
+                            const uintptr_t entry = entries + static_cast<uintptr_t>(e) * kEntryStride;
+                            const int type = *reinterpret_cast<const int*>(entry + 4);
+                            if (type != 0 && type != 1)
+                                continue; // RATIO expressions are not counts.
+                            const int subCount = *reinterpret_cast<const int*>(entry + 8);
+                            if (subCount <= 0 || subCount > kMaxSubCount)
                                 continue;
-                            auto* const want = reinterpret_cast<int*>(sub + (type == 0 ? 4 : 8));
-                            int orig = RememberedOriginal(reinterpret_cast<uintptr_t>(want));
-                            if (orig < 0)
+                            const uint32_t subs = *reinterpret_cast<const uint32_t*>(entry + 0xC);
+                            if (subs == 0)
+                                continue;
+                            for (int s = 0; s < subCount; ++s)
                             {
-                                orig = *want; // first sight: the parsed .aip amount
-                                if (orig < kMinAmount || orig > 200)
-                                    continue; // unique item (1) or implausible value
-                                Remember(reinterpret_cast<uintptr_t>(want), orig);
-                            }
-                            int scaled = orig * g_Scale;
-                            if (scaled > kMaxAmount)
-                                scaled = kMaxAmount;
-                            if (*want != scaled)
-                            {
-                                *want = scaled;
-                                ++changed;
+                                const uintptr_t sub = subs + static_cast<uintptr_t>(s) * 0xC;
+                                const int classId = *reinterpret_cast<const uint16_t*>(sub);
+                                // Sanity: a prereq/class id is a small index; this
+                                // also keeps a wrong table layout from reaching
+                                // callers as a plausibly-typed record.
+                                if (classId <= 0 || classId >= 0x2000)
+                                    continue;
+                                PlanWant want;
+                                want.level = level;
+                                want.classId = classId;
+                                want.type = type;
+                                want.addr = reinterpret_cast<int*>(sub + (type == 0 ? 4 : 8));
+                                ++visited;
+                                if (!fn(want, ctx))
+                                    return visited;
                             }
                         }
                     }
                 }
-                return changed;
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    // A table went away mid-walk; report what was seen so far.
+                }
+                return visited;
+            }
+
+            struct ScalePassCtx
+            {
+                int changed;
+            };
+
+            // The scale pass, as a visitor over the shared walk.
+            bool ScaleWantPass(const PlanWant& want, void* vctx)
+            {
+                // Level 0 is the first account in every shipped and generated
+                // plan: the economy line (scavengers, factory, constructor,
+                // barracks - UNIT_CONSTRUCTION_PROGRAM lists Economy, Defense,
+                // Offense in that order). Multiplying the economy turns the AI
+                // into a scavenger swarm that eats the start budget and starves
+                // the base (live run: 35 wanted scavengers, zero gun towers).
+                // The army accounts (defense, offense) scale; the economy runs
+                // at its plan values.
+                if (want.level == kEconomyLevel)
+                    return true;
+                auto* const ctx = static_cast<ScalePassCtx*>(vctx);
+                const uintptr_t a = reinterpret_cast<uintptr_t>(want.addr);
+                int orig = RememberedOriginal(a);
+                if (orig < 0)
+                {
+                    orig = *want.addr; // first sight: the parsed .aip amount
+                    if (orig < kMinAmount || orig > 200)
+                        return true; // unique item (1) or implausible value
+                    Remember(a, orig);
+                }
+                int scaled = orig * g_Scale;
+                if (scaled > kMaxAmount)
+                    scaled = kMaxAmount;
+                if (*want.addr != scaled)
+                {
+                    *want.addr = scaled;
+                    ctx->changed++;
+                }
+                return true;
+            }
+
+            // Returns the number of amounts it changed on this team.
+            int ScaleTeamPlan(uint32_t teamAI)
+            {
+                ScalePassCtx ctx{0};
+                VisitPlanWantsImpl(teamAI, &ScaleWantPass, &ctx);
+                return ctx.changed;
             }
 
             bool BindRows()
@@ -185,6 +221,37 @@ namespace BZROpenShim
                 g_RowsBound = true;
                 return true;
             }
+        }
+
+        // --- Plan-wants service (public) ---------------------------------------
+
+        int VisitTeamPlanWants(uint32_t teamAI, bool (*fn)(const PlanWant&, void*), void* ctx)
+        {
+            if (teamAI == 0 || fn == nullptr)
+                return 0;
+            return VisitPlanWantsImpl(teamAI, fn, ctx);
+        }
+
+        int OriginalOf(int* addr)
+        {
+            return RememberedOriginal(reinterpret_cast<uintptr_t>(addr));
+        }
+
+        void WriteWant(int* addr, int value)
+        {
+            if (value < 0)
+                value = 0;
+            if (value > kMaxAmount)
+                value = kMaxAmount;
+            const uintptr_t a = reinterpret_cast<uintptr_t>(addr);
+            if (RememberedOriginal(a) < 0)
+            {
+                const int cur = *addr;
+                if (cur >= 0 && cur <= 200)
+                    Remember(a, cur);
+            }
+            if (*addr != value)
+                *addr = value;
         }
 
         void ResetForSessionChange()
