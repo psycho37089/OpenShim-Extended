@@ -179,6 +179,33 @@ change. Current ledger for the AI v2 scope:
 New features that grant the player an edge must add their AI counterpart here (this table is
 maintained with the design).
 
+### 4.6 Perception and scouting — fair at every level (user, 2026-12-12)
+
+The commander is not omnipotent on any difficulty. Its knowledge is built only from what its
+side has actually observed:
+
+- **Contact model.** A contact is an enemy object seen by an own unit's or building's sight
+  (the same kind of detection the engine already gives units — the Daywrecker research
+  documents that stock AI sees a bomb the way it sees a pilot: view cone + proximity). The
+  commander's world model stores `{handle, class, position, last_seen_time}` per contact;
+  nothing enters it that no own object has seen.
+- **Memory decays.** A contact not refreshed within the memory window (per difficulty) drops
+  to a stale guess (last position, degraded confidence) and is then forgotten. Enemy
+  buildings seen once keep only their last-seen state.
+- **Scouting is real work.** To learn the map the AI dispatches scout groups to unexplored
+  regions and known or likely enemy areas, on a schedule; contacts arrive only when a scout
+  actually sees. A player who hides an expansion, keeps forces out of sight, or kills the
+  scouts keeps that information. The AI's response is then only as good as its scouting.
+- **Higher difficulty = smarter, not seeing.** Difficulty improves (a) decision cadence,
+  (b) scouting dispatch (earlier, wider coverage, revisits), (c) memory window (Very Hard
+  remembers stale contacts longer), (d) inference from the same data (e.g. reconstruct a
+  likely route from a decayed contact). It never adds knowledge the side has not earned by
+  observing and never reads the player's queues, plans or hidden objects.
+- **Test guardrail.** The knowledge builder is a pure function (policy header): a test asserts
+  it can only admit objects present in the observation input (the sight lists), so
+  omnipotence cannot creep in silently. Live logs count contacts vs observed events for the
+  fairness audit.
+
 ## 5. Difficulty profiles (requirement #2)
 
 Five levels (Very Easy → Very Hard; the stock scale — manual: "default level is Medium"). The
@@ -195,6 +222,7 @@ profile changes *pressure*, is data-driven, and never removes viability:
 | Composition bias | light units | light+ | mixed | heavies earlier | heavies + counters |
 | Micro toggles (retreat threshold, focus fire) | retreats early | normal | normal | late retreat | late + focus fire |
 | Adaptation speed (intent model half-life) | slow | slow+ | normal | fast | fastest |
+| Scouting & inference (dispatch, coverage, memory) | late, small, short memory | late, small+, short+ | normal | early, wide, longer memory | earliest, widest, longest, route reconstruction |
 
 Start-scrap note: the current 0.5× at Very Easy is part of the "one structure" bug. New floor
 rule: start scrap may scale, but never below what the guaranteed starter set costs (power +
@@ -230,9 +258,10 @@ executed" discipline for everything.
 1. **Hybrid vs replace.** Recommend hybrid: commander drives build picks and orders; the plan
    stays as doctrine/fallback (and as the CR-off path). Alternative: commander rewrites the
    plan's wants dynamically (uses the engine scheduler fully). Decide in M1 spike.
-2. **Perception fairness.** Should the commander see only what its units have seen (fair, my
-   recommendation, with difficulty widening the *staleness window* rather than granting
-   omniscience), or read all object state (easier, can feel cheaty)? User taste matters here.
+2. **Perception fairness — RESOLVED (user, 2026-12-12).** Fair scouting on all difficulties:
+   the AI acts only on what its own units and buildings have actually observed, and contacts
+   decay. Higher difficulties get *smarter* (faster decisions, more active scouting, longer
+   memory, better inference from the same data), never omnipotent. See §4.6.
 3. **Config home.** Profiles as ini tables first (no UI churn), Options rows later on the
    Gameplay page.
 4. **AI 2 / teams.** The skirmish screen's second AI (off/ally/enemy) should get the same

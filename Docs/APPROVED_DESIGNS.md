@@ -184,4 +184,5 @@ stated requirements are binding direction for the work:
 - **Resource parity:** the AI uses its resources, and every player benefit (shim features included) has an AI-side counterpart; the design keeps a benefit ledger that new features must update.
 - **Adaptation/variety:** the AI is always different depending on what the player does - posture, construction and composition follow observed player behaviour, plus a per-match personality seed; variety is measured by a harness, not assumed.
 - **Needs-based construction:** buildings and turrets are chosen from the AI's current needs (threat, income, army gap, losses), not a fixed script.
+- **Perception (2026-12-12):** fair scouting on every difficulty - the AI acts only on what its own units and buildings have actually observed, and contacts decay. Higher difficulties get smarter (faster decisions, more active scouting, longer memory, better inference from the same data), never omnipotent.
 - Single player only (balance-changing). Campaign, Soviet campaign and MP AI remain deferred (user, 2026-12-12).
