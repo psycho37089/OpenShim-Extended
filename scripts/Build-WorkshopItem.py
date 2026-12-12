@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Steam Workshop upload folder for the OpenShim 1.0.0.91 build.
+"""Build the Steam Workshop upload folder for the OpenShim 1.0.0.96 build.
 
 Layout mirrors the Campaign Reimagined item (item 3686673790) so the game-side
 auto-copy and OpenShim's own updater/asset-sync understand it:
@@ -30,7 +30,7 @@ REPO = args.repo
 CRITEM = args.cr_item
 OUT = args.out
 ITEM = os.path.join(OUT, "openshim")
-VERSION = "1.0.0.95"
+VERSION = "1.0.0.96"
 
 def sha256(path):
     h = hashlib.sha256()
@@ -163,12 +163,13 @@ with open(P("OPENSHIM_PIN.txt"), "w", newline="\r\n") as f:
 
 DESCRIPTION_TEXT = r"""[b]OpenShim — extended caps, regeneration, and an AI that builds big.[/b]
 
-The OpenShim engine patch suite (build 1.0.0.95, upstream v1.0.0.90 base) with the full local feature set on top — every switch lives on the in-game [b]Options → OpenShim Features[/b] page.
+The OpenShim engine patch suite (build 1.0.0.96, upstream v1.0.0.90 base) with the full local feature set on top — every switch lives on the in-game [b]Options → OpenShim Features[/b] page.
 
 [b]What this adds[/b]
 [list]
 [*][b]Structures past 10 per family[/b] — the 11th power plant, barracks or gun tower builds and works like the first ten.
 [*][b]Units past 10 per category[/b] — an ALT "page 2" of the unit selector with a PAGE 2/2 badge, so the 11th tank is as manageable as the first.
+[*][b]Point and select across pages[/b] — pointing at one of your units and pressing SPACE selects it whether it sits on page 1 or on the ALT "page 2": the unit's page no longer decides what you can grab, so an 11th tank or turret built onto the second page is picked without switching pages first.
 [*][b]Pilot regeneration[/b] — barracks add pilots over time, up to the team limit. More barracks, faster pilots.
 [*][b]Scrap regeneration[/b] — every geyser a recycler, factory or armory of yours stands on trickles scrap in, up to the cap. More geysers in use, faster scrap.
 [*][b]Speed dials[/b] for both regen systems (5–60 s), plus the "in use" radius for geysers.
@@ -264,15 +265,14 @@ with open(f"{OUT}/Upload-README.txt", "w", newline="\r\n", encoding="utf-8") as 
         "What is inside (mirrors the Campaign Reimagined item layout, so the game-side\r\n"
         "auto-copy and OpenShim's own updater/asset-sync understand it):\r\n"
         "  winmm.dll, bzloader.dll, openshim.dll, bzfile_replace_helper.exe, bzfile.dll   loose bootstrap\r\n"
-        "  OpenShimManifest.lua          formatVersion 3, version 1.0.0.91, sha256+size for every payload\r\n"
+        "  OpenShimManifest.lua          formatVersion 3, version 1.0.0.96, sha256+size for every payload\r\n"
         "  *.payload                     the support files the runtime stages (patches.json, net.ini, ini...)\r\n"
         "  openshim/renderer/enhanced/   renderer asset set (118 files)\r\n"
         "  OpenShimPayload/ui/           custom widget asset set (29 files)\r\n"
         "  OpenShim.ini                  mod entry ([WORKSHOP] mapType = \"mod\")\r\n"
         "\r\n"
-        "The runtime in this bundle still stages auto-updates from item 3686673790\r\n"
-        "(Campaign Reimagined's). To make THIS item the update source, set\r\n"
-        "kWorkshopItemId to 3853755357 in src/patches/openshim_updater.cpp and rebuild.\r\n"
+        "The runtime stages auto-updates from THIS item (kWorkshopItemId =\r\n"
+        "3853755357 in src/patches/openshim_updater.cpp).\r\n"
         "\r\n"
         "Note: this item ships DLLs. Valve hosts CR's DLL mod, but publishing your own\r\n"
         "is at your own name and risk.\r\n")
