@@ -155,6 +155,18 @@ namespace BZROpenShim::Hooks
         // (Reticle::Simulate FUN_005ba560 lines 150-179).
         constexpr size_t kReticleGroundPosOffset = 0xA8;
         constexpr size_t kReticleObjectOffset = 0xAC;
+        // GameObject +0xF8 (GameObjectClass*), +0x178 (teamSlot; -1 while the
+        // unit holds no team slot) and class +0x13C/+0x140 (categoryMin/Max).
+        // A unit of a paged category (offense 5-14, defense 15-24, utility
+        // 25-34 — unit_page_swap.cpp kRanges) carries teamSlot -1 while it is
+        // parked off page by [Gameplay] ExtendedUnitCap or was built with its
+        // range full. Stock GetCommand 0x0045BBE0 refuses teamSlot < 0 at
+        // 0x0045BC48 (FUN_0045bbe0.c line 23 `jl`), the same refusal a
+        // slotless person meets (FUN_0045bbe0.c lines 23-26).
+        constexpr size_t kObjectClassOffset = 0xF8;
+        constexpr size_t kTeamSlotOffset = 0x178;
+        constexpr size_t kClassMinSlotOffset = 0x13C;
+        constexpr size_t kClassMaxSlotOffset = 0x140;
         // Call-site rows: the E8 is this far into each row.
         constexpr uint32_t kMergeCallOffset = 0xD;
         constexpr uint32_t kDispatchCallOffset = 0xD;
@@ -1391,6 +1403,28 @@ namespace BZROpenShim::Hooks
             return rtti && std::strcmp(rtti, ".?AVPerson@@") == 0;
         }
 
+        // An own unit of a paged category (offense/defense/utility — the class
+        // ranges unit_page_swap.cpp pages) that currently holds no team slot:
+        // parked off page by [Gameplay] ExtendedUnitCap, or built while its
+        // range was full. This is the object stock GetCommand refuses to
+        // offer CMD_SELECT for (teamSlot < 0).
+        bool IsSlotlessPagedUnit(void* obj)
+        {
+            const uintptr_t base = reinterpret_cast<uintptr_t>(obj);
+            if (base == 0 || (base & 3) != 0)
+                return false;
+            int slot = 0;
+            if (!ReadInt(base + kTeamSlotOffset, slot) || slot != -1)
+                return false;
+            const uintptr_t cls = reinterpret_cast<uintptr_t>(ReadPtr(base + kObjectClassOffset));
+            int cmin = 0;
+            int cmax = 0;
+            if (!cls || !ReadInt(cls + kClassMinSlotOffset, cmin) ||
+                !ReadInt(cls + kClassMaxSlotOffset, cmax))
+                return false;
+            return (cmin == 5 && cmax == 14) || (cmin == 15 && cmax == 24) || (cmin == 25 && cmax == 34);
+        }
+
         // Game thread. Writes the person menu (Go To, Follow Me, Attack,
         // Defend) into the object's ModeList, keeping its active slot.
         // Persons this feature made selectable (reticle offer, X/J), until
@@ -1471,14 +1505,17 @@ namespace BZROpenShim::Hooks
 
         // Entered in place of `call 0x0045BBE0` at 0x005BA9F3 (Reticle::Simulate,
         // every frame) and at 0x00588574 (the OverView satellite click path),
-        // game thread. Offers CMD_SELECT for an own person (RtsPersonOrders)
-        // or gun tower (RtsGunTowerOrders) that stock GetCommand refuses.
+        // game thread. Offers CMD_SELECT for an own person (RtsPersonOrders),
+        // an own gun tower (RtsGunTowerOrders) or an own unit of a paged
+        // category that holds no team slot ([Gameplay] ExtendedUnitCap page 2:
+        // parked off page, teamSlot -1) that stock GetCommand refuses.
         int __fastcall SelectGetCommandHook(void* self, void* /*edx*/, void* target)
         {
             const int stock = g_FnObjectAimGetCommand(self, target);
             const bool persons = g_PersonOrdersActive.load(std::memory_order_acquire);
             const bool towers = g_GunTowerOrdersActive.load(std::memory_order_acquire);
-            if (stock != 0 || !target || (!persons && !towers))
+            const bool pageUnits = OffenseOverflowExtendsAutoGroup();
+            if (stock != 0 || !target || (!persons && !towers && !pageUnits))
                 return stock;
             // selectNum is [0x00978FA8] (ControlPanel 0x00978E20 + 0x188): stock
             // GetCommand delegates to the first selected unit's vtable+0x34
@@ -1493,9 +1530,11 @@ namespace BZROpenShim::Hooks
             const bool playerTeam = IsPlayerTeam(target);
             const bool ownPerson = persons && playerTeam && IsPersonObject(target);
             const bool ownTower = !ownPerson && towers && playerTeam && IsGunTowerObject(target);
-            const bool commandable = (ownPerson || ownTower) && SafeCanCommand(target);
-            const int result = Policy::PersonReticleCommand(stock, true, selectNum, panelMode, ownPerson || ownTower,
-                                                            commandable, target == UserObject());
+            const bool ownParked = !ownPerson && !ownTower && pageUnits && playerTeam && IsSlotlessPagedUnit(target);
+            const bool eligible = ownPerson || ownTower || ownParked;
+            const bool commandable = eligible && SafeCanCommand(target);
+            const int result = Policy::PersonReticleCommand(stock, true, selectNum, panelMode, eligible, commandable,
+                                                            target == UserObject());
             static void* s_lastLogged = nullptr;
             if (result != stock)
             {
@@ -1505,7 +1544,8 @@ namespace BZROpenShim::Hooks
                     MarkPersonTouched(target);
                 }
                 if (target != s_lastLogged)
-                    PersonLog(L"[RTS] %hs orders: select offered for handle=0x%08X\n", ownPerson ? "person" : "gun tower",
+                    PersonLog(L"[RTS] %hs orders: select offered for handle=0x%08X\n",
+                              ownPerson ? "person" : (ownTower ? "gun tower" : "page 2 unit"),
                               SafeGetHandle(target));
             }
             s_lastLogged = result != stock ? target : nullptr;
