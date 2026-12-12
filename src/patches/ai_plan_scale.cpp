@@ -54,6 +54,10 @@ namespace BZROpenShim
             constexpr int kMaxEntryCount = 64;
             constexpr int kMinAmount = 2;                  // 1 = unique, never scaled
             constexpr int kMaxAmount = 60;                 // a goal, not an army count
+            // The first account (level 0) is the economy in every shipped and
+            // generated plan; it stays at its plan values (a scavenger swarm
+            // is not a bigger army).
+            constexpr int kEconomyLevel = 0;
             constexpr int kMaxRemembered = 512;
             constexpr DWORD kIntervalMs = 500;
 
@@ -101,6 +105,17 @@ namespace BZROpenShim
                 int changed = 0;
                 for (int level = 0; level < kLevels; ++level)
                 {
+                    // Level 0 is the first account in every shipped and
+                    // generated plan: the economy line (scavengers, factory,
+                    // constructor, barracks - UNIT_CONSTRUCTION_PROGRAM lists
+                    // Economy, Defense, Offense in that order). Multiplying
+                    // the economy turns the AI into a scavenger swarm that
+                    // eats the start budget and starves the base (live run:
+                    // 35 wanted scavengers, zero gun towers). The army
+                    // accounts (defense, offense) scale; the economy runs at
+                    // its plan values.
+                    if (level == kEconomyLevel)
+                        continue;
                     const uint32_t levelPtr = *reinterpret_cast<const uint32_t*>(plan + level * 4);
                     if (levelPtr == 0)
                         continue;
@@ -222,7 +237,7 @@ namespace BZROpenShim
             if (g_WantCount > 0 && !g_LoggedOnce)
             {
                 g_LoggedOnce = true;
-                Log(L"[AIPLAN] AI plan scaled x%d: %d plan amount(s) raised (unique amounts of 1 kept, ratio entries untouched; single-player)\n",
+                Log(L"[AIPLAN] AI plan scaled x%d: %d plan amount(s) raised (economy account kept at plan values, unique amounts of 1 kept, ratio entries untouched; single-player)\n",
                     g_Scale, g_WantCount);
             }
         }
