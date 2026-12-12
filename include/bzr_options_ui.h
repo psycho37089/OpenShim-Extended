@@ -178,6 +178,9 @@ namespace BZROpenShim
         MinelayerMineCap,   // ReloadUnlimitedMinelayerMinesConfig re-reads
                             // [SinglePlayer] UnlimitedMinelayerMines and
                             // flips the LayMinesTask cap patch
+        PersistentMines,    // ReloadPersistentMinesConfig re-reads
+                            // [SinglePlayer] PersistentMines and flips the
+                            // Mine::Simulate lifetime gate
         Headlights,         // latched initializer; the lights are restored to
                             // their captured stock values, then the latch is
                             // cleared and re-run

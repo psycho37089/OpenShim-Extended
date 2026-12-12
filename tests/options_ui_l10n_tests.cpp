@@ -30,7 +30,7 @@ namespace Registry
     enum class ShimSettingApplyGroup
     {
         GlobalImprovement, UnderAttackAlert, TargetReticle, JetFlames, UnitVo, GlobalTurbo,
-        NoDamageSlowdown, MinelayerMineCap,
+        NoDamageSlowdown, MinelayerMineCap, PersistentMines,
         Headlights, PilotFlashlight, AutoSave, HudFeedback, HudPalette, ContextualHud,
         BzrNetRoute, RenderProfile, LiveEngineToggle, AiPlanScale, TeamRegen, ReadOnNextUse, RestartRequired,
         SteamLauncher,

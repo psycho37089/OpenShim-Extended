@@ -725,6 +725,9 @@ namespace BZROpenShim
             // refresh restores stock bytes online (and in network games).
             { "UnlimitedMinelayerMines", FeatureTier::SinglePlayer,
               nullptr, &RefreshUnlimitedMinelayerMinesState },
+            // One static byte patch; the refresh restores stock bytes online.
+            { "PersistentMines", FeatureTier::SinglePlayer,
+              nullptr, &RefreshPersistentMinesState },
             // Local Ogre lights; applied everywhere, including MP. The refresh
             // function is their per-tick driver, not a gate.
             { "Headlights", FeatureTier::Display,
@@ -1007,6 +1010,9 @@ namespace BZROpenShim
             break;
         case ShimSettingApplyGroup::MinelayerMineCap:
             ReloadUnlimitedMinelayerMinesConfig();
+            break;
+        case ShimSettingApplyGroup::PersistentMines:
+            ReloadPersistentMinesConfig();
             break;
         case ShimSettingApplyGroup::Headlights:
             ReapplyHeadlightConfigFromUserConfig();

@@ -93,7 +93,7 @@ static const char* const kShimCategoryRanges[] = {
     "Command Pings", "Radar Pings", "Artillery Range" };
 static const char* const kShimCategoryGameplay[] = {
     "Target Convergence", "Reticle Convergence", "Reticle Range", "Ordnance Velocity",
-    "Jump-Snipe Crouch", "Global Turbo", "No Damage Slowdown", "Unlimited Minelayer Mines", "Game Speed", "Satellite Fog", "Attack Neutrals",
+    "Jump-Snipe Crouch", "Global Turbo", "No Damage Slowdown", "Unlimited Minelayer Mines", "Persistent Mine Fields", "Game Speed", "Satellite Fog", "Attack Neutrals",
     "Depot Multi-Service", "Mesh-Accurate Hits", kShimRowAiBehavior, kShimRowOpenFeatures };
 static const char* const kShimCategoryAiBehavior[] = {
     "Smart Scavengers", "Scav Threat Avoid", "Smart Stuck Escape", "Squad Formations", "Squad Combat AI",

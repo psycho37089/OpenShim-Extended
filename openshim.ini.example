@@ -4171,6 +4171,17 @@ NoDamageSlowdown = 0
 ; Accepted: boolean. Default: OFF.
 UnlimitedMinelayerMines = 0
 
+; Mines never time out. The stock [MineClass] lifeSpan of 300 seconds (the same
+; value the 1998 data ships; boltmine.odf uses 1e30) is the only reason a laid
+; field decays: once a mine's remaining life hits zero, Mine::Simulate plays its
+; expiry and the mine self-destructs. With this option on, mines whose lifetime
+; ran out simply keep simulating (they still explode on proximity), so a field
+; survives save/load and stays until it is triggered or cleared. Covers mines
+; that already exist, and every mine a save restores. Single-player only;
+; network games always use the stock lifetime.
+; Accepted: boolean. Default: OFF.
+PersistentMines = 0
+
 ; Game speed: how fast game time runs against real time in single-player
 ; missions (Options > Gameplay > Game Speed). Each frame's real interval is
 ; scaled before the engine measures it, so timers, physics and AI all follow.

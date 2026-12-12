@@ -1706,6 +1706,7 @@ namespace BZROpenShim
             {"InitializeGlobalTurboConfig", &InitializeGlobalTurboConfig},
             {"InitializeNoDamageSlowdownConfig", &InitializeNoDamageSlowdownConfig},
             {"InitializeUnlimitedMinelayerMinesConfig", &InitializeUnlimitedMinelayerMinesConfig},
+            {"InitializePersistentMinesConfig", &InitializePersistentMinesConfig},
             {"InitializeAiConstructionCounterRepairConfig", &InitializeAiConstructionCounterRepairConfig},
             {"InitializeAiPlanScaleConfig", &InitializeAiPlanScaleConfig},
             {"InitializeTeamRegenConfig", &InitializeTeamRegenConfig},

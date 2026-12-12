@@ -17,6 +17,7 @@ Key = first cell of the row up to its first ` (`.
 | Key | Coverage |
 | --- | --- |
 | Unlimited minelayer mines | none:default off (inert); no stress plan order lays mines |
+| Persistent mine fields | none:default off (inert); the stress plan never waits out a 300 s mine lifetime |
 | Run Benchmark | none:shell button only; the stress run never presses it |
 | Game speed | none:default 1.0 (inert) and the stress config does not set GameSpeed |
 | ASCII BZN comma-decimal reader | smoke:mission |

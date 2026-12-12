@@ -6375,6 +6375,12 @@
       "identity": "LayMinesTask::NextPosition (0x00512660), the minelayer field generator: counter at task+0x15C, mineCount at task+0x150 (copied from [MinelayerClass] mineCount, default 15), spiral of radius/radiusInc/angleInc around the run origin, each candidate terrain-checked at 0x0058FD90 (64 tries). +0x46 is the jne past the xor-al-al return-false once idx == mineCount. UnlimitedMinelayerMines turns that jne into a jmp so the spiral never reports exhausted. Bytes read from the live 2.2.301 image 2026-12-10."
     },
     {
+      "name": "MineSimulateLifeGate",
+      "address": "0x00511460",
+      "expected": "55 8B EC 51 89 4D FC 8B 45 FC F3 0F 10 45 08 0F 2F 80 38 02 00 00",
+      "identity": "Mine::Simulate (0x00511460): decrements the remaining life at [this+0x238] (initialised from the class lifeSpan field 0x160 in Mine::Init 0x005111F0; proxmine.odf ships lifeSpan = 300 in both the 1998 data and Redux). +0x55 is the `jb` that skips the expiry handling while life remains (comiss 0.0 vs [this+0x238] at +0x4E); PersistentMines turns it into a jmp so the expiry path is never taken. Bytes read from the live 2.2.301 image 2026-12-12."
+    },
+    {
       "name": "AiBuildConstructUnit",
       "address": "0x006A4230",
       "expected": "55 8B EC 83 EC 08 8B 45 08 C7 40 1C 03 00 00 00",
