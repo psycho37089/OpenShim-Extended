@@ -36,6 +36,14 @@ Scoping notes are first impressions only; each needs its own research pass befor
 17. **Custom tank skins.** Assign camo patterns to the player's tank. *Scope:* renderer/material work; check the enhanced material ownership rules (`Docs/ENHANCED_RENDERER_MATERIAL_OWNERSHIP.md`) and how a per-entity material clone would replicate (local-only first).
 18. **Unit loadout presets: native UI.** For example, offered when selecting the Recycler/Factory or the Armory. *Scope:* follows item 9's research (`Docs/LOADOUT_PRESETS_RESEARCH.md`): Lua can own the preset table, the native part adds the UI.
 
+## New ideas (added 2026-12-12, not yet scoped)
+
+24. **Auto resupply from the Armory** (user, 2026-12-12: "can you have it automatically place ammo on units that are depleted or half health or ammo? or have units that have no ammo automatically seek it"). Depleted own units get Get Repair / Get Reload without the player selecting each one.
+    - *Mechanics (shipped data + `Docs/NIGHTINGALE_RESEARCH.md`)*: the menu modes 5/6 map to `CMD_GET_REPAIR` / `CMD_GET_RELOAD`; the unit's process then commands the team's Armory (team slot 3) to launch a pod, and the ArmoryProcess builds + catapults it. Pods: `apammo` (500 ammo) / `aprepa` (1000 hull), `scrapCost = 1` each, Armory must be deployed, idle and the team must hold the scrap (`CanSendRepair/Reload` gates). No stock BZ98 unit auto-issues the order - only the player's menu pick does; the no-Armory fallback (a unit drives to an `'RKIT'` pod within 30 m) is stock.
+    - *Design (proposed)*: a scan in the existing 250 ms RTS alert pass (already reads per-unit ammo via `HudFadeGetAmmo/MaxAmmo`, already has `IsIdle` and a 512-entry tracker) issues mode 5/6 through the unit's own `ExecuteMode` (the same call the menu's DispatchMode makes) for **idle** own units below a threshold, when the team has a deployed Armory. Dials: Auto Reload (off / empty / below 25% / below 50%), Auto Repair (off / below 25% / 50% / 75%). Per-unit re-issue cooldown so a busy or scrap-starved Armory cannot churn orders. Player team first; AI teams in the same pass only after a live test (today AI units never reload). Stock pod/service code untouched; stock scrap cost paid. SP only, like the other gameplay options.
+    - *Open*: whether a unit mid-Defend (a held position) may be interrupted for a reload - v1 skips non-idle units.
+    - *Sibling*: the Nightingale MRU (item 13) covers the mobile variant; this one is Armory-only and much cheaper (no new class).
+
 ## Fixes found in the 1.0.0.81 release (added 2026-11-23)
 
 Do these before the "Waiting (in order)" list.
