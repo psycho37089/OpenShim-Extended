@@ -136,6 +136,60 @@ namespace BZROpenShim
             return f;
         }
 
+        // ---- Banking: save for the next unit (user, live match 2026-12-12) ----
+        // On a trickle income the AI used to spray every drip on the cheapest
+        // want (scavenger replacements at 4 scrap each ate the whole programme
+        // while the army never accumulated). The user's ask: the AI must wait
+        // for scrap to regen and save for what it needs. Reserve values come
+        // from the shipped ODFs' scrapCost (base/svtank.odf = 8,
+        // base/svltnk.odf = 6, base/svturr.odf = 6, base/svscav.odf = 4), so
+        // the reserve covers the dearest common line unit.
+        constexpr int kBankReserveScrap = 8; // svtank scrapCost = 8 (shipped ODF)
+        constexpr int kEconomyScavFloor = 3; // keep a working income while saving
+
+        struct BankState
+        {
+            bool saving = false;     // banking toward an affordable army unit
+            bool threatened = false; // recent contacts near the base
+        };
+
+        inline BankState ComputeBankState(const TeamState& s, const DifficultyProfile& p)
+        {
+            BankState b;
+            b.threatened = (s.contactsNearBase > 0 && s.contactsAgeMs <= p.threatMemoryMs);
+            // Bank while the army is under its want and the next unit is
+            // unaffordable. Not while threatened: the defense wants keep the
+            // trickle then (gun towers now; the army when the base is calm).
+            if (!b.threatened && s.armyWanted > 0 && s.army < s.armyWanted && s.scrap < kBankReserveScrap)
+                b.saving = true;
+            return b;
+        }
+
+        // Compose one want's final amount: base = orig * scale * factor (the
+        // caller computes it). Banking closes the discretionary wants so the
+        // trickle accumulates; the scavenger floor and a minimum of one
+        // turret keep the economy and the defense alive.
+        inline int ComposeWantTarget(int level, bool isScavenger, bool isTurret, int baseTarget, int currentCount,
+                                     const BankState& bank)
+        {
+            int target = baseTarget < 1 ? 1 : baseTarget;
+            if (!bank.saving)
+                return target;
+            if (level == 0 && isScavenger)
+            {
+                int floor = currentCount > kEconomyScavFloor ? currentCount : kEconomyScavFloor;
+                if (target > floor)
+                    target = floor;
+            }
+            else if (level == 1 && isTurret)
+            {
+                const int held = currentCount < 1 ? 1 : currentCount;
+                if (target > held)
+                    target = held;
+            }
+            return target;
+        }
+
         // Hysteresis helper: the caller stores the applied factor and only
         // moves it when the new target leaves a dead band around it. Keeps the
         // commander from rewriting wants every cycle on noise.

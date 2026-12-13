@@ -104,6 +104,7 @@ namespace BZROpenShim
             {
                 TeamState state;
                 WantSums wants;
+                BankState bank;
                 NeedFactors applied;
                 bool hasApplied = false;
                 bool sawContact = false;
@@ -298,6 +299,9 @@ namespace BZROpenShim
             struct ApplyCtx
             {
                 const NeedFactors* factors;
+                const BankState* bank;
+                int scavengers;
+                int turrets;
             };
 
             bool ApplyWantCallback(const AiPlanScale::PlanWant& want, void* vctx)
@@ -328,6 +332,24 @@ namespace BZROpenShim
                 int target = static_cast<int>(base * f + 0.5f);
                 if (target < 1)
                     target = 1;
+
+                // Banking (v1.0.0.103, user's live match): while saving for the
+                // next unit, close the discretionary wants - extra scavengers
+                // beyond the floor, new gun towers - so the trickle
+                // accumulates and the next army unit becomes affordable.
+                // Pure decision in Policy::ComposeWantTarget.
+                if (ctx->bank->saving && (want.level == 0 || want.level == 1))
+                {
+                    char name[24] = {};
+                    if (AipPrereqNameForId(static_cast<uint16_t>(want.classId), name, sizeof(name)))
+                    {
+                        const bool isScav = (want.level == 0 && std::strstr(name, "scav") != nullptr);
+                        const bool isTurret = (want.level == 1 && std::strstr(name, "turr") != nullptr);
+                        if (isScav || isTurret)
+                            target = ComposeWantTarget(want.level, isScav, isTurret, target,
+                                                       isScav ? ctx->scavengers : ctx->turrets, *ctx->bank);
+                    }
+                }
                 AiPlanScale::WriteWant(want.addr, target);
                 return true;
             }
@@ -359,9 +381,9 @@ namespace BZROpenShim
                 return true;
             }
 
-            void ApplyFactors(uint32_t teamAI, const NeedFactors& factors)
+            void ApplyFactors(uint32_t teamAI, const TeamRuntime& rt)
             {
-                ApplyCtx ctx{ &factors };
+                ApplyCtx ctx{ &rt.applied, &rt.bank, rt.state.scavengers, rt.state.turrets };
                 AiPlanScale::VisitTeamPlanWants(teamAI, &ApplyWantCallback, &ctx);
             }
 
@@ -415,10 +437,11 @@ namespace BZROpenShim
                     applied.offense = ApplyHysteresis(applied.offense, computed.offense, kHysteresisBand);
                 }
                 rt.state = st;
+                rt.bank = ComputeBankState(st, profile);
 
                 if (logThisScan)
                 {
-                    Log(L"[AICOMM] team %u (%hs): scrap %d pilots %d/%d scav %d/%d turr %d/%d army %d/%d contacts %d age %us -> econ %.2f def %.2f off %.2f (bldg %d cnst %d)\n",
+                    Log(L"[AICOMM] team %u (%hs): scrap %d pilots %d/%d scav %d/%d turr %d/%d army %d/%d contacts %d age %us -> econ %.2f def %.2f off %.2f (bank %d thr %d bldg %d cnst %d)\n",
                         team,
                         DifficultyLabel(difficulty),
                         st.scrap,
@@ -435,6 +458,8 @@ namespace BZROpenShim
                         applied.economy,
                         applied.defense,
                         applied.offense,
+                        rt.bank.saving ? 1 : 0,
+                        rt.bank.threatened ? 1 : 0,
                         st.buildings,
                         scan.constructors);
                 }
@@ -510,7 +535,7 @@ namespace BZROpenShim
                         loggedThisScan = true;
                 }
 
-                ApplyFactors(ai, g_Runtime[team].applied);
+                ApplyFactors(ai, g_Runtime[team]);
             }
             if (scanDue && g_ScansSinceLog >= kLogEveryScans)
                 g_ScansSinceLog = 0;

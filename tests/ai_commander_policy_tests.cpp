@@ -127,6 +127,60 @@ namespace
         CHECK(Near(ApplyHysteresis(1.5f, 1.35f, 0.2f), 1.5f)); // inside, downward
         CHECK(Near(ApplyHysteresis(1.5f, 1.1f, 0.2f), 1.1f)); // outside, downward
     }
+
+    void TestBanking()
+    {
+        const DifficultyProfile p = ProfileFor(2);
+        {
+            TeamState s = Healthy();
+            s.scrap = 2;
+            s.army = 3; // under the want, cannot afford the next unit
+            const BankState b = ComputeBankState(s, p);
+            CHECK(b.saving && !b.threatened);
+        }
+        {
+            TeamState s = Healthy();
+            s.scrap = kBankReserveScrap; // can afford: no banking
+            s.army = 3;
+            CHECK(!ComputeBankState(s, p).saving);
+        }
+        {
+            TeamState s = Healthy(); // army already at its want: nothing to save for
+            s.scrap = 2;
+            CHECK(!ComputeBankState(s, p).saving);
+        }
+        {
+            TeamState s = Healthy();
+            s.scrap = 2;
+            s.army = 3;
+            s.contactsNearBase = 2; // under attack: defenses keep the trickle
+            s.contactsAgeMs = 0;
+            const BankState b = ComputeBankState(s, p);
+            CHECK(b.threatened && !b.saving);
+        }
+    }
+
+    void TestBankingComposesWants()
+    {
+        BankState bank;
+        bank.saving = true;
+        // Scavengers: closed to the floor, never below what is alive.
+        CHECK(ComposeWantTarget(0, true, false, 7, 2, bank) == kEconomyScavFloor);
+        CHECK(ComposeWantTarget(0, true, false, 7, 5, bank) == 5);
+        CHECK(ComposeWantTarget(0, true, false, 2, 5, bank) == 2); // already under the floor
+        // Turrets: held at the current count, never below one.
+        CHECK(ComposeWantTarget(1, false, true, 25, 5, bank) == 5);
+        CHECK(ComposeWantTarget(1, false, true, 25, 0, bank) == 1);
+        // Everything else passes through - other economy rows, other defense
+        // rows, the whole offense account.
+        CHECK(ComposeWantTarget(0, false, false, 6, 1, bank) == 6);
+        CHECK(ComposeWantTarget(1, false, false, 4, 1, bank) == 4);
+        CHECK(ComposeWantTarget(2, false, false, 5, 0, bank) == 5);
+        // Not saving: passthrough everywhere.
+        BankState off;
+        CHECK(ComposeWantTarget(0, true, false, 7, 2, off) == 7);
+        CHECK(ComposeWantTarget(1, false, true, 25, 5, off) == 25);
+    }
 }
 
 int main()
@@ -138,6 +192,8 @@ int main()
     TestArmyInvestment();
     TestCapsHold();
     TestHysteresis();
+    TestBanking();
+    TestBankingComposesWants();
     if (OpenShimTest::FailureCount() != 0)
     {
         std::fprintf(stderr, "ai_commander_policy_tests: %d check(s) failed\n", OpenShimTest::FailureCount());
