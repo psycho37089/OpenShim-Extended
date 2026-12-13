@@ -98,5 +98,14 @@ namespace BZROpenShim::RenderProfiles
         uint32_t GetActiveBackend();
         uint32_t GetRenderCapabilities();
         int SupportsRenderProfile(uint32_t abiProfile);
+
+        // Arms the DX11 shell-safety guards (shaderless-draw guard, enhanced
+        // scheme fallback, native-input guards) on the engine thread right
+        // now, instead of waiting for the engine's first viewport
+        // setMaterialScheme call, which only arrives when a mission loads.
+        // Shell screens can draw a legacy fallback material before any
+        // mission exists; on D3D11 those draws throw and black the screen.
+        // Idempotent; a no-op on DX9.
+        void EnsureShellRenderGuards() noexcept;
     }
 }

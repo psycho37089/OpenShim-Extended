@@ -16,6 +16,7 @@
 #include "ogre_runtime.h"
 #include "openshim_l10n_text.h"
 #include "patcher.h"
+#include "render_profile_runtime.h"
 #include "shell_screens.h"
 #include "ui_decor.h"
 #include <array>
@@ -447,6 +448,12 @@ namespace BZROpenShim
                     Decide(L"declined: no %hs.mesh; picture shown", stem.c_str());
                     return false;
                 }
+                // A shell screen can draw the first shaderless fallback
+                // material long before any mission loads (this preview's
+                // mesh may reference materials the shell context lacks).
+                // Arm the DX11 shell guards here, on the engine thread,
+                // before the model build; on DX9 this is a no-op.
+                RenderProfiles::Exports::EnsureShellRenderGuards();
                 LARGE_INTEGER frequency, start, end;
                 QueryPerformanceFrequency(&frequency);
                 QueryPerformanceCounter(&start);

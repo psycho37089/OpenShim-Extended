@@ -5973,6 +5973,17 @@ namespace BZROpenShim::RenderProfiles
             return Abi::kRenderApiVersion;
         }
 
+        // See render_profile_runtime.h. Runs the same three installs the
+        // setMaterialScheme hook runs; each self-gates on the DX11
+        // observation and settles after success, so this is safe to call
+        // from any engine-thread site (the vehicle preview build uses it).
+        void EnsureShellRenderGuards() noexcept
+        {
+            EnsureEnhancedSchemeFallbackInstalled();
+            EnsureNativeInputGuards();
+            EnsureDx11DrawGuardInstalled();
+        }
+
         uint32_t RequestRenderProfile(uint32_t abiRequest)
         {
             ContentRequest request;
