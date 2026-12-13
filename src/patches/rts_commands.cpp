@@ -2319,17 +2319,20 @@ namespace BZROpenShim::Hooks
                 Log(L"[RTS] scrap full alert scrap=%d/%d\n", scrap, maxScrap);
         }
 
-        // Auto resupply ([Gameplay] RtsAutoResupply, v2 2026-12-12): own
+        // Auto resupply ([Gameplay] RtsAutoResupply, v3 2026-12-12): own
         // depleted units - player and AI teams alike - are serviced by their
         // team's buildings.
         //   * idle + under fire + deficit -> walk to the nearest repair depot
         //     (hangar) or supply depot; no pod calls mid-battle (user).
-        //   * idle + still for kResupplyStillMs + deficit -> the stock Get
-        //     Repair / Get Reload order (menu modes 5 and 6, the calls
+        //   * still for kResupplyStillMs + deficit -> the stock Get Repair /
+        //     Get Reload order (menu modes 5 and 6, the calls
         //     ControlPanel::DispatchMode makes): the team's armory catapults
         //     an aprepa / apammo pod to the unit. Each trigger sends two
         //     requests and re-sends while the unit stays below its
-        //     thresholds (user).
+        //     thresholds (user). No idle gate: units with standing orders
+        //     (Follow, Defend, ...) also get pods (v3, user's live match -
+        //     pods do not change orders); only the under-fire walks above
+        //     stay order-free-only.
         //   * minelayers out of mines -> the stock reload order instead of
         //     the lay task walking its pattern empty (user).
         // Everything after an order is stock.
@@ -2568,10 +2571,16 @@ namespace BZROpenShim::Hooks
             }
             track.drySinceMs = 0;
 
+            // Idle no longer gates the whole rule (policy v3, 2026-12-12):
+            // the route itself uses `idle` for the under-fire walks only, so
+            // a unit with standing orders (Follow, Defend, ...) still gets
+            // calm armory pods once it has been still - user's live match:
+            // a followed unit never requested ammo or repair and stood
+            // useless while dry and hurt.
             bool idle = false;
             int current = 0;
             int pending = 0;
-            if (!ReadIdleState(obj, handle, Policy::Family::Combat, idle, current, pending) || !idle)
+            if (!ReadIdleState(obj, handle, Policy::Family::Combat, idle, current, pending))
                 return;
             double armoryD2 = -1.0;
             double repairD2 = -1.0;

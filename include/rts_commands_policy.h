@@ -767,12 +767,19 @@ namespace BZROpenShim
         // team. The nearest option wins: the user's play (2026-12-12) showed a
         // unit walking across the map to a supply depot while an armory next
         // to it could have catapulted a pod.
+        // The idle flag now gates ONLY the under-fire retreat walks: a unit
+        // with standing orders (Follow, Defend, ...) is left alone mid-battle
+        // (do not yank its orders). The calm pod path is stillness-gated
+        // instead, at any order state - a pod call does not change orders,
+        // and the user's live match (2026-12-12) showed a unit told to
+        // follow a mate never requesting ammo or repair: dry, hurt and
+        // useless while the idle-only gate held it out.
         inline ResupplyRoute DecideResupplyRoute(int level, bool idle, bool still, bool underFire, bool armed,
                                                  int ammo, int maxAmmo, float health, float maxHealth,
                                                  double armoryDistSq, double repairDepotDistSq,
                                                  double supplyDepotDistSq)
         {
-            if (level <= 0 || !idle)
+            if (level <= 0)
                 return ResupplyRoute::None;
             const bool hull = ResupplyHullDeficit(level, health, maxHealth);
             const bool ammoNeed = ResupplyAmmoDeficit(level, armed, ammo, maxAmmo);
@@ -783,6 +790,8 @@ namespace BZROpenShim
             const bool supplyDepot = supplyDepotDistSq >= 0.0;
             if (underFire)
             {
+                if (!idle)
+                    return ResupplyRoute::None;
                 // Mid-battle: take whichever service is closest - walk to the
                 // depot when it is nearer, call the armory pod when that is.
                 if (hull && (repairDepot || armory))
