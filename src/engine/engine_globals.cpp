@@ -94,6 +94,27 @@ namespace BZROpenShim
             return Lookup(cache, [] { return HookEngine::ResolveNamedAddress("CollisionGrid::Crafts"); });
         }
 
+        // The live game difficulty (see the header); -1 = unbound/out of range.
+        // This name is an engine_addresses row (kind: data) - it must go
+        // through EngineAddress, not ResolveNamedAddress.
+        int GameDifficulty()
+        {
+            static CachedGlobal cache;
+            const uintptr_t slot = Lookup(cache, [] { return HookEngine::EngineAddress("GameDifficultySetting"); });
+            if (slot == 0)
+                return -1;
+            int value = -1;
+            __try
+            {
+                value = *reinterpret_cast<const int*>(slot);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return -1;
+            }
+            return (value >= 0 && value <= 4) ? value : -1;
+        }
+
         // One literal per name, like the accessors above.
         uintptr_t NetTunableAddress(NetTunable which)
         {

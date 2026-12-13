@@ -46,7 +46,11 @@ namespace BZROpenShim
             int contactsNearBase = 0;     // seen enemies within kContactRadius of any own object
             int contactsAgeMs = 1 << 30;  // since the newest such contact; huge = none ever
 
-            // Recent losses (rolling window the collector maintains).
+            // Recent losses, fed by the collector from count drops between
+            // scans: unitsLostRecent counts combat units (army) lost,
+            // buildingsLostRecent counts buildings + turrets lost. Both are
+            // kept for 60 s after the last loss (kLossMemoryMs in the
+            // collector), so they read as "what we just lost in this raid".
             int unitsLostRecent = 0;
             int buildingsLostRecent = 0;
         };
@@ -67,8 +71,9 @@ namespace BZROpenShim
             Scavenger,
             Constructor,
             Building,
-            Turret,   // static defense: turrets (svturr) and gun towers (sbtowe)
-            Mine,     // minelayers/mines: never counted as army (see collector)
+            Turret,      // static defense: turrets (svturr) and gun towers (sbtowe)
+            Mine,        // minelayers/mines: never counted as army (see collector)
+            Consumable,  // resupply pods/dispensers: never counted (see below)
             Army,
         };
 
@@ -86,6 +91,13 @@ namespace BZROpenShim
             if (std::strstr(name, "cnst")) return Role::Constructor;
             if (IsTurretFamilyName(name)) return Role::Turret;
             if (std::strstr(name, "mine")) return Role::Mine;
+            // Resupply pods and dispensers (prepa/pammo/ammo: aprepa, apammo,
+            // spammo, sspammo, naprepa, gammo...): brief-lived team objects
+            // that must not count as army. Without this a pod expiring between
+            // scans registers as a combat loss, and the loss levers keep the
+            // offense wants raised on nothing. Census 2026-12-13: "prepa"
+            // and "ammo" match only these stems (668 base names + the CR set).
+            if (std::strstr(name, "prepa") || std::strstr(name, "ammo")) return Role::Consumable;
             if (std::strstr(name, "recy") || std::strstr(name, "muf") ||
                 std::strstr(name, "barr") || std::strstr(name, "slf") ||
                 std::strstr(name, "bhang") || std::strstr(name, "silo") ||
@@ -137,6 +149,25 @@ namespace BZROpenShim
             float offense = 1.0f;
         };
 
+        // Loss response floors (design 4.3 "loss component"): what was just
+        // lost keeps a replacement appetite alive even after the contacts that
+        // did it age out. Buildings/turrets destroyed recently keep the
+        // defense wants up while the line is rebuilt; combat losses keep the
+        // army replacement appetite up while there is scrap. Floors, not caps:
+        // 1.0 (inactive) unless losses are in memory. The smallest lift
+        // (0.125 at Very Easy) clears the collector's 0.10 hysteresis band,
+        // pinned by the tests, so a fresh loss always shows and the floor
+        // decays back to plan when the loss memory (60 s) expires.
+        inline NeedFactors ComputeLossFloors(const TeamState& s, const DifficultyProfile& p)
+        {
+            NeedFactors floors;
+            if (s.buildingsLostRecent > 0)
+                floors.defense = 1.0f + 0.5f * (p.defenseCap - 1.0f);
+            if (s.unitsLostRecent > 0 && s.scrap > 0)
+                floors.offense = 1.0f + 0.25f * (p.offenseCap - 1.0f);
+            return floors;
+        }
+
         // The M1 levers, in order of certainty:
         //  - scavengers below the plan's economy want while scrap is low: the
         //    economy is below its own plan - push economy up to replace losses
@@ -180,6 +211,18 @@ namespace BZROpenShim
                 }
             }
 
+            // Loss response (design 4.3 "loss component"): the floors are
+            // part of the computed target (see ComputeLossFloors), applied
+            // before hysteresis - every floor lift clears the 0.10 band (the
+            // smallest is 0.125), so a fresh loss moves the applied factor
+            // right away and the decay back happens when the 60 s memory
+            // expires.
+            const NeedFactors lossFloors = ComputeLossFloors(s, p);
+            if (f.defense < lossFloors.defense)
+                f.defense = lossFloors.defense;
+            if (f.offense < lossFloors.offense)
+                f.offense = lossFloors.offense;
+
             return f;
         }
 
@@ -203,7 +246,13 @@ namespace BZROpenShim
         inline BankState ComputeBankState(const TeamState& s, const DifficultyProfile& p)
         {
             BankState b;
-            b.threatened = (s.contactsNearBase > 0 && s.contactsAgeMs <= p.threatMemoryMs);
+            // Threatened = contacts near the base recently OR structures lost
+            // recently: a fresh hit is not calm. Banking waits until the loss
+            // memory runs out (60 s after the last loss), so the trickle goes
+            // to the rebuild first - contacts alone expire too fast to cover
+            // the rebuild window.
+            b.threatened = (s.contactsNearBase > 0 && s.contactsAgeMs <= p.threatMemoryMs) ||
+                           s.buildingsLostRecent > 0;
             // Bank while the army is under its want and the next unit is
             // unaffordable. Not while threatened: the defense wants keep the
             // trickle then (gun towers now; the army when the base is calm).
@@ -236,6 +285,15 @@ namespace BZROpenShim
             }
             return target;
         }
+
+        // Hysteresis band for the applied need factors (the collector stores
+        // the applied value and only moves it when the target leaves this
+        // dead band around it - keeps the commander from rewriting wants every
+        // cycle on noise). 0.10, not higher: every loss floor lift (the
+        // smallest is 0.125 at Very Easy) must clear it, so a fresh loss
+        // always shows and the factor decays back when the loss memory
+        // expires. Pinned by tests/ai_commander_policy_tests.cpp.
+        constexpr float kHysteresisBand = 0.10f;
 
         // Hysteresis helper: the caller stores the applied factor and only
         // moves it when the new target leaves a dead band around it. Keeps the

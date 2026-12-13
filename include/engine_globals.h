@@ -39,6 +39,13 @@ namespace BZROpenShim
         // range query. patches.json "CollisionGrid::Crafts".
         uintptr_t CraftCollisionGridSlot();
 
+        // The live game difficulty, 0..4 (Very Easy..Very Hard), read from the
+        // data row "GameDifficultySetting" (patches.json, kind: data). -1 when
+        // the row does not bind or the value is outside 0..4. The skirmish
+        // "-1 = Game setting" rows resolve here, so the AI follows the game's
+        // own difficulty instead of a fixed default.
+        int GameDifficulty();
+
         // The [Net] tunables the game reads from net.ini (FUN_0056fd20), and
         // the bandwidth governor's current rate it seeds from MinBandwidth.
         // patches.json "Net::<name>"; all eleven share one signature over the

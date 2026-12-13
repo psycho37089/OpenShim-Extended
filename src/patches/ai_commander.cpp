@@ -50,13 +50,15 @@ namespace BZROpenShim
             constexpr int kFirstAiTeam = 2;               // 0 = neutral, 1 = the local player
             constexpr DWORD kApplyMinPeriodMs = 250;      // the apply pass; the scan is heavier
             constexpr DWORD kScanPeriodMs = 2000;
+            constexpr DWORD kLossMemoryMs = 60000;        // a loss stays "recent" a minute after the last one
             constexpr int kLogEveryScans = 15;            // ~30 s of game time at the 2 s scan
 
             // The world is centimetre-based (see AGENT_TOOLING.md coordinates
             // note), so 150 m = 15000 units. Contacts within this radius of any
             // own object count as "near the base".
             constexpr float kContactRadiusCm = 15000.0f;
-            constexpr float kHysteresisBand = 0.15f;
+            // kHysteresisBand lives in ai_commander_policy.h (tests pin it
+            // against the loss floors).
 
             constexpr int kMaxTrackedPositions = 160;     // per side, per scan (documented clamp)
             constexpr int kArenaSlots = 0x1000;
@@ -109,6 +111,13 @@ namespace BZROpenShim
                 bool hasApplied = false;
                 bool sawContact = false;
                 DWORD lastContactTick = 0;
+                // Loss windows (design 4.3 "losses"): count drops seen between
+                // scans; kept for kLossMemoryMs after the last one so a raid
+                // keeps its weight once the attackers leave the contact radius.
+                int unitsLost = 0;
+                int buildingsLost = 0;
+                DWORD lastUnitLossTick = 0;
+                DWORD lastBuildingLossTick = 0;
             };
 
             bool g_Enabled = false;
@@ -223,6 +232,7 @@ namespace BZROpenShim
                         case Role::Building: ++out.buildings; break;
                         case Role::Turret: ++out.turrets; break;
                         case Role::Mine: break;
+                        case Role::Consumable: break;
                         case Role::Army: ++out.army; break;
                         }
                         if (hasPos && out.ownCount < kMaxTrackedPositions)
@@ -399,9 +409,35 @@ namespace BZROpenShim
                 st.contactsNearBase = contacts;
                 st.contactsAgeMs = ageMs > 0x7FFFFFFFu / 2 ? 0x7FFFFFFF : static_cast<int>(ageMs);
 
+                // Loss windows (design 4.3 "losses"): count drops between scans
+                // and keep them for a minute after the last one, so the policy
+                // keeps the guard up after a raid even once the contact scan
+                // goes quiet. Units = army (combat) only - a scavenger loss
+                // already lifts the economy lever through the want deficit.
+                // First scan after a reset: previous counts are zero, so a
+                // full base does not register as losses.
+                if (rt.state.army > st.army)
+                {
+                    rt.unitsLost += rt.state.army - st.army;
+                    rt.lastUnitLossTick = now;
+                }
+                if (rt.state.buildings + rt.state.turrets > st.buildings + st.turrets)
+                {
+                    rt.buildingsLost += (rt.state.buildings + rt.state.turrets) - (st.buildings + st.turrets);
+                    rt.lastBuildingLossTick = now;
+                }
+                if (rt.lastUnitLossTick != 0 && now - rt.lastUnitLossTick > kLossMemoryMs)
+                    rt.unitsLost = 0;
+                if (rt.lastBuildingLossTick != 0 && now - rt.lastBuildingLossTick > kLossMemoryMs)
+                    rt.buildingsLost = 0;
+                st.unitsLostRecent = rt.unitsLost;
+                st.buildingsLostRecent = rt.buildingsLost;
+
                 int difficulty = Skirmish::AiDifficultyForTeam(static_cast<int>(team));
                 if (difficulty < 0)
-                    difficulty = 2;                      // follows the game; Medium until the resolution lands
+                    difficulty = EngineGlobals::GameDifficulty(); // -1 = "Game setting": the live value
+                if (difficulty < 0)
+                    difficulty = 2;                      // slot unbound: Medium, the shipped default
                 const DifficultyProfile profile = ProfileFor(difficulty);
 
                 const NeedFactors computed = ComputeNeedFactors(st, profile);

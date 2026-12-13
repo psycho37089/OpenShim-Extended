@@ -43,6 +43,13 @@ BARRACKS = {"av": "abbarr", "sv": "sbbarr", "cv": "cbbarr", "bv": "bbbarr"}
 ARMORY = {"av": "avslf", "sv": "svslf", "cv": "cvslf", "bv": "bvslf"}
 HANGAR = {"av": "abhang", "sv": "sbhang", "cv": "cbhang", "bv": "bbhang"}
 SUPPLY = {"av": "absupp", "sv": "sbsupp", "cv": "cbsupp", "bv": "bbsupp"}
+# Gun towers (2026-12-13): each constructor's buildItem2 (shipped ODFs
+# abtowe/sbtowe/cbtowe/bbtowe, classLabel "turret", scrapCost 6, maxHealth
+# 5000 - the sturdiest static defense a faction has). The Defense account
+# used to want only turret tanks, so the AI never put up its own towers;
+# the commander counts them as turrets (IsTurretFamilyName) and banking
+# holds the tower wants with the turret wants while saving.
+TOWERS = {"av": "abtowe", "sv": "sbtowe", "cv": "cbtowe", "bv": "bbtowe"}
 
 
 def plan(prefix: str, f: dict) -> str:
@@ -140,7 +147,7 @@ ACCOUNT Economy[MAX_ACCOUNT_LENGTH];
 
 ACCOUNT Defense[MAX_ACCOUNT_LENGTH];
 #DATA
-{rows([(15, f"{p}turr", "NUMBER_TO_HAVE", 2), (14, f["fighter"], "NUMBER_TO_HAVE", 2), (13, f"{p}turr", "NUMBER_TO_HAVE", 3)])}
+{rows([(15, f"{p}turr", "NUMBER_TO_HAVE", 2), (14, f["fighter"], "NUMBER_TO_HAVE", 2), (13, f"{p}turr", "NUMBER_TO_HAVE", 3), (12, TOWERS[p], "NUMBER_TO_HAVE", 2)])}
 #END_DATA
 
 ACCOUNT Offense[MAX_ACCOUNT_LENGTH];

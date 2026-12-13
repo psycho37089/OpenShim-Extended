@@ -72,6 +72,40 @@ objects by role, scrap, pilots, contacts within 150 m of an own object, plan
 want sums by role via the prereq resolver) runs at 2 s. [Gameplay]
 AiCommander = 1 enables it; default off until the economy fix verifies live.
 
+## 1.0.0.107 additions (2026-12-13)
+
+- **Loss response** (design §4.3 "loss component"): the collector counts drops
+  between scans — combat units (army) and buildings+turrets — and keeps them
+  for 60 s (`kLossMemoryMs`) after the last loss. Policy floors: a recent
+  structure loss floors defense at 1 + 0.5·(cap−1); recent combat losses (with
+  scrap to spend) floor offense at 1 + 0.25·(cap−1). Floors, not caps. All
+  machine-generated object churn is excluded first: resupply pods/dispensers
+  (`prepa`/`ammo` stems — `spammo`, `ssprepa`, `napammo`, `gammo`…) are
+  Role::Consumable and never counted, so a pod expiring cannot read as a
+  combat loss. Hysteresis band lowered 0.15 → 0.10 (`kHysteresisBand`, now in
+  the policy header) so every floor lift (smallest 0.125 at Very Easy) clears
+  it in one hop; tests pin that invariant for all five profiles.
+- **Banking reacts to losses too**: `threatened` now also covers a structure
+  lost in the last 60 s, so the trickle keeps going to the rebuild even after
+  contacts age out of `threatMemoryMs`.
+- **Gun towers in the skirmish plans** (`tools/gen_skirmish_aips.py`): the
+  Defense account now wants the faction gun tower (`abtowe`/`sbtowe`/`cbtowe`/
+  `bbtowe`, NUMBER_TO_HAVE 2 at scale 1) on top of the turret+fighters rows. All four faction towers ship
+  in `bzone.zfs` (`abtowe`, `sbtowe`, `cbtowe`, `bbtowe`; `svcnst` buildItem2 =
+  `sbtowe`), resolve in the prereq universe (id 39/49 live), and are the
+  sturdiest static defense (5000 hp vs the turret's 2200). Stock `INST01.AIP`
+  wanted 6 turrets and no towers; the regenerated plans keep the stock shape
+  and add the tower line. Regenerating needs a rebuild to ship: the plans are
+  embedded via `skirmish_aip.rc` and written to `openshim/_generated/skirmish_aip`.
+- **`-1` ("Game setting") now reads the game's live difficulty**: new
+  `kind: data` engine-address row `GameDifficultySetting` (`0x025CFA1C`,
+  writers `0x007ABA00`/`0x007B69C0` via property "difficultySetting", readers
+  `BuildScrapCost 0x004E1B90` and the damage scaler `0x004DC2F0`; live-read 1
+  on the Steam build) plus `EngineGlobals::GameDifficulty()` (0..4, −1 =
+  unbound). Both `Skirmish::AiStartScrap` and the commander's profile
+  resolution use it when the ini row is −1; unbound keeps the shipped
+  fallbacks (unscaled scrap / Medium profile).
+
 ## M1 acceptance (live)
 
 Same map + Easy, two runs (with and without the fix), comparing at +3/+6/+10 min:

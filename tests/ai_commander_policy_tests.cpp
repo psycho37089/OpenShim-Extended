@@ -120,6 +120,62 @@ namespace
         }
     }
 
+    void TestLossResponse()
+    {
+        // Floors, not caps: with nothing else happening, a recent loss
+        // lifts the matching factor to its floor and no further.
+        const DifficultyProfile p = ProfileFor(2);
+        {
+            TeamState s = Healthy();
+            const NeedFactors f = ComputeLossFloors(s, p);
+            CHECK(Near(f.defense, 1.0f) && Near(f.offense, 1.0f));
+        }
+        {
+            TeamState s = Healthy();
+            s.buildingsLostRecent = 1; // a turret died in the last 60 s
+            const NeedFactors f = ComputeNeedFactors(s, p);
+            CHECK(Near(f.defense, 1.0f + 0.5f * (p.defenseCap - 1.0f)));
+            CHECK(Near(f.offense, 1.0f)); // no cross-talk
+        }
+        {
+            TeamState s = Healthy();
+            s.unitsLostRecent = 2; // combat losses, scrap to replace them
+            const NeedFactors f = ComputeNeedFactors(s, p);
+            CHECK(Near(f.offense, 1.0f + 0.25f * (p.offenseCap - 1.0f)));
+            s.scrap = 0; // broke: nothing to replace them with
+            const NeedFactors broke = ComputeNeedFactors(s, p);
+            CHECK(Near(broke.offense, 1.0f));
+        }
+        // The floors never exceed the profile caps, at any difficulty.
+        for (int d = 0; d <= 4; ++d)
+        {
+            const DifficultyProfile pd = ProfileFor(d);
+            TeamState s = Healthy();
+            s.buildingsLostRecent = 9;
+            s.unitsLostRecent = 9;
+            const NeedFactors f = ComputeNeedFactors(s, pd);
+            CHECK(f.defense <= pd.defenseCap + 1e-4f);
+            CHECK(f.offense <= pd.offenseCap + 1e-4f);
+        }
+        // Band invariant (collector kHysteresisBand): every floor lift must
+        // clear the dead band or a fresh loss would be swallowed by
+        // hysteresis and never move the applied factor. The smallest is
+        // Very Easy: defense 0.5*0.25 = 0.125, offense 0.25*0.5 = 0.125.
+        for (int d = 0; d <= 4; ++d)
+        {
+            const DifficultyProfile pd = ProfileFor(d);
+            const float dLift = 0.5f * (pd.defenseCap - 1.0f);
+            const float oLift = 0.25f * (pd.offenseCap - 1.0f);
+            CHECK(dLift > kHysteresisBand);
+            CHECK(oLift > kHysteresisBand);
+            // And the lift moves through the band in one hop.
+            CHECK(Near(ApplyHysteresis(1.0f, 1.0f + dLift, kHysteresisBand), 1.0f + dLift));
+            CHECK(Near(ApplyHysteresis(1.0f, 1.0f + oLift, kHysteresisBand), 1.0f + oLift));
+            // And decays back in one hop once the memory expires.
+            CHECK(Near(ApplyHysteresis(1.0f + dLift, 1.0f, kHysteresisBand), 1.0f));
+        }
+    }
+
     void TestHysteresis()
     {
         CHECK(Near(ApplyHysteresis(1.0f, 1.1f, 0.2f), 1.0f)); // inside band: held
@@ -140,6 +196,17 @@ namespace
         CHECK(ClassifyName("sbtowe") == Role::Turret);   // gun tower
         CHECK(ClassifyName("abtowe02") == Role::Turret); // gun tower, build stage
         CHECK(ClassifyName("svmine") == Role::Mine);
+        // Resupply pods and dispensers are not army: a pod expiring between
+        // scans used to read as a combat loss (and they inflated the army
+        // figure before). Tokens "prepa"/"ammo" cover every pod stem in the
+        // base set and the CR set (census 2026-12-13).
+        CHECK(ClassifyName("spammo") == Role::Consumable);
+        CHECK(ClassifyName("sprepa") == Role::Consumable);
+        CHECK(ClassifyName("sspammo") == Role::Consumable); // CR set
+        CHECK(ClassifyName("ssprepa") == Role::Consumable);
+        CHECK(ClassifyName("napammo") == Role::Consumable);
+        CHECK(ClassifyName("apsammo") == Role::Consumable);
+        CHECK(ClassifyName("gammo") == Role::Consumable);   // dispenser
         CHECK(ClassifyName("svrecy") == Role::Building);
         CHECK(ClassifyName("svmuf") == Role::Building);
         CHECK(ClassifyName("sbbarr") == Role::Building);
@@ -191,6 +258,22 @@ namespace
             const BankState b = ComputeBankState(s, p);
             CHECK(b.threatened && !b.saving);
         }
+        {
+            TeamState s = Healthy();
+            s.scrap = 2;
+            s.army = 3;
+            s.buildingsLostRecent = 1; // just lost a structure: not calm either
+            const BankState b = ComputeBankState(s, p);
+            CHECK(b.threatened && !b.saving);
+        }
+        {
+            TeamState s = Healthy();
+            s.scrap = 2;
+            s.army = 3;
+            s.unitsLostRecent = 3; // field losses alone do not threaten the base
+            const BankState b = ComputeBankState(s, p);
+            CHECK(!b.threatened && b.saving);
+        }
     }
 
     void TestBankingComposesWants()
@@ -224,6 +307,7 @@ int main()
     TestThreatRaisesDefense();
     TestArmyInvestment();
     TestCapsHold();
+    TestLossResponse();
     TestHysteresis();
     TestObjectRoles();
     TestBanking();

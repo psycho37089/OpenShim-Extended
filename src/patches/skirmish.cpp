@@ -114,8 +114,10 @@ namespace BZROpenShim
                 // does everything and no plan is set. units/full need CR.
                 enum class AiMode { Aip, Units, Full } aiMode = AiMode::Units;
                 // [Skirmish] AiDifficulty / Ai2Difficulty: 0..4, -1 = game
-                // difficulty. CR's aiCore reads the same keys; here they scale
-                // the AI's start scrap.
+                // difficulty (resolved live via EngineGlobals::GameDifficulty
+                // at both spawn and score time). CR's aiCore reads the same
+                // keys; here they scale the AI's start scrap and pick the
+                // commander profile.
                 int aiDifficulty = -1;
                 // [Skirmish] Ai2: a second AI team. off, ally (with the player)
                 // or enemy (allied with the first AI, against the player).
@@ -286,10 +288,14 @@ namespace BZROpenShim
             bool Ai2Enemy() { return g_Config.ai2 == Config::Ai2::Enemy; }
 
             // Start scrap by difficulty (as DiffUtils' enemy scale): Very Easy
-            // half, Very Hard double; -1 (game difficulty) unscaled.
+            // half, Very Hard double. -1 = "Game setting": follow the live
+            // game difficulty (EngineGlobals::GameDifficulty); unbound keeps
+            // the unscaled start scrap, the shipped fallback.
             int AiStartScrap(int difficulty)
             {
                 static const float kScale[] = { 0.5f, 0.75f, 1.0f, 1.5f, 2.0f };
+                if (difficulty < 0)
+                    difficulty = EngineGlobals::GameDifficulty();
                 if (difficulty < 0 || difficulty > 4)
                     return g_Config.startScrap;
                 return static_cast<int>(static_cast<float>(g_Config.startScrap) * kScale[difficulty] + 0.5f);

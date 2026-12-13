@@ -143,7 +143,7 @@ $repoJson = Get-Content -Raw -LiteralPath (Join-Path $repoRoot 'scripts\patches.
 $gameJson = Get-Content -Raw -LiteralPath (Join-Path $GameDir 'openshim\patches.json') | ConvertFrom-Json
 
 $missing = @()
-foreach ($group in 'patches', 'globals', 'static_pointers') {
+foreach ($group in 'patches', 'globals', 'static_pointers', 'engine_addresses', 'resolves') {
     $repoNames = @($repoJson.$group | ForEach-Object { $_.name })
     $gameNames = @($gameJson.$group | ForEach-Object { $_.name })
     $missing += $repoNames | Where-Object { $gameNames -notcontains $_ }

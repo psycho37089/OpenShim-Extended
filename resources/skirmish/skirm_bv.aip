@@ -79,6 +79,7 @@ ACCOUNT Defense[MAX_ACCOUNT_LENGTH];
     15, "bvturr", NUMBER_TO_HAVE, 2;
     14, "bvraz", NUMBER_TO_HAVE, 2;
     13, "bvturr", NUMBER_TO_HAVE, 3;
+    12, "bbtowe", NUMBER_TO_HAVE, 2;
 #END_DATA
 
 ACCOUNT Offense[MAX_ACCOUNT_LENGTH];
