@@ -47,7 +47,7 @@ falls back to a clamped field write and logs that the AI ledger is not
 notified.
 
 Each geyser **in use** by a team adds one scrap every `ScrapRegenSeconds` seconds
-(default 20 s, the same steps as the pilot dial; several geysers add in parallel).
+(default 10 s, the same steps as the pilot dial; several geysers add in parallel).
 "Geysers in use" is counted from the world: geyser map objects (the ODF file is
 `eggeizr1`, and the gameplay class label is `geyser`; `inst01.bzn` places 10) that
 have one of the team's **recyclers,
@@ -60,7 +60,7 @@ the radius if the working distance differs in play.
 ## Log
 
 ```
-[REGEN] pilot regen on (20 s per pilot per barracks), scrap regen on (2.0 scrap/s per geyser in use, 60 m)
+[REGEN] pilot regen on (1 per 10 s per barracks), scrap regen on (1 per 10 s per geyser in use, 60 m)
 [REGEN] area scan: 10 geyser(s), 3 recycler/factory/armory source(s) live
 [REGEN] team 1 pilots 6 -> 7 (max 20, 2 barracks)
 [REGEN] team 2 scrap 84 -> 86 (1 geyser(s) in use, cap 2000)

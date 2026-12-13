@@ -71,8 +71,8 @@ namespace BZROpenShim
             constexpr int kMaxGeysers = 128;
             constexpr int kMaxSources = 256;
             constexpr float kDefaultGeyserRadius = 60.0f;
-            constexpr double kDefaultPilotSeconds = 20.0;
-            constexpr double kDefaultScrapSeconds = 20.0;
+            constexpr double kDefaultPilotSeconds = 10.0;
+            constexpr double kDefaultScrapSeconds = 10.0;
 
             bool g_PilotEnabled = false;
             bool g_ScrapEnabled = false;

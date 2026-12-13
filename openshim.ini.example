@@ -3393,10 +3393,10 @@ ExtendedBuildingCap = 0
 AIPlanScale = 1
 ; Pilots regenerate over time, up to the team pilot limit; each barracks adds pilots faster. PilotRegenSeconds = seconds per pilot per barracks. Both sides (player and AI). Single player. Default: 0.
 PilotRegen = 0
-PilotRegenSeconds = 20
+PilotRegenSeconds = 10
 ; Scrap regenerates over time, up to the team scrap cap; each geyser with a recycler, factory or armory of that team on it adds scrap faster (scavengers behave as stock). ScrapRegenSeconds = seconds per one scrap per geyser in use; ScrapRegenGeyserRadius = "in use" distance in metres. Both sides (player and AI). Single player. Default: 0.
 ScrapRegen = 0
-ScrapRegenSeconds = 20
+ScrapRegenSeconds = 10
 ScrapRegenGeyserRadius = 60
 
 ; Group member list. Pressing an F1-F7 key while that group is already the

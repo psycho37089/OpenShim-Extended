@@ -913,26 +913,26 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::TeamRegen,
       "Pilots regenerate over time up to the team pilot limit, and each barracks makes it "
-      "faster (PilotRegenSeconds, default 20 s per pilot per barracks). Both the player and "
+      "faster (PilotRegenSeconds, default 10 s per pilot per barracks). Both the player and "
       "the AI get it. Single player only." },
     { "Scrap Regen", "Gameplay", "ScrapRegen", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::TeamRegen,
       "Scrap regenerates over time up to the team scrap cap, faster for every geyser a "
-      "recycler, factory or armory of that team stands on (ScrapRegenSeconds, default 20 s "
+      "recycler, factory or armory of that team stands on (ScrapRegenSeconds, default 10 s "
       "per scrap; ScrapRegenGeyserRadius, default 60 m). Scavengers behave as stock. Both "
       "the player and the AI get it. Single player only." },
     // Regen dials: the TeamRegen apply path re-reads these on every click.
     { "Pilot Regen Speed", "Gameplay", "PilotRegenSeconds", nullptr, 0,
-      kShimSettingsPilotRegenSecondsValues, kShimSettingsPilotRegenSecondsLabels, 7, 3,
+      kShimSettingsPilotRegenSecondsValues, kShimSettingsPilotRegenSecondsLabels, 7, 1,
       ShimSettingApplyGroup::TeamRegen,
-      "Seconds per pilot per barracks. Lower is faster: 20 s means one barracks adds a "
-      "pilot every 20 seconds, five barracks one every 4 s." },
+      "Seconds per pilot per barracks. Lower is faster: 10 s means one barracks adds a "
+      "pilot every 10 seconds, five barracks one every 2 s." },
     { "Scrap Regen Speed", "Gameplay", "ScrapRegenSeconds", nullptr, 0,
-      kShimSettingsPilotRegenSecondsValues, kShimSettingsPilotRegenSecondsLabels, 7, 3,
+      kShimSettingsPilotRegenSecondsValues, kShimSettingsPilotRegenSecondsLabels, 7, 1,
       ShimSettingApplyGroup::TeamRegen,
-      "Seconds per one scrap, per geyser in use: the same steps as Pilot Regen Speed. 20 s "
-      "means two geysers add one scrap every 10 seconds, up to the team's scrap cap." },
+      "Seconds per one scrap, per geyser in use: the same steps as Pilot Regen Speed. 10 s "
+      "means two geysers add one scrap every 5 seconds, up to the team's scrap cap." },
     { "Scrap Regen Range", "Gameplay", "ScrapRegenGeyserRadius", nullptr, 0,
       kShimSettingsScrapRegenRangeValues, kShimSettingsScrapRegenRangeLabels, 5, 2,
       ShimSettingApplyGroup::TeamRegen,
@@ -1608,7 +1608,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "SmartReticleRange", "200" }, { "SmartScavengerPathing", "0" }, { "TurretAimPitch", "0" },
     { "OrdnanceVelocityInheritance", "0" }, { "LegacyTankAi", "0" },
     { "AiOdfGameplayTuning", "0" }, { "AiWeaponMaskArtillery", "0" }, { "AiWeaponMaskMinelayer", "0" }, { "HowitzerAttackApproach", "0" }, { "DepotMultiUnitService", "0" }, { "GlobalCrAssets", "0" }, { "GogWorkshopAutoDownload", "0" },
-    { "AllowNeutralAttackOrders", "0" }, { "ProducerRallyPoints", "0" }, { "AutoGroupNewUnits", "0" }, { "ExtendedUnitCap", "0" }, { "ExtendedBuildingCap", "0" }, { "AIPlanScale", "1" }, { "PilotRegen", "0" }, { "ScrapRegen", "0" }, { "PilotRegenSeconds", "20" }, { "ScrapRegenSeconds", "20" }, { "ScrapRegenGeyserRadius", "60" }, { "GroupMemberMenu", "0" }, { "GroupStrip", "0" }, { "Bz2ControlScheme", "0" }, { "RtsCommandPings", "0" }, { "RtsRadarPings", "0" }, { "RtsArtilleryRange", "0" }, { "RtsWeaponRange", "0" }, { "RtsRadarRange", "0" }, { "RtsMineRange", "0" }, { "SatelliteAllUnitRanges", "0" }, { "RtsRemoteTarget", "0" }, { "RtsSmartCommandMenu", "0" }, { "RtsSmartRepairReload", "0" }, { "RtsAutoResupply", "0" }, { "RtsAreaSelect", "0" }, { "RtsHold", "0" }, { "RtsQuickCommands", "0" }, { "RtsPersonOrders", "0" }, { "RtsGunTowerOrders", "0" }, { "RtsFollowCamera", "0" }, { "RtsBuildAtNav", "0" }, { "RtsBuildGhost", "0" }, { "RtsPendingBuildGhost", "0" }, { "RtsPowerRange", "0" }, { "RtsStrictPowerPlacement", "0" }, { "RtsWaypointLines", "0" }, { "RtsProducerBadges", "0" }, { "RtsIdleUnitAlert", "0" }, { "RtsAmmoAlert", "0" }, { "RtsScrapFullAlert", "0" }, { "RtsAttackMarks", "0" }, { "RtsOrderQueue", "0" }, { "RtsAttackMove", "0" }, { "SquadFormations", "0" }, { "SquadCombatAi", "0" }, { "SquadFocusFire", "0" }, { "ScavengerThreatAvoidance", "0" }, { "SmartStuckRecovery", "0" }, { "RtsBuildQueue", "0" }, { "UnitLoadouts", "0" }, { "Turbo", "0" }, { "NoDamageSlowdown", "0" }, { "UnlimitedMinelayerMines", "0" }, { "PersistentMines", "0" }, { "GameSpeed", "1.0" }, { "ScreenSpaceAO", "0" }, { "ScreenSpaceAOStrength", "1.0" }, { "ScreenSpaceAODirect", "0.3" }, { "CinematicLook", "0" }, { "CinematicLookStrength", "1.0" }, { "CinematicSharpen", "0.35" }, { "HdrPipeline", "0" }, { "HdrBloomStrength", "0.35" }, { "HeadlightBrightness", "1.00" },
+    { "AllowNeutralAttackOrders", "0" }, { "ProducerRallyPoints", "0" }, { "AutoGroupNewUnits", "0" }, { "ExtendedUnitCap", "0" }, { "ExtendedBuildingCap", "0" }, { "AIPlanScale", "1" }, { "PilotRegen", "0" }, { "ScrapRegen", "0" }, { "PilotRegenSeconds", "10" }, { "ScrapRegenSeconds", "10" }, { "ScrapRegenGeyserRadius", "60" }, { "GroupMemberMenu", "0" }, { "GroupStrip", "0" }, { "Bz2ControlScheme", "0" }, { "RtsCommandPings", "0" }, { "RtsRadarPings", "0" }, { "RtsArtilleryRange", "0" }, { "RtsWeaponRange", "0" }, { "RtsRadarRange", "0" }, { "RtsMineRange", "0" }, { "SatelliteAllUnitRanges", "0" }, { "RtsRemoteTarget", "0" }, { "RtsSmartCommandMenu", "0" }, { "RtsSmartRepairReload", "0" }, { "RtsAutoResupply", "0" }, { "RtsAreaSelect", "0" }, { "RtsHold", "0" }, { "RtsQuickCommands", "0" }, { "RtsPersonOrders", "0" }, { "RtsGunTowerOrders", "0" }, { "RtsFollowCamera", "0" }, { "RtsBuildAtNav", "0" }, { "RtsBuildGhost", "0" }, { "RtsPendingBuildGhost", "0" }, { "RtsPowerRange", "0" }, { "RtsStrictPowerPlacement", "0" }, { "RtsWaypointLines", "0" }, { "RtsProducerBadges", "0" }, { "RtsIdleUnitAlert", "0" }, { "RtsAmmoAlert", "0" }, { "RtsScrapFullAlert", "0" }, { "RtsAttackMarks", "0" }, { "RtsOrderQueue", "0" }, { "RtsAttackMove", "0" }, { "SquadFormations", "0" }, { "SquadCombatAi", "0" }, { "SquadFocusFire", "0" }, { "ScavengerThreatAvoidance", "0" }, { "SmartStuckRecovery", "0" }, { "RtsBuildQueue", "0" }, { "UnitLoadouts", "0" }, { "Turbo", "0" }, { "NoDamageSlowdown", "0" }, { "UnlimitedMinelayerMines", "0" }, { "PersistentMines", "0" }, { "GameSpeed", "1.0" }, { "ScreenSpaceAO", "0" }, { "ScreenSpaceAOStrength", "1.0" }, { "ScreenSpaceAODirect", "0.3" }, { "CinematicLook", "0" }, { "CinematicLookStrength", "1.0" }, { "CinematicSharpen", "0.35" }, { "HdrPipeline", "0" }, { "HdrBloomStrength", "0.35" }, { "HeadlightBrightness", "1.00" },
     { "OtherHeadlights", "0" }, { "HeadlightColor", "Stock" }, { "HeadlightBeam", "Stock" },
     { "HeadlightReach", "0" },
     { "PilotFlashlight", "0" }, { "RunInBackground", "0" }, { "VehicleGeometryContact", "0" }, { "MeshAccurateHits", "0" }, { "MeshAccurateImpacts", "0" }, { "TurretAttackOrders", "0" }, { "DaywreckerDefence", "0" },

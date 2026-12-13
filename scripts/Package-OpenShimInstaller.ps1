@@ -53,9 +53,9 @@ $tuned = [ordered]@{
     'GroupMemberMenu'         = '1'
     'GroupStrip'              = '1'
     'PilotRegen'              = '1'
-    'PilotRegenSeconds'       = '20'
+    'PilotRegenSeconds'       = '10'
     'ScrapRegen'              = '1'
-    'ScrapRegenSeconds'       = '20'
+    'ScrapRegenSeconds'       = '10'
     'ScrapRegenGeyserRadius'  = '60'
     'UnlimitedMinelayerMines' = '1'
     'PersistentMines'         = '1'
@@ -187,9 +187,9 @@ $settingsLines = @(
   '                               barracks/silo/pad checks still see them',
   '  AIPlanScale = 5              AI builds 5x its .aip plan (2..5 in Options; 1 = stock)',
   '  PilotRegen = 1               pilots trickle to the team limit, per barracks',
-  '  PilotRegenSeconds = 20       seconds per pilot per barracks',
+  '  PilotRegenSeconds = 10       seconds per pilot per barracks',
   '  ScrapRegen = 1               scrap trickles to the cap, per geyser in use',
-  '  ScrapRegenSeconds = 20       seconds per scrap per geyser (recycler/factory/armory)',
+  '  ScrapRegenSeconds = 10       seconds per scrap per geyser (recycler/factory/armory)',
   '  ScrapRegenGeyserRadius = 60  "in use" distance in metres',
   '  StartScrap = 300             instant-action starting scrap'
 )

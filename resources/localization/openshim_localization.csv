@@ -325,13 +325,13 @@ openshim_opt:ExtendedBuildingCap:desc~Build more than 10 of any structure type (
 openshim_opt:AIPlanScale:label~AI Plan Scale~~~~~~
 openshim_opt:AIPlanScale:desc~Multiplies the AI's own construction plan (the .aip NUMBER_TO_HAVE / NUMBER_TO_BUILD amounts), so the enemy can want past ten like your extended caps: 3 turns inst01's six gun towers into eighteen and its five tanks into fifteen. Unique items (a Recycler) keep their count. Single player only.~~~~~~
 openshim_opt:PilotRegen:label~Pilot Regen~~~~~~
-openshim_opt:PilotRegen:desc~Pilots regenerate over time up to the team pilot limit, and each barracks makes it faster (PilotRegenSeconds, default 20 s per pilot per barracks). Both the player and the AI get it. Single player only.~~~~~~
+openshim_opt:PilotRegen:desc~Pilots regenerate over time up to the team pilot limit, and each barracks makes it faster (PilotRegenSeconds, default 10 s per pilot per barracks). Both the player and the AI get it. Single player only.~~~~~~
 openshim_opt:ScrapRegen:label~Scrap Regen~~~~~~
-openshim_opt:ScrapRegen:desc~Scrap regenerates over time up to the team scrap cap, faster for every geyser a recycler, factory or armory of that team stands on (ScrapRegenSeconds, default 20 s per scrap; ScrapRegenGeyserRadius, default 60 m). Scavengers behave as stock. Both the player and the AI get it. Single player only.~~~~~~
+openshim_opt:ScrapRegen:desc~Scrap regenerates over time up to the team scrap cap, faster for every geyser a recycler, factory or armory of that team stands on (ScrapRegenSeconds, default 10 s per scrap; ScrapRegenGeyserRadius, default 60 m). Scavengers behave as stock. Both the player and the AI get it. Single player only.~~~~~~
 openshim_opt:PilotRegenSeconds:label~Pilot Regen Speed~~~~~~
-openshim_opt:PilotRegenSeconds:desc~Seconds per pilot per barracks. Lower is faster: 20 s means one barracks adds a pilot every 20 seconds, five barracks one every 4 s.~~~~~~
+openshim_opt:PilotRegenSeconds:desc~Seconds per pilot per barracks. Lower is faster: 10 s means one barracks adds a pilot every 10 seconds, five barracks one every 2 s.~~~~~~
 openshim_opt:ScrapRegenSeconds:label~Scrap Regen Speed~~~~~~
-openshim_opt:ScrapRegenSeconds:desc~Seconds per one scrap, per geyser in use: the same steps as Pilot Regen Speed. 20 s means two geysers add one scrap every 10 seconds, up to the team's scrap cap.~~~~~~
+openshim_opt:ScrapRegenSeconds:desc~Seconds per one scrap, per geyser in use: the same steps as Pilot Regen Speed. 10 s means two geysers add one scrap every 5 seconds, up to the team's scrap cap.~~~~~~
 openshim_opt:ScrapRegenGeyserRadius:label~Scrap Regen Range~~~~~~
 openshim_opt:ScrapRegenGeyserRadius:desc~How close a recycler, factory or armory must stand to a geyser for that geyser to count as in use. Raise it if a deployed structure stands further from its geyser.~~~~~~
 openshim_opt:GroupMemberMenu:label~Group Member Menu~Menu des membres du groupe~Gruppenmitglieder-Menь~Menъ de miembros del grupo~Menu membri del gruppo~Меню состава группы~Menu de membros do grupo

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Steam Workshop upload folder for the OpenShim 1.0.0.107 build.
+"""Build the Steam Workshop upload folder for the OpenShim 1.0.0.108 build.
 
 Layout mirrors the Campaign Reimagined item (item 3686673790) so the game-side
 auto-copy and OpenShim's own updater/asset-sync understand it:
@@ -30,7 +30,7 @@ REPO = args.repo
 CRITEM = args.cr_item
 OUT = args.out
 ITEM = os.path.join(OUT, "openshim")
-VERSION = "1.0.0.107"
+VERSION = "1.0.0.108"
 
 def sha256(path):
     h = hashlib.sha256()
@@ -163,18 +163,18 @@ with open(P("OPENSHIM_PIN.txt"), "w", newline="\r\n") as f:
 
 DESCRIPTION_TEXT = r"""[b]OpenShim — extended caps, regeneration, and an AI that builds big.[/b]
 
-The OpenShim engine patch suite (build 1.0.0.107, upstream v1.0.0.90 base) with the full local feature set on top — every switch lives on the in-game [b]Options → OpenShim Features[/b] page.
+The OpenShim engine patch suite (build 1.0.0.108, upstream v1.0.0.90 base) with the full local feature set on top — every switch lives on the in-game [b]Options → OpenShim Features[/b] page.
 
 [b]What this adds[/b]
 [list]
 [*][b]Structures past 10 per family[/b] — the 11th power plant, barracks or gun tower builds and works like the first ten.
 [*][b]Units past 10 per category[/b] — an ALT "page 2" of the unit selector with a PAGE 2/2 badge, so the 11th tank is as manageable as the first.
-[*][b]Point and select across pages[/b] — pointing at one of your units and pressing SPACE selects it whether it sits on page 1 or on the ALT "page 2": the unit's page no longer decides what you can grab, so an 11th tank or turret on page 2 is picked without switching first.
-[*][b]Auto resupply[/b] — depleted units automatically get Get Repair / Get Reload, so your Armory (or the AI's) catapults pods to units that run dry or get shot up, without selecting each one. Units hurt under fire disengage to the nearest hangar or supply depot instead of standing in the fight waiting for a pod — unless the armory is the closest service of all, in which case the pod flies out. Armory pods serve units still for about a minute — including units with standing orders, since a pod call never interrupts a Follow — each servicing sends two pods, and topping up continues below the thresholds. The dial picks the thresholds; player and AI alike (RTS Commands page).
-[*][b]Dry minelayers reload[/b] — a minelayer that has run out of mines is sent for a reload instead of walking its lay pattern empty, so it stops planting nothing and comes back armed.
-[*][b]Direct3D11 works across the whole shell[/b] — the Skirmish and Database unit preview used to black-screen the panel under Direct3D11 (a shaderless material drawn before the draw guard armed); the guard now arms at screen build, so the shell and missions render on D3D11 with the Enhanced profile.
+[*][b]Point and select across pages[/b] — pointing at one of your units and pressing SPACE selects it whether it sits on page 1 or the ALT "page 2" — an 11th tank or turret is picked without switching first.
+[*][b]Auto resupply[/b] — depleted units automatically get Get Repair / Get Reload, so your Armory (or the AI's) catapults pods to units that run dry or get shot up, without selecting each one. Units hurt under fire disengage to the nearest hangar or supply depot instead of standing in the fight waiting for a pod — unless the armory is the closest service of all, in which case the pod flies out. Armory pods serve units still for about a minute — including units with standing orders, since a pod call never interrupts a Follow — each servicing sends two pods. The dial picks the thresholds; player and AI alike (RTS Commands page).
+[*][b]Dry minelayers reload[/b] — a minelayer that runs out of mines is sent for a reload instead of walking its lay pattern empty.
+[*][b]Direct3D11 works across the whole shell[/b] — the Skirmish and Database unit preview used to black-screen under Direct3D11; the draw guard now arms at screen build, so the shell and missions render on D3D11 with the Enhanced profile.
 [*][b]The AI builds its own service base[/b] — the skirmish plans now put up an armory, a hangar and a supply depot alongside its constructor and barracks, so the AI's units repair, reload and retreat to real buildings the same way yours do.
-[*][b]An AI that budgets[/b] — the AI waits for scrap to regen and saves it for the unit it needs instead of spraying every drip on the cheapest thing: while its army is growing it holds off spare scavengers and extra towers, and when enemies come near its base the scrap goes to turrets, gun towers and defense first. It answers raids — buildings and units lost recently keep their rebuild appetite up for a minute after the attack, so a hit base re-fortifies instead of forgetting. And its plan now includes gun towers of its own, so its base grows a real defensive line like a player's. Raising the difficulty scales an AI that was already playing the game properly, and the "Game setting" AI difficulty now follows the live game difficulty exactly.
+[*][b]An AI that budgets[/b] — the AI waits for scrap to regen and saves it for the unit it needs instead of spraying every drip on the cheapest thing: while its army is growing it holds off spare scavengers and extra towers, and when enemies come near its base the scrap goes to turrets, gun towers and defense first. It answers raids — buildings and units lost recently keep their rebuild appetite up for a minute after the attack, so a hit base re-fortifies instead of forgetting. And its plan now includes gun towers of its own, so its base grows a real defensive line like a player's. Raising the difficulty scales an AI that was already playing the game properly.
 [*][b]Pilot regeneration[/b] — barracks add pilots over time, up to the team limit. More barracks, faster pilots.
 [*][b]Scrap regeneration[/b] — every geyser a recycler, factory or armory of yours stands on trickles scrap in, up to the cap. More geysers in use, faster scrap.
 [*][b]Speed dials[/b] for both regen systems (5–60 s), plus the "in use" radius for geysers.
@@ -195,7 +195,7 @@ The caps, regeneration and AI scaling are [b]single-player[/b] features; multipl
 
 [b]Install[/b]
 [list]
-[*]This item cannot install itself: Windows only loads winmm.dll from the game folder, so a Workshop subscription alone can never activate it. Install OpenShim once - the install package from [url=https://github.com/psycho37089/OpenShim-Extended/releases/latest]github.com/psycho37089/OpenShim-Extended/releases[/url] (or OpenShimSetup.exe from the upstream project) - then subscribe here.
+[*]This item cannot install itself: Windows only loads winmm.dll from the game folder, so a Workshop subscription alone can never activate it. Install OpenShim once - the install package from [url=https://github.com/psycho37089/OpenShim-Extended/releases/latest]github.com/psycho37089/OpenShim-Extended/releases[/url] - then subscribe here.
 [*]Do [b]not[/b] tick this item in the in-game Mods menu. It is the shim and its support files, not a content mod; with OpenShim installed it is picked up automatically. Enabling it on a game without OpenShim installed crashes the game.
 [*]The features are switches on [b]Options → OpenShim Features[/b]. If the patch doesn't take (no logs\openshim.log), copy winmm.dll, bzloader.dll and bzfile_replace_helper.exe from this item next to battlezone98redux.exe, and openshim.dll into plugins\, then launch again.
 [/list]
@@ -213,7 +213,7 @@ The caps, regeneration and AI scaling are [b]single-player[/b] features; multipl
 [/list]
 
 [b]Made by AI[/b]
-This build was made by AI: the feature work on top of OpenShim — the extended building and unit caps with the ALT page 2, pilot and scrap regeneration, AI plan scaling, the minelayer and mine-persistence options and their Options → OpenShim Features controls — and the packaging of this Workshop item were designed and built by an AI agent (Hermes Agent by Nous Research) working with the uploader.
+This build was made by AI: the feature work on top of OpenShim — the extended building and unit caps with the ALT page 2, pilot and scrap regeneration, AI plan scaling, the minelayer and mine-persistence options — and the packaging of this Workshop item were designed and built by an AI agent (Hermes Agent by Nous Research) working with the uploader.
 
 [b]Resources and credits[/b]
 [list]
@@ -270,7 +270,7 @@ with open(f"{OUT}/Upload-README.txt", "w", newline="\r\n", encoding="utf-8") as 
         "What is inside (mirrors the Campaign Reimagined item layout, so the game-side\r\n"
         "auto-copy and OpenShim's own updater/asset-sync understand it):\r\n"
         "  winmm.dll, bzloader.dll, openshim.dll, bzfile_replace_helper.exe, bzfile.dll   loose bootstrap\r\n"
-        "  OpenShimManifest.lua          formatVersion 3, version 1.0.0.107, sha256+size for every payload\r\n"
+        "  OpenShimManifest.lua          formatVersion 3, version 1.0.0.108, sha256+size for every payload\r\n"
         "  *.payload                     the support files the runtime stages (patches.json, net.ini, ini...)\r\n"
         "  openshim/renderer/enhanced/   renderer asset set (118 files)\r\n"
         "  OpenShimPayload/ui/           custom widget asset set (29 files)\r\n"
