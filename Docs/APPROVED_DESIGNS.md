@@ -186,3 +186,11 @@ stated requirements are binding direction for the work:
 - **Needs-based construction:** buildings and turrets are chosen from the AI's current needs (threat, income, army gap, losses), not a fixed script.
 - **Perception (2026-12-12):** fair scouting on every difficulty - the AI acts only on what its own units and buildings have actually observed, and contacts decay. Higher difficulties get smarter (faster decisions, more active scouting, longer memory, better inference from the same data), never omnipotent.
 - Single player only (balance-changing). Campaign, Soviet campaign and MP AI remain deferred (user, 2026-12-12).
+
+## Item 25b: AI income strategy - banking, defenses, army assembly (approved 2026-12-12, live play request)
+
+- On trickle income the AI must **wait for scrap to regen and save for what it needs**, instead of spraying every drip on the cheapest want. The live census showed why: the scavenger want (4 scrap each, shipped ODF) was eating the whole programme while the army never grew.
+- **Banking:** while the army is below its want and the next unit is unaffordable (reserve 8 = `svtank` scrapCost, shipped ODF), the commander closes the discretionary wants - extra scavengers beyond a floor of 3, new gun towers - so the bank fills; on release the engine buys the unit. Shipped 1.0.0.103; `[AICOMM] ... bank 0/1 thr 0/1` is the live marker.
+- **Defenses first under threat:** recent contacts near the base keep the defense wants (gun towers build); banking applies when the base is calm.
+- Army assembly and sending stay stock (the plan's force ratios fire once the army exists); this round only fixes the income starvation.
+- Applies at every difficulty - Easy included - so higher difficulties scale on top of working behaviour (Item 25's "difficulty scales pressure, not existence").
