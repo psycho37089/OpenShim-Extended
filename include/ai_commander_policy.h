@@ -14,6 +14,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstring>
 
 namespace BZROpenShim
 {
@@ -49,6 +50,52 @@ namespace BZROpenShim
             int unitsLostRecent = 0;
             int buildingsLostRecent = 0;
         };
+
+        // ---- Own-object census (role buckets) ----------------------------------
+        // The arena scan buckets every own object by its ODF stem. Tokens are
+        // substrings the shipped stems actually contain (census 2026-12-12 of
+        // ReduxAssets + the CR set, 1,429 ODFs; pinned by
+        // tests/ai_commander_policy_tests.cpp). The previous list ("hngr",
+        // "splt") matched no shipped stem, so the AI's own hangars (sbhang,
+        // classLabel "repairdepot"), supply depots (sbsupp) and gun towers
+        // (sbtowe, classLabel "turret") all counted as Army live, inflating
+        // the army figure the offense lever and banking read. Campaign-only
+        // exotics (cr16hng, cr16tow, avland, cblasr) stay Army until the M2
+        // class-flag test.
+        enum class Role
+        {
+            Scavenger,
+            Constructor,
+            Building,
+            Turret,   // static defense: turrets (svturr) and gun towers (sbtowe)
+            Mine,     // minelayers/mines: never counted as army (see collector)
+            Army,
+        };
+
+        // Turrets (svturr/avturr...) and gun towers (sbtowe/abtowe..., classLabel
+        // "turret") are one static-defense family: both count as defense and
+        // both are held by banking.
+        inline bool IsTurretFamilyName(const char* name)
+        {
+            return std::strstr(name, "turr") != nullptr || std::strstr(name, "towe") != nullptr;
+        }
+
+        inline Role ClassifyName(const char* name)
+        {
+            if (std::strstr(name, "scav")) return Role::Scavenger;
+            if (std::strstr(name, "cnst")) return Role::Constructor;
+            if (IsTurretFamilyName(name)) return Role::Turret;
+            if (std::strstr(name, "mine")) return Role::Mine;
+            if (std::strstr(name, "recy") || std::strstr(name, "muf") ||
+                std::strstr(name, "barr") || std::strstr(name, "slf") ||
+                std::strstr(name, "bhang") || std::strstr(name, "silo") ||
+                std::strstr(name, "supp") || std::strstr(name, "mbld") ||
+                std::strstr(name, "pow") || std::strstr(name, "comm") ||
+                std::strstr(name, "com2") || std::strstr(name, "com7") ||
+                std::strstr(name, "hqcp") || std::strstr(name, "shld"))
+                return Role::Building;
+            return Role::Army;
+        }
 
         // ---- Difficulty profile (design section 5; data, not code) -----------
         // Values are the design table's cells for the knobs the commander reads

@@ -133,32 +133,9 @@ namespace BZROpenShim
                 }
             }
 
-            // Role bucket from the ODF stem. Documented approximation; the
-            // class-flag test arrives with the construction manager (M2).
-            enum class Role
-            {
-                Scavenger,
-                Constructor,
-                Building,
-                Turret,
-                Mine,
-                Army,
-            };
-
-            Role ClassifyName(const char* name)
-            {
-                if (std::strstr(name, "scav")) return Role::Scavenger;
-                if (std::strstr(name, "cnst")) return Role::Constructor;
-                if (std::strstr(name, "turr")) return Role::Turret;
-                if (std::strstr(name, "mine")) return Role::Mine;
-                if (std::strstr(name, "recy") || std::strstr(name, "muf") ||
-                    std::strstr(name, "barr") || std::strstr(name, "slf") ||
-                    std::strstr(name, "hngr") || std::strstr(name, "silo") ||
-                    std::strstr(name, "splt") || std::strstr(name, "pow") ||
-                    std::strstr(name, "comm"))
-                    return Role::Building;
-                return Role::Army;
-            }
+            // Role buckets (Role, ClassifyName, IsTurretFamilyName) live in the
+            // policy header with their census-pinned tests - see
+            // ai_commander_policy.h.
 
             void ScanArenaForTeam(uint32_t team, TeamScan& out)
             {
@@ -293,7 +270,7 @@ namespace BZROpenShim
                 const int amount = *want.addr;
                 if (want.level == 0 && std::strstr(name, "scav"))
                     sums->scavengersWanted += amount;
-                else if (want.level == 1 && std::strstr(name, "turr"))
+                else if (want.level == 1 && IsTurretFamilyName(name))
                     sums->turretsWanted += amount;
                 else if (want.level == 2)
                     sums->armyWanted += amount;
@@ -348,7 +325,7 @@ namespace BZROpenShim
                     if (AipPrereqNameForId(static_cast<uint16_t>(want.classId), name, sizeof(name)))
                     {
                         const bool isScav = (want.level == 0 && std::strstr(name, "scav") != nullptr);
-                        const bool isTurret = (want.level == 1 && std::strstr(name, "turr") != nullptr);
+                        const bool isTurret = (want.level == 1 && IsTurretFamilyName(name));
                         if (isScav || isTurret)
                             target = ComposeWantTarget(want.level, isScav, isTurret, target,
                                                        isScav ? ctx->scavengers : ctx->turrets, *ctx->bank);

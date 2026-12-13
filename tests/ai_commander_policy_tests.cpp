@@ -128,6 +128,39 @@ namespace
         CHECK(Near(ApplyHysteresis(1.5f, 1.1f, 0.2f), 1.1f)); // outside, downward
     }
 
+    void TestObjectRoles()
+    {
+        // Census pins: every token must match stems the game actually ships
+        // (ReduxAssets + the CR set, 2026-12-12 - 1,429 ODFs). The old list's
+        // "hngr"/"splt" matched no shipped stem, so the AI's own hangar
+        // (repair depot) and supply depot counted as army units live.
+        CHECK(ClassifyName("svscav") == Role::Scavenger);
+        CHECK(ClassifyName("svcnst") == Role::Constructor);
+        CHECK(ClassifyName("svturr") == Role::Turret);
+        CHECK(ClassifyName("sbtowe") == Role::Turret);   // gun tower
+        CHECK(ClassifyName("abtowe02") == Role::Turret); // gun tower, build stage
+        CHECK(ClassifyName("svmine") == Role::Mine);
+        CHECK(ClassifyName("svrecy") == Role::Building);
+        CHECK(ClassifyName("svmuf") == Role::Building);
+        CHECK(ClassifyName("sbbarr") == Role::Building);
+        CHECK(ClassifyName("svslf") == Role::Building);
+        CHECK(ClassifyName("sbhang") == Role::Building); // repair depot
+        CHECK(ClassifyName("sbhanga") == Role::Building);
+        CHECK(ClassifyName("sbsupp") == Role::Building); // supply depot
+        CHECK(ClassifyName("sbsilo") == Role::Building);
+        CHECK(ClassifyName("sbspow") == Role::Building);
+        CHECK(ClassifyName("sbcomm") == Role::Building);
+        CHECK(ClassifyName("svtank") == Role::Army);
+        CHECK(ClassifyName("svfigh") == Role::Army);
+        // "hchang" is a groundblast effect: the hangar token is "bhang" so a
+        // bare "hang" match cannot file effects as buildings.
+        CHECK(ClassifyName("hchang") != Role::Building);
+        // Static defense: turrets and gun towers are one family for the want
+        // sums and the banking hold.
+        CHECK(IsTurretFamilyName("svturr") && IsTurretFamilyName("sbtowe"));
+        CHECK(!IsTurretFamilyName("sbhang") && !IsTurretFamilyName("svscav"));
+    }
+
     void TestBanking()
     {
         const DifficultyProfile p = ProfileFor(2);
@@ -192,6 +225,7 @@ int main()
     TestArmyInvestment();
     TestCapsHold();
     TestHysteresis();
+    TestObjectRoles();
     TestBanking();
     TestBankingComposesWants();
     if (OpenShimTest::FailureCount() != 0)
