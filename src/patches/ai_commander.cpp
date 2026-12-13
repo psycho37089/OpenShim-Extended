@@ -197,11 +197,15 @@ namespace BZROpenShim
                     {
                         const uint32_t obj76 =
                             *reinterpret_cast<const uint32_t*>(slot + kSlotObj76Offset);
-                        if (obj76 != 0)
+                        // Alignment plausibility: a stale slot field holds misaligned
+                        // garbage (the 0xBDDF73BB-class first-chance AV logged in
+                        // openshim_crash.log every session). Every real pointer is
+                        // 4-aligned; the __try still backstops anything else.
+                        if (obj76 != 0 && (obj76 & 3u) == 0)
                         {
                             const uint32_t root =
                                 *reinterpret_cast<const uint32_t*>(obj76 + kObj76PositionSlot);
-                            if (root != 0)
+                            if (root != 0 && (root & 3u) == 0)
                             {
                                 pos = *reinterpret_cast<const Vec3*>(root + kPositionOffset);
                                 hasPos = true;

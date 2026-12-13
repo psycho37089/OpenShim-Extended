@@ -57,10 +57,17 @@ namespace BZROpenShim
 
         // Team* [16] indexed by team number (patches.json "TeamPointerTable").
         // Team scrap sits at +0x16C xor 0x33333333; pilots at +0x174.
+        //
+        // This name is an engine_addresses row (kind: data), NOT a resolve
+        // row: ResolveNamedAddress only walks the code-pattern table, so the
+        // old call always missed ("has no entry in openshim\patches.json",
+        // logged on every read) and answered 0 - the AI commander read
+        // scrap/pilots as 0/0 forever. EngineAddress binds and caches the
+        // data row (BoundData), which is the correct accessor for it.
         uintptr_t TeamPointerTable()
         {
             static CachedGlobal cache;
-            return Lookup(cache, [] { return HookEngine::ResolveNamedAddress("TeamPointerTable"); });
+            return Lookup(cache, [] { return HookEngine::EngineAddress("TeamPointerTable"); });
         }
 
         uintptr_t UserObjectSlot()
