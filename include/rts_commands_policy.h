@@ -741,10 +741,17 @@ namespace BZROpenShim
         enum class ResupplyRoute
         {
             None,
-            Pod,           // calm and still (or deployed), armory present: stock Get Repair / Get Reload (armory pods)
+            Pod,           // calm and still, armory present: stock Get Repair / Get Reload (armory pods)
+            PodWalk,       // a friendly landed pod within the stock 30 m fallback radius: drive over and collect it
             RetreatRepair, // under fire, hull deficit, repair depot present: walk there
             RetreatSupply, // under fire, ammo deficit, supply depot present: walk there
         };
+
+        // The stock no-Armory fallback drives a unit to an 'RKIT' pod within
+        // 30 m; the same radius bounds the pod-walk route. Distances are
+        // squared metres and computed in 3D, so mid-flight arc pods (hundreds
+        // of metres up) never qualify.
+        inline constexpr double kPodWalkRadiusSq = 30.0 * 30.0;
 
         inline bool ResupplyHullDeficit(int level, float health, float maxHealth)
         {
@@ -774,10 +781,11 @@ namespace BZROpenShim
         // and the user's live match (2026-12-12) showed a unit told to
         // follow a mate never requesting ammo or repair: dry, hurt and
         // useless while the idle-only gate held it out.
-        // A DEPLOYED defense craft (deployed = true) is pod-only and skips
-        // both gates: it is stationary by construction, and a walk order
-        // would pack it up and abandon its ground (user, 2026-12-16:
-        // deployed turrets must stay deployed and call the armory).
+        // A DEPLOYED defense craft (deployed = true) gets nothing: it cannot
+        // walk, and the live evidence (2026-12-16) is that a pod never
+        // applies to it either - dispatched pods simply stacked on the
+        // turret uncollected. Serving a deployed craft is the player's call
+        // (pack it up).
         // mayFlee = the caller allows a unit that is hurt or dry under
         // attack to leave its orders and retreat to service. The engine
         // passes true for every team (user, 2026-12-16: the retreat applies
@@ -785,10 +793,18 @@ namespace BZROpenShim
         // gate - the deployed rule above answers pods for them. It only
         // relaxes the under-fire order-free gate; every other rule is
         // shared.
+        // podWalk repair/ammoDistSq = the nearest FRIENDLY LANDED pod of the
+        // matching kind (repairkit for hull, ammopack for ammo) within
+        // kPodWalkRadiusSq; -1 = none. Live 2026-12-16 ("units keep spinning
+        // and not grabbing repair and ammo around them"): the catapulted pod
+        // needs the unit to MOVE onto it - a landed pod is free, so collecting
+        // one beats catapulting another, and the calm path walks to it at any
+        // order state instead of littering the map with uncollected pods.
         inline ResupplyRoute DecideResupplyRoute(int level, bool idle, bool still, bool underFire, bool armed,
                                                  bool deployed, bool mayFlee, int ammo, int maxAmmo,
                                                  float health, float maxHealth, double armoryDistSq,
-                                                 double repairDepotDistSq, double supplyDepotDistSq)
+                                                 double repairDepotDistSq, double supplyDepotDistSq,
+                                                 double repairPodDistSq, double ammoPodDistSq)
         {
             if (level <= 0)
                 return ResupplyRoute::None;
@@ -804,8 +820,13 @@ namespace BZROpenShim
             // - and without the calm/idle gates, because it is stationary by
             // construction and a firing turret is never "idle" exactly when
             // its ammo need is real.
+            // A deployed craft cannot move, and a pod never applies to it:
+            // five pods that landed on one deployed turret sat uncollected
+            // for minutes (live, 2026-12-16). Dispatching only piled pods on
+            // it, so deployed craft are excluded until the pickup for them
+            // is understood. PACKING UP to service is the player's call.
             if (deployed)
-                return armory ? ResupplyRoute::Pod : ResupplyRoute::None;
+                return ResupplyRoute::None;
             if (underFire)
             {
                 // A non-deployed unit in a losing fight flees even while
@@ -814,20 +835,35 @@ namespace BZROpenShim
                     return ResupplyRoute::None;
                 // Mid-battle: take whichever service is closest - walk to the
                 // depot when it is nearer, call the armory pod when that is.
-                if (hull && (repairDepot || armory))
+                // Mid-battle: the nearest service wins across the landed-pod
+                // walk, the depot walk and the armory pod call.
+                if (hull && (repairPodDistSq >= 0.0 || repairDepot || armory))
                 {
+                    if (repairPodDistSq >= 0.0 && (!repairDepot || repairPodDistSq <= repairDepotDistSq) &&
+                        (!armory || repairPodDistSq <= armoryDistSq))
+                        return ResupplyRoute::PodWalk;
                     if (repairDepot && (!armory || repairDepotDistSq <= armoryDistSq))
                         return ResupplyRoute::RetreatRepair;
                     return ResupplyRoute::Pod;
                 }
-                if (ammoNeed && (supplyDepot || armory))
+                if (ammoNeed && (ammoPodDistSq >= 0.0 || supplyDepot || armory))
                 {
+                    if (ammoPodDistSq >= 0.0 && (!supplyDepot || ammoPodDistSq <= supplyDepotDistSq) &&
+                        (!armory || ammoPodDistSq <= armoryDistSq))
+                        return ResupplyRoute::PodWalk;
                     if (supplyDepot && (!armory || supplyDepotDistSq <= armoryDistSq))
                         return ResupplyRoute::RetreatSupply;
                     return ResupplyRoute::Pod;
                 }
                 return ResupplyRoute::None;
             }
+            // Calm: a landed pod within reach is worth the short walk at any
+            // order state - it costs no scrap and collects the litter the
+            // catapult left behind; otherwise the still-gated armory call.
+            if (hull && repairPodDistSq >= 0.0)
+                return ResupplyRoute::PodWalk;
+            if (ammoNeed && ammoPodDistSq >= 0.0)
+                return ResupplyRoute::PodWalk;
             if (still && armory)
                 return ResupplyRoute::Pod;
             return ResupplyRoute::None;

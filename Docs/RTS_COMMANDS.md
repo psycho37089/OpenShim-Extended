@@ -272,17 +272,26 @@ Player and AI teams alike; every non-deployed unit may flee under fire
   team 0, are never touched) that owns an `armory`-labelled building
   (classLabel, so `avslf` and kin) or a repair/supply depot; never the
   player's own piloted object.
-  - **Calm** (no damage in ~8 s): once the unit has been still for ~60 s,
-    pods at any order state - two pod calls per trigger, ~15 s per-unit
-    cooldown. A pod call changes no orders.
-  - **Under fire**: the nearest service wins - a ground walk
-    (`GameObject::SetCommand`) to the repair/supply depot when it is
-    nearer, else an armory pod. Any NON-DEPLOYED unit of any team walks,
-    player and AI alike: an order in progress is overridden for a unit
-    that must service (user, 2026-12-16, full parity).
-  - **Deployed defense craft** (craft +0x228 == 2): pod-only, never a walk
-    (a walk order packs it up), and no calm gate - a deployed turret is
-    stationary by construction and firing is not idleness (user, 2026-12-16).
+  - **Pod walk** (2026-12-16 night): any friendly LANDED pod of the matching
+    kind (`repairkit` for hull, `ammopack` for ammo) within the stock 30 m
+    fallback radius is walked to (`SetCommand` go-to, same override/resume
+    machinery) - at any order state when calm, and first in the under-fire
+    nearest-service race. Live facts behind it: a catapulted pod only applies
+    when a unit MOVES onto it (five pods sat uncollected on a deployed turret
+    for minutes; 70+ pods littered a live map), so collecting a landed pod
+    beats catapulting another and stops the litter. Log:
+    `[RTS] auto resupply pod-walk`.
+  - **Calm** (no damage in ~8 s): still ~60 s and no landed pod in reach ->
+    an armory pod call at any order state - two pod calls per trigger, ~15 s
+    per-unit cooldown. A pod call changes no orders.
+  - **Under fire**: the nearest service wins across the landed-pod walk, a
+    ground walk (`GameObject::SetCommand`) to the repair/supply depot, and
+    the armory pod call. Any NON-DEPLOYED unit of any team walks, player and
+    AI alike (user, 2026-12-16, full parity).
+  - **Deployed defense craft** (craft +0x228 == 2): EXCLUDED - it cannot
+    walk, and the live evidence (2026-12-16) is that a pod never applies to
+    it (dispatched pods stacked on the turret uncollected). Serving a
+    deployed craft means packing it up first - the player's call.
 
   - **Order resume** (user, 2026-12-16, player and AI alike): whenever an
     override replaces a unit's order (a retreat walk or a pod call), the

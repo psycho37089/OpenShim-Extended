@@ -905,6 +905,7 @@ namespace BZROpenShim::Hooks
         }
 
         void* g_ObjectScratch[kMaxObjects] = {};
+        size_t g_ObjectScratchCount = 0;
 
         // ---- the command menu: merge, dispatch, Defend target ----------------
 
@@ -2583,6 +2584,45 @@ namespace BZROpenShim::Hooks
             track.savedSinceMs = now;
         }
 
+        // Nearest friendly landed pod of the given classLabel within the
+        // stock 30 m fallback radius (3D, so mid-flight arc pods hundreds of
+        // metres up never qualify). Fills distSq; null when none.
+        void* NearestLandedPod(int team, const char* label, float px, float py, float pz, double& distSq)
+        {
+            distSq = -1.0;
+            void* best = nullptr;
+            for (size_t i = 0; i < g_ObjectScratchCount; ++i)
+            {
+                void* const other = g_ObjectScratch[i];
+                if (!other)
+                    continue;
+                char otherLabel[24] = {};
+                if (!TryGetCraftClassLabel(other, otherLabel, sizeof(otherLabel)) ||
+                    std::strcmp(otherLabel, label) != 0)
+                    continue;
+                int otherTeam = 0;
+                if (!ReadInt(reinterpret_cast<uintptr_t>(other) + kObjectTeamOffset, otherTeam) || otherTeam != team)
+                    continue;
+                float ox = 0.0f;
+                float oy = 0.0f;
+                float oz = 0.0f;
+                if (!SafeReadObjectPosition(other, ox, oy, oz))
+                    continue;
+                const double dx = ox - px;
+                const double dy = oy - py;
+                const double dz = oz - pz;
+                const double d2 = dx * dx + dy * dy + dz * dz;
+                if (d2 > Policy::kPodWalkRadiusSq)
+                    continue;
+                if (best == nullptr || d2 < distSq)
+                {
+                    best = other;
+                    distSq = d2;
+                }
+            }
+            return best;
+        }
+
         void TryAutoResupplyUnit(void* obj, uint32_t handle, int level, int team, bool mayFlee, ULONGLONG now,
                                  bool hasArmory, const ServiceSite* sites, int siteCount)
         {
@@ -2693,11 +2733,19 @@ namespace BZROpenShim::Hooks
             double armoryD2 = -1.0;
             double repairD2 = -1.0;
             double supplyD2 = -1.0;
+            double repairPodD2 = -1.0;
+            double ammoPodD2 = -1.0;
             if (havePos)
             {
                 NearestServiceDistSq(team, sites, siteCount, kSiteArmory, px, pz, armoryD2);
                 NearestServiceDistSq(team, sites, siteCount, kSiteRepair, px, pz, repairD2);
                 NearestServiceDistSq(team, sites, siteCount, kSiteSupply, px, pz, supplyD2);
+                // Landed pods of the unit's own team: the catapult leaves them
+                // where the unit was, and only a unit that moves onto one
+                // collects it (live 2026-12-16: five pods sat on a deployed
+                // turret, 70+ littered the map, nothing was collected).
+                NearestLandedPod(team, "repairkit", px, py, pz, repairPodD2);
+                NearestLandedPod(team, "ammopack", px, py, pz, ammoPodD2);
             }
             const bool still = havePos && now - track.lastMoveMs >= Policy::kResupplyStillMs;
             const bool underFire = now < track.underFireUntilMs;
@@ -2711,7 +2759,7 @@ namespace BZROpenShim::Hooks
             // `armed` is true here.
             const Policy::ResupplyRoute route = Policy::DecideResupplyRoute(
                 level, idle, still, underFire, true, deployed, mayFlee, ammo, maxAmmo, health, maxHealth,
-                armoryD2, repairD2, supplyD2);
+                armoryD2, repairD2, supplyD2, repairPodD2, ammoPodD2);
             if (route == Policy::ResupplyRoute::None || !g_ResupplyCooldown.Ready(handle, now))
                 return;
             if (route == Policy::ResupplyRoute::Pod)
@@ -2739,6 +2787,33 @@ namespace BZROpenShim::Hooks
                         handle, team, repair ? "repair" : "reload", ammo, maxAmmo, health, maxHealth, mode,
                         acceptedSecond ? 1 : 0, deployed ? 1 : 0);
                 }
+                return;
+            }
+            if (route == Policy::ResupplyRoute::PodWalk)
+            {
+                // Walk the unit onto the nearest landed pod and let the stock
+                // contact collect it (the no-Armory fallback's own mechanic).
+                if (!havePos || !EnsureSetCommandWhereBound())
+                    return;
+                const bool wantRepair = Policy::ResupplyHullDeficit(level, health, maxHealth);
+                double podD2 = -1.0;
+                void* const pod = NearestLandedPod(team, wantRepair ? "repairkit" : "ammopack", px, py, pz, podD2);
+                if (pod == nullptr)
+                    return;
+                float podX = 0.0f;
+                float podY = 0.0f;
+                float podZ = 0.0f;
+                if (!SafeReadObjectPosition(pod, podX, podY, podZ))
+                    return;
+                CaptureOrderForResume(obj, track, now);
+                const float target[3] = { podX, podY, podZ };
+                if (!SafeSetCommandWhere(obj, kCmdGoToPosition, target, 1u))
+                    return;
+                g_ResupplyCooldown.Note(handle, now);
+                if (InterlockedDecrement(&g_ResupplyLogBudget) >= 0)
+                    Log(L"[RTS] auto resupply pod-walk handle=0x%08X team=%d kind=%hs dist=%.0f ammo=%d/%d hull=%.0f/%.0f\n",
+                        handle, team, wantRepair ? "repair" : "reload", std::sqrt(podD2 < 0.0 ? 0.0 : podD2),
+                        ammo, maxAmmo, health, maxHealth);
                 return;
             }
             // Retreat: walk the unit to the chosen service building (the
@@ -2772,6 +2847,7 @@ namespace BZROpenShim::Hooks
         void ScanAutoResupply(size_t n, void* user, ULONGLONG now)
         {
             const int level = g_AutoResupplyLevel.load(std::memory_order_acquire);
+            g_ObjectScratchCount = n;
             if (level <= 0 || !g_AlertsReady)
                 return;
             uint32_t armoryTeams = 0;
