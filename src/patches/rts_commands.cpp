@@ -136,9 +136,10 @@ namespace BZROpenShim::Hooks
         constexpr size_t kSelectListOffset = 0x1C;
         constexpr size_t kSelectNumOffset = 0x188;
         // ControlPanel currentItem (FUN_004a08e0; -1 = the root category
-        // panel) and mode_select[0..9] (1/2/3 = the category keys).
+        // panel) and mode_select[0..9], inside the HudFadeCommandInputs
+        // block (cmd_click at +0; 1/2/3 = the category keys).
         constexpr size_t kCurrentItemOffset = 0x117C;
-        constexpr uintptr_t kModeSelectBaseAddr = 0x00919878;
+        constexpr size_t kModeSelectOffset = 0x8;
         // The merged unit menu ControlPanel::Render builds (FUN_004a08e0 line 798).
         constexpr size_t kMergedModeListOffset = 0x113C;
         // GameObject +0x1A4: its ModeList (FUN_0049f430, GameObjectGetModeList row).
@@ -258,6 +259,9 @@ namespace BZROpenShim::Hooks
         uint32_t g_GetObjAddr = 0;
         uint32_t g_GetModeListAddr = 0;
         uint32_t g_EditModeFlagAddr = 0;
+        // HudFadeCommandInputs data block (cmd_click .. menu_back);
+        // mode_select lives at +kModeSelectOffset.
+        uint32_t g_CmdInputsBaseAddr = 0;
         uint32_t g_ObjectListGlobal = 0;
         // Menu parts.
         uint32_t g_MergeRowAddr = 0;
@@ -2898,7 +2902,8 @@ namespace BZROpenShim::Hooks
             if (!ReadInt(g_ControlPanelAddr + kCurrentItemOffset, currentItem) || currentItem != -1)
                 return;
             uint8_t keys[3] = {};
-            if (!ReadBytes(kModeSelectBaseAddr, keys, sizeof(keys)))
+            if (g_CmdInputsBaseAddr == 0 ||
+                !ReadBytes(g_CmdInputsBaseAddr + kModeSelectOffset, keys, sizeof(keys)))
                 return;
             static uint8_t s_prev[3] = {};
             for (int i = 0; i < 3; ++i)
@@ -3266,6 +3271,7 @@ namespace BZROpenShim::Hooks
                 // Guard: GameObject::GetModeList is `this + 0x1A4`.
                 { "GameObjectGetModeList", &g_GetModeListAddr },
                 { "InputEditModeFlag", &g_EditModeFlagAddr },
+                { "HudFadeCommandInputs", &g_CmdInputsBaseAddr },
             };
             if (!HookEngine::BindEngineRows("RTS commands", rows))
                 return false;
