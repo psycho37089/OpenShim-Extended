@@ -1098,6 +1098,10 @@ namespace
         Check(!OrderResumable(3, 0x1234), "a plain go-to holds no target: not resumable");
         Check(!OrderResumable(4, 0), "an attack without a target is not resumable");
         Check(!OrderResumable(11, 0x1234), "our own get-reload state is not an order to resume");
+        Check(OrderResumable(20, 0), "hunt carries no target by design and still resumes after service");
+        Check(OrderResumable(20, 0x1234), "hunt with a stray who still resumes targetless");
+        Check(ShouldResumeOrder(20, 0, false, 2), "a serviced scout on a stop/idle record goes back to hunting");
+        Check(!ShouldResumeOrder(20, 0, true, 2), "no resume while the deficit is still real");
         Check(!ShouldResumeOrder(4, 0x1234, true, 0), "not while the deficit is still there");
         Check(!ShouldResumeOrder(4, 0x1234, false, 3), "not while the retreat walk is running");
         Check(ShouldResumeOrder(4, 0x1234, false, 0), "resumes once serviced and idle");

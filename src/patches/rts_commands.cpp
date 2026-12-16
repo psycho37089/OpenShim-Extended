@@ -2673,11 +2673,19 @@ namespace BZROpenShim::Hooks
                 if (Policy::ShouldResumeOrder(track.savedWhat, static_cast<uint32_t>(track.savedWho), needsService,
                                               currentWhat))
                 {
-                    void* const whoObj = SafeGetObj(track.savedWho);
-                    // SafeSetCommandObj is the file's existing helper over the
-                    // same GameObjectSetCommandObj row (bound with the shared
-                    // RTS hooks; it answers false until then).
-                    bool resumed = whoObj != nullptr && SafeSetCommandObj(obj, track.savedWhat, whoObj);
+                    // Targetless orders (Hunt) replay through SetCommand;
+                    // targeted ones through the object variant.
+                    bool resumed = false;
+                    if (track.savedWhat == Policy::kWhatHunt)
+                        resumed = SafeSetCommand(obj, Policy::kWhatHunt);
+                    else
+                    {
+                        void* const whoObj = SafeGetObj(track.savedWho);
+                        // SafeSetCommandObj is the file's existing helper over
+                        // the same GameObjectSetCommandObj row (bound with the
+                        // shared RTS hooks; it answers false until then).
+                        resumed = whoObj != nullptr && SafeSetCommandObj(obj, track.savedWhat, whoObj);
+                    }
                     if (InterlockedDecrement(&g_ResupplyLogBudget) >= 0)
                         Log(L"[RTS] resume order handle=0x%08X what=%d who=0x%08X resumed=%d\n", handle,
                             track.savedWhat, track.savedWho, resumed ? 1 : 0);

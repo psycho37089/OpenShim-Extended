@@ -878,8 +878,19 @@ namespace BZROpenShim
         // RESCUE 17, SEND 24, GET_IN 25 - only when the record carries a
         // target. Position-only orders (GO 3, PATROL 22, ...) hold no target
         // to replay and the unit stands idle after service instead.
+        // Hunt (20; same value as mru_class_policy.h; live 2026-12-16 - user:
+        // "i sent them to hunt ... they returned to a hangar and stayed"):
+        // a targetless order by design (the engine's own SetCommand(20)), and
+        // a real job the unit should go back to after service. Go To (3)
+        // stays excluded: its destination lives in the unit's AiPath, not the
+        // command record (verified live - no coordinate anywhere in the
+        // object's record area), so there is nothing to replay.
+        constexpr int kWhatHunt = 20;
+
         inline bool OrderResumable(int what, uint32_t who)
         {
+            if (what == kWhatHunt)
+                return true;
             if (who == 0)
                 return false;
             switch (what)

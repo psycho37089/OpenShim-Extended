@@ -297,11 +297,15 @@ Player and AI teams alike; every non-deployed unit may flee under fire
     override replaces a unit's order (a retreat walk or a pod call), the
     pass remembers a TARGETED current order (ATTACK, FOLLOW, FORMATION,
     PICKUP, DROPOFF, DEFEND-with-target, RESCUE, SEND, GET_IN - current
-    record +0xAC what, +0xB0 who) and re-issues it through
-    `GameObjectSetCommandObj` (thiscall (obj, what, who)) once the deficit
-    cleared and the record is idle-ish again. Position-only orders (plain
-    Go To, Patrol) hold no target to replay: those units stand idle after
-    service. A saved order older than 120 s is dropped. Log:
+    record +0xAC what, +0xB0 who) or a TARGETLESS **Hunt** (what 20), and
+    re-issues it - targeted orders through `GameObjectSetCommandObj`
+    (thiscall (obj, what, who)), Hunt through `SetCommand(obj, 20)` - once
+    the deficit cleared and the record is idle-ish again. Live 2026-12-16
+    night: scouts sent to hunt retreated to a hangar, got serviced, and
+    stayed there because Hunt was not resumable. Position orders (Go To 3,
+    Patrol 22) stay excluded: the destination lives in the unit's AiPath,
+    not the record (verified live), so there is nothing to replay. A saved
+    order older than 120 s is dropped. Log:
     `[RTS] resume order handle=... what=... who=... resumed=0|1`.
   Minelayers with no mines left get the reload order after 3 s with no
   idle gate (`[RTS] minelayer dry`). The health getters are
