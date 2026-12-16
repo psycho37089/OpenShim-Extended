@@ -1,6 +1,8 @@
 # BZR Open Shim
 
-> **This is the extended community build** (AI-assisted, by [psycho37089](https://github.com/psycho37089)) - a fork of [GrizzlyOne95/Battlezone98Redux_Shim](https://github.com/GrizzlyOne95/Battlezone98Redux_Shim) with the extra feature set below, built on version **1.0.0.93**.
+> **This is the extended community build** (AI-assisted, by [psycho37089](https://github.com/psycho37089)) - a fork of [GrizzlyOne95/Battlezone98Redux_Shim](https://github.com/GrizzlyOne95/Battlezone98Redux_Shim) with the extra feature set below, last synced with upstream **v1.0.0.91** (upstream's later fixes are being merged).
+>
+> **Fork relationship:** [psycho37089/Battlezone98Redux_Shim](https://github.com/psycho37089/Battlezone98Redux_Shim) is a true GitHub fork of upstream (used for syncing and upstream PRs); this repository carries the extended releases. Releases adopt a fork-distinct version sequence (**1.1.0.x** next) so they can never be confused with upstream's 1.0.0.x builds. **Do not run the upstream OpenShim Workshop item and this extended item at the same time** - they ship the same file names and their updaters would fight.
 > **Download the install package from [Releases](https://github.com/psycho37089/OpenShim-Extended/releases/latest)** - Steam Workshop page: **https://steamcommunity.com/sharedfiles/filedetails/?id=3853755357**
 >
 > **Added on top of upstream:**
@@ -26,7 +28,7 @@ An open-source native patch and compatibility layer for **Battlezone 98 Redux 2.
 
 ### Windows (Steam or GOG)
 
-1. Download and run [OpenShimSetup.exe](https://github.com/GrizzlyOne95/Battlezone98Redux_Shim/releases/latest/download/OpenShimSetup.exe).
+1. Download and run [OpenShimSetup.exe](https://github.com/psycho37089/OpenShim-Extended/releases/latest/download/OpenShimSetup.exe) (this fork's build, not upstream's).
 2. Select an install folder (Steam, GOG, or a custom game path) and an action:
    - **Install:** deploy the version embedded in the setup executable.
    - **Repair:** restore missing/changed files at the *same* installed version, preserving existing `openshim.ini` and `net.ini`.
@@ -43,13 +45,13 @@ An open-source native patch and compatibility layer for **Battlezone 98 Redux 2.
 For native Steam or Flatpak Steam:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/GrizzlyOne95/Battlezone98Redux_Shim/main/scripts/install_linux.sh | bash -s -- --native
+curl -fsSL https://raw.githubusercontent.com/psycho37089/OpenShim-Extended/main/scripts/install_linux.sh | bash -s -- --native
 ```
 
 For Snap Steam:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/GrizzlyOne95/Battlezone98Redux_Shim/main/scripts/install_linux.sh | bash -s -- --snap
+curl -fsSL https://raw.githubusercontent.com/psycho37089/OpenShim-Extended/main/scripts/install_linux.sh | bash -s -- --snap
 ```
 
 Set Steam's **Launch Options** to:
