@@ -1029,21 +1029,25 @@ namespace
                   ResupplyRoute::None,
               "ordered units are left alone mid-battle (no walk, no pod)");
 
-        // Deployed craft: EXCLUDED outright (live 2026-12-16: pods never
-        // apply to a deployed craft - five sat uncollected on a turret for
-        // minutes - and any walk would pack it up).
+        // Deployed craft (turret / minelayer / howitzer): stay deployed,
+        // pod-only when an armory exists, never a walk (user standing rule,
+        // 2026-12-16; the engine skips re-dispatch while a matching pod
+        // already lies parked on the craft).
         Check(DecideResupplyRoute(3, true, true, false, true, true, false, 40, 100, 90.0f, 100.0f, 10000.0, -1.0, -1.0, -1.0, -1.0) ==
-                  ResupplyRoute::None,
-              "a deployed turret is never dispatched to (pods do not apply to it)");
+                  ResupplyRoute::Pod,
+              "a deployed turret calls the armory pods");
         Check(DecideResupplyRoute(3, false, false, true, true, true, false, 40, 100, 50.0f, 100.0f, 100.0, 100.0, 100.0, -1.0, -1.0) ==
-                  ResupplyRoute::None,
-              "a deployed turret under fire and busy is still left alone");
+                  ResupplyRoute::Pod,
+              "a deployed turret under fire and busy still calls pods, never walks");
         Check(DecideResupplyRoute(3, true, true, true, true, true, false, 40, 100, 50.0f, 100.0f, 90000.0, 100.0, -1.0, -1.0, -1.0) ==
-                  ResupplyRoute::None,
-              "a nearer repair depot does not make a deployed turret walk (or pod)");
+                  ResupplyRoute::Pod,
+              "a nearer repair depot does not make a deployed turret walk");
         Check(DecideResupplyRoute(3, true, true, true, true, true, false, 40, 100, 90.0f, 100.0f, 90000.0, -1.0, 100.0, -1.0, -1.0) ==
-                  ResupplyRoute::None,
-              "a nearer supply depot does not make a deployed turret walk (or pod)");
+                  ResupplyRoute::Pod,
+              "a nearer supply depot does not make a deployed turret walk");
+        Check(DecideResupplyRoute(3, true, true, false, true, true, false, 40, 100, 90.0f, 100.0f, 10000.0, -1.0, -1.0, 900.0, -1.0) ==
+                  ResupplyRoute::Pod,
+              "a landed pod never turns a deployed craft's call into a walk");
         Check(DecideResupplyRoute(3, true, true, true, true, true, false, 40, 100, 90.0f, 100.0f, -1.0, -1.0, 100.0, -1.0, -1.0) ==
                   ResupplyRoute::None,
               "a deployed turret with no armory stays put");
@@ -1089,8 +1093,8 @@ namespace
                   ResupplyRoute::RetreatRepair,
               "a closer depot still beats a farther pod under fire");
         Check(DecideResupplyRoute(3, true, true, false, true, true, false, 40, 100, 90.0f, 100.0f, 10000.0, -1.0, -1.0, 900.0, 900.0) ==
-                  ResupplyRoute::None,
-              "a deployed craft gets nothing: pods never apply to it (live 2026-12-16), and a walk would pack it up");
+                  ResupplyRoute::Pod,
+              "a deployed craft always calls the armory pods - landed pods never turn it into a walk");
 
         // Order resume: targeted orders only, once the deficit cleared and the
         // record is idle-ish (the walk finished / the service state ended).

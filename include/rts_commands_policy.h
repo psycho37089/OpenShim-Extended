@@ -820,13 +820,16 @@ namespace BZROpenShim
             // - and without the calm/idle gates, because it is stationary by
             // construction and a firing turret is never "idle" exactly when
             // its ammo need is real.
-            // A deployed craft cannot move, and a pod never applies to it:
-            // five pods that landed on one deployed turret sat uncollected
-            // for minutes (live, 2026-12-16). Dispatching only piled pods on
-            // it, so deployed craft are excluded until the pickup for them
-            // is understood. PACKING UP to service is the player's call.
+            // A deployed craft (turret / minelayer / howitzer, craft +0x228
+            // == 2) stays deployed - user standing rule, 2026-12-16: "keep
+            // turrets that are deployed stationary like before; they dont
+            // need to move if there is an armory" (same for the minelayer
+            // and howitzer). Pod-only, no calm gate (firing is not idleness),
+            // never a walk - a walk order packs it up. The engine side skips
+            // re-dispatch while an uncollected matching pod already lies on
+            // the craft, so pods no longer pile up on it.
             if (deployed)
-                return ResupplyRoute::None;
+                return armory ? ResupplyRoute::Pod : ResupplyRoute::None;
             if (underFire)
             {
                 // A non-deployed unit in a losing fight flees even while

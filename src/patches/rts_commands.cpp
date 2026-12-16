@@ -2772,6 +2772,27 @@ namespace BZROpenShim::Hooks
                 return;
             if (route == Policy::ResupplyRoute::Pod)
             {
+                if (deployed && havePos)
+                {
+                    // A pod parked on a deployed craft is never collected by
+                    // the engine (live 2026-12-16: five sat on one turret for
+                    // minutes), and re-requesting only piles more on it. One
+                    // matching pod parked within 6 m is enough to wait on;
+                    // if a pack-up or redeploy ever consumes it, the deficit
+                    // clears and the next pass re-arms.
+                    const bool wantRepairP = Policy::ResupplyHullDeficit(level, health, maxHealth);
+                    double parkedD2 = -1.0;
+                    void* const parked =
+                        NearestLandedPod(team, wantRepairP ? "repairkit" : "ammopack", px, py, pz, parkedD2);
+                    if (parked != nullptr && parkedD2 <= 36.0)
+                    {
+                        g_ResupplyCooldown.Note(handle, now);
+                        if (InterlockedDecrement(&g_ResupplyLogBudget) >= 0)
+                            Log(L"[RTS] auto resupply waiting on parked pod handle=0x%08X team=%d kind=%hs dist=%.0f\n",
+                                handle, team, wantRepairP ? "repair" : "reload", std::sqrt(parkedD2));
+                        return;
+                    }
+                }
                 CaptureOrderForResume(obj, track, now);
                 const int mode = Policy::ResupplyMode(Policy::ResupplyHullDeficit(level, health, maxHealth)
                                                           ? Policy::ResupplyAction::Repair

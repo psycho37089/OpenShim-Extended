@@ -291,10 +291,15 @@ Player and AI teams alike; every non-deployed unit may flee under fire
     ground walk (`GameObject::SetCommand`) to the repair/supply depot, and
     the armory pod call. Any NON-DEPLOYED unit of any team walks, player and
     AI alike (user, 2026-12-16, full parity).
-  - **Deployed defense craft** (craft +0x228 == 2): EXCLUDED - it cannot
-    walk, and the live evidence (2026-12-16) is that a pod never applies to
-    it (dispatched pods stacked on the turret uncollected). Serving a
-    deployed craft means packing it up first - the player's call.
+  - **Deployed defense craft** (turret / minelayer / howitzer, craft +0x228
+    == 2): stay deployed - pod-only when the team has an armory, no calm
+    gate (firing is not idleness), never a walk (a walk order packs it up);
+    no armory means nothing. User standing rule (2026-12-16: "keep turrets
+    that are deployed stationary like before ... this goes as well as the
+    minelayer and howitzer"). The engine side skips re-dispatch while an
+    uncollected matching pod already lies parked within 6 m of the craft -
+    live evidence is that such a pod is never collected, and re-requesting
+    only piled pods on it; log `[RTS] auto resupply waiting on parked pod`.
 
   - **Order resume** (user, 2026-12-16, player and AI alike): whenever an
     override replaces a unit's order (a retreat walk or a pod call), the
