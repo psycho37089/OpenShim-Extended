@@ -101,7 +101,7 @@ namespace
         groups[1] = Same(2);
         groups[2] = Same(1);
         c = ChooseGroup(groups);
-        Check(c.kind == ChoiceKind::Match && c.group == 1, "an all-same group under 10 is chosen, the first one");
+        Check(c.kind == ChoiceKind::Match && c.group == 1, "an all-same group under the cap is chosen, the first one");
 
         groups[1] = Other(2);
         c = ChooseGroup(groups);
@@ -110,7 +110,7 @@ namespace
         groups[1] = Same(kMaxLiveMembers);
         groups[2] = Same(kMaxLiveMembers - 1);
         c = ChooseGroup(groups);
-        Check(c.kind == ChoiceKind::Match && c.group == 2, "an all-same group at 10 is skipped; 9 still has room");
+        Check(c.kind == ChoiceKind::Match && c.group == 2, "an all-same group at the cap is skipped; one short still has room");
 
         groups[2] = Same(kMaxLiveMembers);
         c = ChooseGroup(groups);
@@ -147,10 +147,32 @@ namespace
         c = ChooseGroup(order);
         Check(c.kind == ChoiceKind::Match && c.group == 1, "a matching group wins over an earlier empty one");
 
+        // Mixed is the last resort: only when no same-ODF group and no empty
+        // keyed group has room.
+        GroupSummary fallback[kGroupCount] = {};
+        for (int i = 0; i < kKeyedGroupCount; ++i)
+            fallback[i] = Other(kMaxLiveMembers);
+        fallback[3] = Same(kMaxLiveMembers - 2);
+        Check(ChooseGroup(fallback).kind == ChoiceKind::Match && ChooseGroup(fallback).group == 3,
+              "an all-same group with room wins even with every other group mixed");
+        fallback[3] = GroupSummary{};
+        fallback[5] = Other(3);
+        Check(ChooseGroup(fallback).kind == ChoiceKind::Empty && ChooseGroup(fallback).group == 3,
+              "an empty group outranks a mixed group with room");
+        for (int i = 0; i < kKeyedGroupCount; ++i)
+            fallback[i] = Other(kMaxLiveMembers);
+        fallback[1] = Other(kMaxLiveMembers - 1);
+        Check(ChooseGroup(fallback).kind == ChoiceKind::Mixed && ChooseGroup(fallback).group == 1,
+            "no matching or empty group left: the first group with room takes it");
+        for (int i = 0; i < kKeyedGroupCount; ++i)
+            fallback[i] = Other(kMaxLiveMembers);
+        Check(ChooseGroup(fallback).kind == ChoiceKind::None && ChooseGroup(fallback).group == -1,
+            "every keyed group full: nothing fits");
+
         // Groups 7-9 have no key: never chosen, even when empty or matching.
         GroupSummary keyed[kGroupCount] = {};
         for (int i = 0; i < kKeyedGroupCount; ++i)
-            keyed[i] = Other(3);
+            keyed[i] = Same(kMaxLiveMembers);
         keyed[7] = Same(1);
         c = ChooseGroup(keyed);
         Check(c.kind == ChoiceKind::None && c.group == -1, "groups 7-9 are never chosen, empty or matching");
@@ -187,7 +209,11 @@ namespace
 
         for (int i = 0; i < kKeyedGroupCount; ++i)
             groups[i] = Other(3);
-        Check(!CanPlace(groups), "every keyed group holds another ODF: refused");
+        Check(CanPlace(groups), "every keyed group holds another ODF: the mixed fallback takes it");
+
+        for (int i = 0; i < kKeyedGroupCount; ++i)
+            groups[i] = Other(kMaxLiveMembers);
+        Check(!CanPlace(groups), "every keyed group is full with another ODF: refused");
 
         groups[8] = Same(0);
         Check(!CanPlace(groups), "an empty unkeyed group does not count");
@@ -195,9 +221,9 @@ namespace
         Check(!CanPlace(groups), "a matching unkeyed group does not count");
 
         groups[4] = Same(kMaxLiveMembers);
-        Check(!CanPlace(groups), "a full matching group (10 live) is no room");
+        Check(!CanPlace(groups), "a full matching group is no room");
         groups[4] = Same(kMaxLiveMembers - 1);
-        Check(CanPlace(groups), "a matching group with 9 live has room");
+        Check(CanPlace(groups), "a matching group one short of the live cap has room");
         groups[4].storedCount = kGroupCapacity;
         Check(!CanPlace(groups), "a matching group with no free stored slot is no room");
 

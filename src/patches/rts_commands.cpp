@@ -169,6 +169,19 @@ namespace BZROpenShim::Hooks
         // rally feature makes for a rally move (producer_rally_points.cpp,
         // g_FnSetCommand(obj, kCmdGo, pos, 1u, 0u) with kCmdGo = 3).
         constexpr int kCmdGoToPosition = 3;
+        // A craft's deploy state sits at +0x228 (the same field the producer
+        // mode-0 menus test for == 0); 2 while deployed. ai_odf_tuning.cpp
+        // reads the same pair for its howitzer fixes.
+        constexpr size_t kCraftDeployState = 0x228;
+        constexpr int32_t kDeployed = 2;
+        // The current command record sits at GameObject +0xA8 (what at +0x04,
+        // who at +0x08; pending at +0xC8/+0xCC/+0xD0) - the offsets the Lua
+        // GetCurrentCommand / GetCurrentWho natives read
+        // (Docs/DAYWRECKER_AI_DEFENCE_RESEARCH.md, FUN_005cb5c0/b5f0).
+        constexpr size_t kCurCmdWhatOffset = 0xAC;
+        constexpr size_t kCurCmdWhoOffset = 0xB0;
+        // A captured order older than this is dropped un-restored.
+        constexpr ULONGLONG kResumeTimeoutMs = 120ull * 1000ull;
         // GameObject +0xF8 (GameObjectClass*), +0x178 (teamSlot; -1 while the
         // unit holds no team slot) and class +0x13C/+0x140 (categoryMin/Max).
         // A unit of a paged category (offense 5-14, defense 15-24, utility
@@ -2484,6 +2497,9 @@ namespace BZROpenShim::Hooks
             ULONGLONG lastMoveMs;
             ULONGLONG underFireUntilMs;
             ULONGLONG drySinceMs;
+            int savedWhat;      // the targeted order an override pulled us off
+            uint32_t savedWho;  // its target handle; 0 = nothing captured
+            ULONGLONG savedSinceMs;
         };
         UnitTrack g_UnitTracks[kUnitTrackCapacity];
         int g_UnitTrackCount = 0;
@@ -2505,8 +2521,27 @@ namespace BZROpenShim::Hooks
             return track;
         }
 
-        void TryAutoResupplyUnit(void* obj, uint32_t handle, int level, int team, ULONGLONG now, bool hasArmory,
-                                 const ServiceSite* sites, int siteCount)
+        // Remembers the unit's current targeted order before an override
+        // replaces it; an already-saved order wins (the first override keeps
+        // the player's intent, later service churn does not overwrite it).
+        void CaptureOrderForResume(void* obj, UnitTrack& track, ULONGLONG now)
+        {
+            if (track.savedWhat != 0)
+                return;
+            int what = 0;
+            int who = 0;
+            if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + kCurCmdWhatOffset, what) ||
+                !ReadInt(reinterpret_cast<uintptr_t>(obj) + kCurCmdWhoOffset, who))
+                return;
+            if (!Policy::OrderResumable(what, static_cast<uint32_t>(who)))
+                return;
+            track.savedWhat = what;
+            track.savedWho = static_cast<uint32_t>(who);
+            track.savedSinceMs = now;
+        }
+
+        void TryAutoResupplyUnit(void* obj, uint32_t handle, int level, int team, bool mayFlee, ULONGLONG now,
+                                 bool hasArmory, const ServiceSite* sites, int siteCount)
         {
             int ammo = 0;
             int maxAmmo = 0;
@@ -2542,6 +2577,36 @@ namespace BZROpenShim::Hooks
             if (health < track.lastHealth - 0.5f) // estimate: any real hit takes more than half a hull point
                 track.underFireUntilMs = now + Policy::kUnderFireDamageWindowMs;
             track.lastHealth = health;
+
+            // Order resume (user, 2026-12-16; player and AI alike): a unit an
+            // override pulled off a targeted order goes back to it once the
+            // deficit cleared. The capture happens where we override below.
+            if (track.savedWhat != 0)
+            {
+                int currentWhat = 0;
+                ReadInt(reinterpret_cast<uintptr_t>(obj) + kCurCmdWhatOffset, currentWhat);
+                const bool needsService = Policy::ResupplyHullDeficit(level, health, maxHealth) ||
+                                          Policy::ResupplyAmmoDeficit(level, true, ammo, maxAmmo);
+                if (Policy::ShouldResumeOrder(track.savedWhat, static_cast<uint32_t>(track.savedWho), needsService,
+                                              currentWhat))
+                {
+                    void* const whoObj = SafeGetObj(track.savedWho);
+                    // SafeSetCommandObj is the file's existing helper over the
+                    // same GameObjectSetCommandObj row (bound with the shared
+                    // RTS hooks; it answers false until then).
+                    bool resumed = whoObj != nullptr && SafeSetCommandObj(obj, track.savedWhat, whoObj);
+                    if (InterlockedDecrement(&g_ResupplyLogBudget) >= 0)
+                        Log(L"[RTS] resume order handle=0x%08X what=%d who=0x%08X resumed=%d\n", handle,
+                            track.savedWhat, track.savedWho, resumed ? 1 : 0);
+                    track.savedWhat = 0;
+                    track.savedWho = 0;
+                }
+                else if (now - track.savedSinceMs > kResumeTimeoutMs)
+                {
+                    track.savedWhat = 0;
+                    track.savedWho = 0;
+                }
+            }
 
             // Minelayers with no mines left: the stock lay task keeps walking
             // its pattern with nothing to drop, so send the stock reload order
@@ -2593,21 +2658,32 @@ namespace BZROpenShim::Hooks
             }
             const bool still = havePos && now - track.lastMoveMs >= Policy::kResupplyStillMs;
             const bool underFire = now < track.underFireUntilMs;
+            // Deployed defense craft (Craft +0x228 == 2): a walk order would
+            // pack it up and abandon its ground, so the policy keeps it
+            // pod-only (user, 2026-12-16).
+            int deployState = 0;
+            const bool deployed =
+                ReadInt(reinterpret_cast<uintptr_t>(obj) + kCraftDeployState, deployState) && deployState == kDeployed;
             // The caller proved the family armed (AmmoTracksFamily), so
             // `armed` is true here.
             const Policy::ResupplyRoute route = Policy::DecideResupplyRoute(
-                level, idle, still, underFire, true, ammo, maxAmmo, health, maxHealth, armoryD2, repairD2,
-                supplyD2);
+                level, idle, still, underFire, true, deployed, mayFlee, ammo, maxAmmo, health, maxHealth,
+                armoryD2, repairD2, supplyD2);
             if (route == Policy::ResupplyRoute::None || !g_ResupplyCooldown.Ready(handle, now))
                 return;
             if (route == Policy::ResupplyRoute::Pod)
             {
+                CaptureOrderForResume(obj, track, now);
                 const int mode = Policy::ResupplyMode(Policy::ResupplyHullDeficit(level, health, maxHealth)
                                                           ? Policy::ResupplyAction::Repair
                                                           : Policy::ResupplyAction::Reload);
                 bool accepted = false;
                 if (!SafeExecuteMode(obj, mode, accepted) || !accepted)
+                {
+                    if (deployed && InterlockedDecrement(&g_ResupplyLogBudget) >= 0)
+                        Log(L"[RTS] deployed resupply refused by the engine handle=0x%08X mode=%d\n", handle, mode);
                     return;
+                }
                 // Send two pods per trigger so one service cycle can top the
                 // unit back over its thresholds (user, 2026-12-12).
                 bool acceptedSecond = false;
@@ -2616,9 +2692,9 @@ namespace BZROpenShim::Hooks
                 if (InterlockedDecrement(&g_ResupplyLogBudget) >= 0)
                 {
                     const bool repair = Policy::ResupplyHullDeficit(level, health, maxHealth);
-                    Log(L"[RTS] auto resupply handle=0x%08X team=%d order=%hs ammo=%d/%d hull=%.0f/%.0f mode=%d x2=%d\n",
+                    Log(L"[RTS] auto resupply handle=0x%08X team=%d order=%hs ammo=%d/%d hull=%.0f/%.0f mode=%d x2=%d deployed=%d\n",
                         handle, team, repair ? "repair" : "reload", ammo, maxAmmo, health, maxHealth, mode,
-                        acceptedSecond ? 1 : 0);
+                        acceptedSecond ? 1 : 0, deployed ? 1 : 0);
                 }
                 return;
             }
@@ -2631,6 +2707,7 @@ namespace BZROpenShim::Hooks
                 px, pz);
             if (!site)
                 return;
+            CaptureOrderForResume(obj, track, now);
             const float target[3] = { site->x, site->y, site->z };
             if (!SafeSetCommandWhere(obj, kCmdGoToPosition, target, 1u))
                 return;
@@ -2714,8 +2791,12 @@ namespace BZROpenShim::Hooks
                     !TeamHasServiceSite(team, sites, siteCount, static_cast<uint8_t>(kSiteRepair | kSiteSupply)))
                     continue;
                 const uint32_t handle = SafeGetHandle(obj);
+                // Parity (user, 2026-12-16): EVERY team's non-deployed unit
+                // may flee under fire - the player's included. Deployed
+                // craft never walk: the policy answers pods for them first.
+                constexpr bool kMayFlee = true;
                 if (handle != 0)
-                    TryAutoResupplyUnit(obj, handle, level, team, now, hasArmory, sites, siteCount);
+                    TryAutoResupplyUnit(obj, handle, level, team, kMayFlee, now, hasArmory, sites, siteCount);
             }
         }
 

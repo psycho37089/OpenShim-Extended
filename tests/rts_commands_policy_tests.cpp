@@ -983,51 +983,103 @@ namespace
     void TestResupplyRoute()
     {
         // Calm + still + armory: pods. Just-stopped or armory-less: nothing.
-        Check(DecideResupplyRoute(3, true, true, false, true, 40, 100, 90.0f, 100.0f, 10000.0, -1.0, -1.0) ==
+        Check(DecideResupplyRoute(3, true, true, false, true, false, false, 40, 100, 90.0f, 100.0f, 10000.0, -1.0, -1.0) ==
                   ResupplyRoute::Pod,
               "calm and still calls the armory");
-        Check(DecideResupplyRoute(3, true, false, false, true, 40, 100, 90.0f, 100.0f, 10000.0, -1.0, -1.0) ==
+        Check(DecideResupplyRoute(3, true, false, false, true, false, false, 40, 100, 90.0f, 100.0f, 10000.0, -1.0, -1.0) ==
                   ResupplyRoute::None,
               "just-stopped units wait out the still timer");
-        Check(DecideResupplyRoute(3, true, true, false, true, 40, 100, 90.0f, 100.0f, -1.0, -1.0, -1.0) ==
+        Check(DecideResupplyRoute(3, true, true, false, true, false, false, 40, 100, 90.0f, 100.0f, -1.0, -1.0, -1.0) ==
                   ResupplyRoute::None,
               "no armory: no pod while calm");
         // Under fire: the nearest service wins, walk or pod.
-        Check(DecideResupplyRoute(3, true, true, true, true, 40, 100, 50.0f, 100.0f, 90000.0, 100.0, 100.0) ==
+        Check(DecideResupplyRoute(3, true, true, true, true, false, false, 40, 100, 50.0f, 100.0f, 90000.0, 100.0, 100.0) ==
                   ResupplyRoute::RetreatRepair,
               "hurt under fire walks to the nearer repair depot");
-        Check(DecideResupplyRoute(3, true, true, true, true, 40, 100, 50.0f, 100.0f, 100.0, 90000.0, -1.0) ==
+        Check(DecideResupplyRoute(3, true, true, true, true, false, false, 40, 100, 50.0f, 100.0f, 100.0, 90000.0, -1.0) ==
                   ResupplyRoute::Pod,
               "hurt under fire calls the nearer armory");
-        Check(DecideResupplyRoute(3, true, true, true, true, 40, 100, 90.0f, 100.0f, 90000.0, -1.0, 100.0) ==
+        Check(DecideResupplyRoute(3, true, true, true, true, false, false, 40, 100, 90.0f, 100.0f, 90000.0, -1.0, 100.0) ==
                   ResupplyRoute::RetreatSupply,
               "ammo-low under fire walks to the nearer supply depot");
-        Check(DecideResupplyRoute(3, true, true, true, true, 40, 100, 90.0f, 100.0f, 100.0, -1.0, 90000.0) ==
+        Check(DecideResupplyRoute(3, true, true, true, true, false, false, 40, 100, 90.0f, 100.0f, 100.0, -1.0, 90000.0) ==
                   ResupplyRoute::Pod,
               "ammo-low under fire calls the nearer armory");
-        Check(DecideResupplyRoute(3, true, true, true, true, 40, 100, 90.0f, 100.0f, -1.0, -1.0, -1.0) ==
+        Check(DecideResupplyRoute(3, true, true, true, true, false, false, 40, 100, 90.0f, 100.0f, -1.0, -1.0, -1.0) ==
                   ResupplyRoute::None,
               "under fire with nowhere to service: nothing");
         // Dead ammo counts as a deficit; levels still clamp; busy units idle.
-        Check(DecideResupplyRoute(2, true, true, false, true, 0, 100, 90.0f, 100.0f, 10000.0, -1.0, -1.0) ==
+        Check(DecideResupplyRoute(2, true, true, false, true, false, false, 0, 100, 90.0f, 100.0f, 10000.0, -1.0, -1.0) ==
                   ResupplyRoute::Pod,
               "dry units still resupply at level 2");
-        Check(DecideResupplyRoute(0, true, true, false, true, 0, 100, 90.0f, 100.0f, 10000.0, 100.0, 100.0) ==
+        Check(DecideResupplyRoute(0, true, true, false, true, false, false, 0, 100, 90.0f, 100.0f, 10000.0, 100.0, 100.0) ==
                   ResupplyRoute::None,
               "level 0 is off");
         // Standing orders (Follow, Defend): calm pods still fire - a pod
         // call does not change orders - while under-fire walks stay
         // order-free-only (user's live match 2026-12-12: a unit told to
         // follow a mate requested nothing and stood useless, dry and hurt).
-        Check(DecideResupplyRoute(3, false, true, false, true, 0, 100, 50.0f, 100.0f, 10000.0, -1.0, -1.0) ==
+        Check(DecideResupplyRoute(3, false, true, false, true, false, false, 0, 100, 50.0f, 100.0f, 10000.0, -1.0, -1.0) ==
                   ResupplyRoute::Pod,
               "ordered units get calm pods once still");
-        Check(DecideResupplyRoute(3, false, false, false, true, 0, 100, 50.0f, 100.0f, 10000.0, -1.0, -1.0) ==
+        Check(DecideResupplyRoute(3, false, false, false, true, false, false, 0, 100, 50.0f, 100.0f, 10000.0, -1.0, -1.0) ==
                   ResupplyRoute::None,
               "ordered units on the move wait out the still timer");
-        Check(DecideResupplyRoute(3, false, true, true, true, 0, 100, 50.0f, 100.0f, 100.0, 100.0, 100.0) ==
+        Check(DecideResupplyRoute(3, false, true, true, true, false, false, 0, 100, 50.0f, 100.0f, 100.0, 100.0, 100.0) ==
                   ResupplyRoute::None,
               "ordered units are left alone mid-battle (no walk, no pod)");
+
+        // Deployed defense craft (turret/howitzer): pod-only, no calm gate,
+        // no walk ever - a walk order packs it up (user, 2026-12-16).
+        Check(DecideResupplyRoute(3, true, true, false, true, true, false, 40, 100, 90.0f, 100.0f, 10000.0, -1.0, -1.0) ==
+                  ResupplyRoute::Pod,
+              "a deployed turret calls the armory pods");
+        Check(DecideResupplyRoute(3, false, false, true, true, true, false, 40, 100, 50.0f, 100.0f, 100.0, 100.0, 100.0) ==
+                  ResupplyRoute::Pod,
+              "a deployed turret under fire and busy still calls pods, never walks");
+        Check(DecideResupplyRoute(3, true, true, true, true, true, false, 40, 100, 50.0f, 100.0f, 90000.0, 100.0, -1.0) ==
+                  ResupplyRoute::Pod,
+              "a nearer repair depot does not make a deployed turret walk");
+        Check(DecideResupplyRoute(3, true, true, true, true, true, false, 40, 100, 90.0f, 100.0f, 90000.0, -1.0, 100.0) ==
+                  ResupplyRoute::Pod,
+              "a nearer supply depot does not make a deployed turret walk");
+        Check(DecideResupplyRoute(3, true, true, true, true, true, false, 40, 100, 90.0f, 100.0f, -1.0, -1.0, 100.0) ==
+                  ResupplyRoute::None,
+              "a deployed turret with no armory stays put");
+        Check(DecideResupplyRoute(3, true, true, false, true, true, false, 100, 100, 100.0f, 100.0f, 10000.0, -1.0, -1.0) ==
+                  ResupplyRoute::None,
+              "a full deployed turret asks for nothing");
+
+        // AI teams (mayFlee) may run for service under fire even while busy;
+        // the player's own units keep the order-free-only rule.
+        Check(DecideResupplyRoute(3, false, true, true, true, false, true, 40, 100, 50.0f, 100.0f, 90000.0, 100.0, 100.0) ==
+                  ResupplyRoute::RetreatRepair,
+              "a busy AI unit under fire walks to the nearer repair depot");
+        Check(DecideResupplyRoute(3, false, true, true, true, false, true, 40, 100, 90.0f, 100.0f, 100.0, -1.0, 90000.0) ==
+                  ResupplyRoute::Pod,
+              "a busy AI unit under fire calls the nearer armory");
+        Check(DecideResupplyRoute(3, false, true, true, true, false, true, 40, 100, 90.0f, 100.0f, -1.0, -1.0, 90000.0) ==
+                  ResupplyRoute::RetreatSupply,
+              "dry AI unit under fire walks to the supply depot");
+        Check(DecideResupplyRoute(3, false, true, true, true, false, false, 40, 100, 50.0f, 100.0f, 90000.0, 100.0, 100.0) ==
+                  ResupplyRoute::None,
+              "mayFlee=false: a busy unit under fire is still left alone");
+        Check(DecideResupplyRoute(3, false, true, true, true, false, true, 40, 100, 90.0f, 100.0f, -1.0, -1.0, -1.0) ==
+                  ResupplyRoute::None,
+              "an AI unit under fire with nowhere to service stays and fights");
+
+        // Order resume: targeted orders only, once the deficit cleared and the
+        // record is idle-ish (the walk finished / the service state ended).
+        Check(OrderResumable(4, 0x1234), "a targeted attack order is resumable");
+        Check(OrderResumable(5, 0x1234) && OrderResumable(15, 0x1234), "follow and defend-with-target are resumable");
+        Check(!OrderResumable(3, 0x1234), "a plain go-to holds no target: not resumable");
+        Check(!OrderResumable(4, 0), "an attack without a target is not resumable");
+        Check(!OrderResumable(11, 0x1234), "our own get-reload state is not an order to resume");
+        Check(!ShouldResumeOrder(4, 0x1234, true, 0), "not while the deficit is still there");
+        Check(!ShouldResumeOrder(4, 0x1234, false, 3), "not while the retreat walk is running");
+        Check(ShouldResumeOrder(4, 0x1234, false, 0), "resumes once serviced and idle");
+        Check(ShouldResumeOrder(4, 0x1234, false, 11), "resumes past the service state's tail");
+        Check(!ShouldResumeOrder(3, 0, false, 0), "nothing to resume without a saved targeted order");
     }
 
 int main()

@@ -5,8 +5,10 @@
 // category its class's team-slot range falls in), it is added to an F1-F7
 // group (ported from BZCC's
 // SetBestGroup): the first keyed group (0-6, the ones input.map binds) whose
-// live members all have the same ODF and number fewer than 10, else the first
-// empty keyed group, else none. [Gameplay] ExtendedUnitCap (offense_overflow.cpp)
+// live members all have the same ODF and stay under the group cap (91, the
+// stock group and select-list capacity), else the first empty keyed group,
+// else the first group with room whatever its members are (the mixed last
+// resort under saturation), else none. [Gameplay] ExtendedUnitCap (offense_overflow.cpp)
 // turns this on too and asks AutoGroupCanPlace before it opens a build. The entry is appended to the stock ControlPanel group directly, so
 // the group keys select it and the stock mission save keeps it. While one of
 // those three category lists is open, the sort key (Y, seen by the rally
@@ -418,7 +420,8 @@ namespace BZROpenShim::Hooks
             if (!SummarizeGroups(u.handle, u.odf, groups))
                 return Policy::GroupChoice{};
             const Policy::GroupChoice choice = Policy::ChooseGroup(groups);
-            if (choice.kind == Policy::ChoiceKind::Match || choice.kind == Policy::ChoiceKind::Empty)
+            if (choice.kind == Policy::ChoiceKind::Match || choice.kind == Policy::ChoiceKind::Mixed ||
+                choice.kind == Policy::ChoiceKind::Empty)
                 added = AppendToGroup(choice.group, groups[choice.group].storedCount,
                                       choice.kind == Policy::ChoiceKind::Empty ? 0 : groups[choice.group].storedCount,
                                       u.handle);
@@ -428,6 +431,7 @@ namespace BZROpenShim::Hooks
         const char* DescribeChoice(Policy::ChoiceKind kind)
         {
             return kind == Policy::ChoiceKind::Match ? "joined"
+                 : kind == Policy::ChoiceKind::Mixed ? "joined (mixed)"
                  : kind == Policy::ChoiceKind::Empty ? "started"
                  : kind == Policy::ChoiceKind::AlreadyGrouped ? "already in a group"
                                                               : "no free group";

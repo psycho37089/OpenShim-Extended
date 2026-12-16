@@ -443,17 +443,22 @@ When the player's Recycler or Factory finishes a unit, the unit is appended to
 a stock number-key group:
 
 1. the first keyed group (index 0-6) in which *every* live member has the
-   new unit's ODF name (exact compare) and that has fewer than 10 live
-   members;
+   new unit's ODF name (exact compare) and that has fewer live members than
+   the group cap (91, the stock group and select-list capacity);
 2. otherwise the first keyed group with no live members (an all-dead group
    counts as empty);
-3. otherwise nothing.
+3. otherwise the first keyed group with room even though its live members
+   carry other ODF names (the mixed last resort - only reached when 1 and 2
+   have no answer, so a hand-made mixed group is only touched when the
+   alternative is the build staying refused);
+4. otherwise nothing.
 
 Only indices 0-6 are used: the stock `input.map` (GOG install, lines 159-194)
 binds `group_select_0`..`group_select_6` to F1-F7, each with a
 `- keyboard LeftShift` line; nothing selects 7-9. The every-member rule is
 stricter than BZCC (which compares only the first member), so a mixed group
-the player built by hand is never touched.
+the player built by hand is never touched in normal play; the mixed last
+resort above can append to it only when the build would otherwise be refused.
 
 Only objects whose RTTI derives from `Craft` (`.?AVCraft@@`) are grouped, so
 powerups, camera pods and mines a producer builds are skipped ("not a
@@ -636,8 +641,10 @@ are attached from that tick, which is the thread `Ensure()` requires.
 `include/offense_overflow_policy.h` (tests:
 `tests/offense_overflow_policy_tests.cpp`). Log tag `[OVERFLOW]`. Single
 player only (FeatureTier::SinglePlayer). BZCC model: units past the slot
-limit live in F1-F7 groups (max 10 per group, one ODF). Live-tested
-2026-11-16 on GOG 2.2.301: see "Live test results" below.
+limit live in F1-F7 groups (one ODF per group; this fork raises the per-group
+cap from BZCC's 10 to 91, the stock group and select-list capacity, with a
+mixed last resort when every keyed group already holds another ODF).
+Live-tested 2026-11-16 on GOG 2.2.301: see "Live test results" below.
 
 ## Behaviour
 
@@ -648,15 +655,19 @@ limit live in F1-F7 groups (max 10 per group, one ODF). Live-tested
 - With the option on, when that call returns -1 for the **user's** team and
   the range is exactly 5-14, the entry is enabled anyway if
   `AutoGroupCanPlace(odf)` is true: a keyed group (0-6) whose live members
-  all have the class's ODF with fewer than 10 live members, or an empty keyed
-  group (the auto-group rule without the membership check).
+  all have the class's ODF with fewer than 91 live members, an empty keyed
+  group, or a keyed group with room whatever its members are (the auto-group
+  rule without the membership check, including the mixed last resort).
 - The option turns auto-group on as well (`RefreshAutoGroupNewUnitsState`
   ORs it in), so the built unit joins that group.
 - `TeamHasFreeSlot` (both call sites) answers true for a craft of the user's
   team that sits in any ControlPanel group, where stock would say false.
-- Ctrl+Offense (with `GroupMemberMenu` on) also selects the user's grouped
-  offense craft (class min slot 5, Craft RTTI, commandable), up to the 91
-  selection entries.
+- A category-key press (Ctrl or not, with `GroupMemberMenu` on) selects
+  every own craft of that category - Offense, Defense or Utility - including
+  the grouped and slotless ones past the ten shown slots (Craft RTTI,
+  commandable, class range through `CommandCategory`), up to the 91
+  selection entries. The unit list no longer stops at the page on screen
+  (user, 2026-12-16: satellite highlighting needed Alt flips).
 
 ## Addresses and evidence (GOG 2.2.301)
 

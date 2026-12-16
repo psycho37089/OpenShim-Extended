@@ -215,9 +215,11 @@ three alerts is on and takes one `GameObject::objectList` snapshot.
 
 ## Auto resupply (RtsAutoResupply)
 
-A level dial (0 off / 1 / 2 / 3) that gives depleted idle units the stock
-Get Repair / Get Reload order, so an Armory re-supplies them without the
-player selecting each one. Player and AI teams alike.
+A level dial (0 off / 1 / 2 / 3) that gives depleted units the stock
+Get Repair / Get Reload order (Armory pods) or walks them to a service
+depot, so supplies reach them without the player selecting each one.
+Player and AI teams alike; every non-deployed unit may flee under fire
+(2026-12-16).
 
 - **Mechanics.** The menu's Get Repair / Get Reload (modes 5 and 6) set
   `CMD_GET_REPAIR` / `CMD_GET_RELOAD`; the unit's own process then commands
@@ -234,16 +236,39 @@ player selecting each one. Player and AI teams alike.
   ammo capacity (maxAmmo 0 units, e.g. a stock APC whose "ammo" is its
   passengers, are skipped) of a friendly or AI team (team 1+; neutrals,
   team 0, are never touched) that owns an `armory`-labelled building
-  (classLabel, so `avslf` and kin), never the player's own piloted object.
-  Only **idle** units (current and pending command records 0/1/2, the idle
-  features' rule) - an order in progress is never overridden. A 15 s
-  per-unit issue cooldown stops churn while an armory is busy or scrap-held.
-  The health getters are `HudFadeHealth` / `HudFadeMaxHealth` (the
-  `contextual_hud` rows, bound beside the ammo rows).
+  (classLabel, so `avslf` and kin) or a repair/supply depot; never the
+  player's own piloted object.
+  - **Calm** (no damage in ~8 s): once the unit has been still for ~60 s,
+    pods at any order state - two pod calls per trigger, ~15 s per-unit
+    cooldown. A pod call changes no orders.
+  - **Under fire**: the nearest service wins - a ground walk
+    (`GameObject::SetCommand`) to the repair/supply depot when it is
+    nearer, else an armory pod. Any NON-DEPLOYED unit of any team walks,
+    player and AI alike: an order in progress is overridden for a unit
+    that must service (user, 2026-12-16, full parity).
+  - **Deployed defense craft** (craft +0x228 == 2): pod-only, never a walk
+    (a walk order packs it up), and no calm gate - a deployed turret is
+    stationary by construction and firing is not idleness (user, 2026-12-16).
+
+  - **Order resume** (user, 2026-12-16, player and AI alike): whenever an
+    override replaces a unit's order (a retreat walk or a pod call), the
+    pass remembers a TARGETED current order (ATTACK, FOLLOW, FORMATION,
+    PICKUP, DROPOFF, DEFEND-with-target, RESCUE, SEND, GET_IN - current
+    record +0xAC what, +0xB0 who) and re-issues it through
+    `GameObjectSetCommandObj` (thiscall (obj, what, who)) once the deficit
+    cleared and the record is idle-ish again. Position-only orders (plain
+    Go To, Patrol) hold no target to replay: those units stand idle after
+    service. A saved order older than 120 s is dropped. Log:
+    `[RTS] resume order handle=... what=... who=... resumed=0|1`.
+  Minelayers with no mines left get the reload order after 3 s with no
+  idle gate (`[RTS] minelayer dry`). The health getters are
+  `HudFadeHealth` / `HudFadeMaxHealth` (the `contextual_hud` rows, bound
+  beside the ammo rows).
 - **Gates.** Single player only (the order changes the simulation) and runs
   only while the getter rows bound (`g_AlertsReady`). Log: the start-up
   `[RTS] Baseline` line and `[RTS] auto resupply level=... active=...` on
-  change; `[RTS] auto resupply handle=... order=repair|reload` per issue
+  change; `[RTS] auto resupply handle=... order=repair|reload ... deployed=`
+  per issue and `[RTS] auto retreat handle=... kind=repair|supply` per walk
   (budget 300 per mission).
 - **Live test owed.** Deplete a unit near your armory, set the dial, watch
   the pod launch and the log line; then verify an AI team does the same on

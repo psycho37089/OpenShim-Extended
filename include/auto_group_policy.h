@@ -31,8 +31,11 @@ namespace BZROpenShim
         // auto-group never uses them.
         constexpr int kKeyedGroupCount = 7;
         static_assert(kKeyedGroupCount <= kGroupCount, "keyed groups are a prefix of the stored groups");
-        // BZCC's member cap (FirstMatchGroup: count < 10).
-        constexpr int kMaxLiveMembers = 10;
+        // This fork raises BZCC's member cap (FirstMatchGroup: count < 10)
+        // to the stock group storage and select-list capacity: a group holds
+        // up to kGroupCapacity handles, and stock SelectGroup selects them all
+        // into the 91-entry selectList.
+        constexpr int kMaxLiveMembers = kGroupCapacity;
         // ODF names are at most 8 characters (GameObjectClass +0x30, char[8]).
         constexpr size_t kOdfBufferSize = 16;
 
@@ -87,7 +90,8 @@ namespace BZROpenShim
         {
             Match,          // joins a group of its own ODF
             Empty,          // starts the first empty keyed group
-            None,           // every keyed group is full, mixed or another ODF
+            Mixed,          // last resort: the first keyed group with room, another ODF
+            None,           // every keyed group is full
             AlreadyGrouped, // the unit is in a group already: leave it
         };
 
@@ -99,9 +103,10 @@ namespace BZROpenShim
 
         // Where a unit of the summarized ODF would go, ignoring membership:
         // the first keyed group of that ODF with room, else the first empty
-        // keyed group, else None. A group is empty when nothing in it is
-        // alive. A match is appended to, so it needs a free stored slot; an
-        // empty group is rewritten.
+        // keyed group, else the first keyed group with room whatever its
+        // members are (the mixed last resort), else None. A group is empty
+        // when nothing in it is alive. A match is appended to, so it needs a
+        // free stored slot; an empty group is rewritten.
         inline GroupChoice ChoosePlacement(const GroupSummary (&groups)[kGroupCount])
         {
             GroupChoice choice;
@@ -128,6 +133,22 @@ namespace BZROpenShim
                     return choice;
                 }
             }
+            // Last resort: every keyed group holds another ODF and none is
+            // empty. A group with room takes the unit rather than leave the
+            // build refused entirely (ExtendedUnitCap asked, and the unit
+            // must be reachable from a key). Normal play never reaches this
+            // step, so a hand-made mixed group is only touched when the
+            // alternative is no unit at all.
+            for (int i = 0; i < kKeyedGroupCount; ++i)
+            {
+                const GroupSummary& g = groups[i];
+                if (g.liveCount < kMaxLiveMembers && g.storedCount < kGroupCapacity)
+                {
+                    choice.kind = ChoiceKind::Mixed;
+                    choice.group = i;
+                    return choice;
+                }
+            }
             return choice;
         }
 
@@ -136,7 +157,7 @@ namespace BZROpenShim
         inline bool CanPlace(const GroupSummary (&groups)[kGroupCount])
         {
             const ChoiceKind kind = ChoosePlacement(groups).kind;
-            return kind == ChoiceKind::Match || kind == ChoiceKind::Empty;
+            return kind == ChoiceKind::Match || kind == ChoiceKind::Empty || kind == ChoiceKind::Mixed;
         }
 
         // Membership is checked in all ten groups; only keyed ones are chosen.

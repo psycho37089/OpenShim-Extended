@@ -741,7 +741,7 @@ namespace BZROpenShim
         enum class ResupplyRoute
         {
             None,
-            Pod,           // calm and still, armory present: stock Get Repair / Get Reload (armory pods)
+            Pod,           // calm and still (or deployed), armory present: stock Get Repair / Get Reload (armory pods)
             RetreatRepair, // under fire, hull deficit, repair depot present: walk there
             RetreatSupply, // under fire, ammo deficit, supply depot present: walk there
         };
@@ -774,10 +774,21 @@ namespace BZROpenShim
         // and the user's live match (2026-12-12) showed a unit told to
         // follow a mate never requesting ammo or repair: dry, hurt and
         // useless while the idle-only gate held it out.
+        // A DEPLOYED defense craft (deployed = true) is pod-only and skips
+        // both gates: it is stationary by construction, and a walk order
+        // would pack it up and abandon its ground (user, 2026-12-16:
+        // deployed turrets must stay deployed and call the armory).
+        // mayFlee = the caller allows a unit that is hurt or dry under
+        // attack to leave its orders and retreat to service. The engine
+        // passes true for every team (user, 2026-12-16: the retreat applies
+        // to AI and player units alike); deployed craft never reach that
+        // gate - the deployed rule above answers pods for them. It only
+        // relaxes the under-fire order-free gate; every other rule is
+        // shared.
         inline ResupplyRoute DecideResupplyRoute(int level, bool idle, bool still, bool underFire, bool armed,
-                                                 int ammo, int maxAmmo, float health, float maxHealth,
-                                                 double armoryDistSq, double repairDepotDistSq,
-                                                 double supplyDepotDistSq)
+                                                 bool deployed, bool mayFlee, int ammo, int maxAmmo,
+                                                 float health, float maxHealth, double armoryDistSq,
+                                                 double repairDepotDistSq, double supplyDepotDistSq)
         {
             if (level <= 0)
                 return ResupplyRoute::None;
@@ -788,9 +799,18 @@ namespace BZROpenShim
             const bool armory = armoryDistSq >= 0.0;
             const bool repairDepot = repairDepotDistSq >= 0.0;
             const bool supplyDepot = supplyDepotDistSq >= 0.0;
+            // A deployed craft cannot move: any walk order packs it up and
+            // abandons its ground (Craft +0x228 leaves 2), so it is POD-ONLY
+            // - and without the calm/idle gates, because it is stationary by
+            // construction and a firing turret is never "idle" exactly when
+            // its ammo need is real.
+            if (deployed)
+                return armory ? ResupplyRoute::Pod : ResupplyRoute::None;
             if (underFire)
             {
-                if (!idle)
+                // A non-deployed unit in a losing fight flees even while
+                // attacking (player and AI alike, 2026-12-16).
+                if (!idle && !mayFlee)
                     return ResupplyRoute::None;
                 // Mid-battle: take whichever service is closest - walk to the
                 // depot when it is nearer, call the armory pod when that is.
@@ -811,6 +831,39 @@ namespace BZROpenShim
             if (still && armory)
                 return ResupplyRoute::Pod;
             return ResupplyRoute::None;
+        }
+
+        // ---- order resume after auto resupply ----------------------------
+
+        // The targeted orders an auto-resupply override may restore once the
+        // unit is serviced (Lua AiCommand numbering == engine `what`; the
+        // current record sits at GameObject +0xA8, what +0x04, who +0x08):
+        // ATTACK 4, FOLLOW 5, FORMATION 6, PICKUP 7, DROPOFF 8, DEFEND 15,
+        // RESCUE 17, SEND 24, GET_IN 25 - only when the record carries a
+        // target. Position-only orders (GO 3, PATROL 22, ...) hold no target
+        // to replay and the unit stands idle after service instead.
+        inline bool OrderResumable(int what, uint32_t who)
+        {
+            if (who == 0)
+                return false;
+            switch (what)
+            {
+            case 4: case 5: case 6: case 7: case 8: case 15: case 17: case 24: case 25:
+                return true;
+            default:
+                return false;
+            }
+        }
+
+        // Resume once the deficit cleared and the unit is back on an idle-ish
+        // record: 0 none, 1 SELECT, 2 STOP, 10 GET_REPAIR, 11 GET_RELOAD (the
+        // tail of our own service state). Anything else is still busy with
+        // the walk or the service and holds the resume off.
+        inline bool ShouldResumeOrder(int savedWhat, uint32_t savedWho, bool needsService, int currentWhat)
+        {
+            if (!OrderResumable(savedWhat, savedWho) || needsService)
+                return false;
+            return currentWhat == 0 || currentWhat == 1 || currentWhat == 2 || currentWhat == 10 || currentWhat == 11;
         }
 
         // Single player only: the order changes the simulation, so

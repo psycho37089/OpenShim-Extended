@@ -18,8 +18,11 @@
 //       render only and put back after it (contextual_hud's render scope).
 //     * Ctrl+category labels read "All Offense" etc. while nothing is
 //       selected.
-//     * With ExtendedUnitCap also on, Ctrl+Offense selects the grouped
-//       offense craft that hold no team slot as well.
+//     * With ExtendedUnitCap also on, a category-key press (Ctrl or not)
+//       selects every Offense, Defense or Utility craft of yours, slotless
+//       ones included - the unit list no longer stops at the ten slots of
+//       the page on screen (user, 2026-12-16: satellite highlighting needed
+//       Alt page flips).
 // Rules: include/offense_overflow_policy.h. Evidence and limits:
 // Docs/PRODUCER_RALLY_POINTS.md ("Extended unit cap", "Group member list").
 // Every address is a scripts/patches.json row; each part binds its own rows
@@ -80,6 +83,7 @@ namespace BZROpenShim::Hooks
         // GameObjectClass +0x13C: the class's first team slot (FUN_005ae660
         // line 69, FUN_00464140 line 18).
         constexpr size_t kClassMinSlotOffset = 0x13C;
+        constexpr size_t kClassMaxSlotOffset = 0x140;
         // GameObjectClass +0x30: the ODF name, char[8] (TryGetCraftOdfName).
         constexpr size_t kClassOdfOffset = 0x30;
         constexpr size_t kClassOdfChars = kGameObjectClassOdfNameMax;
@@ -758,7 +762,20 @@ namespace BZROpenShim::Hooks
             return true;
         }
 
-        void AppendGroupedOffense(void* panel)
+        // True when `obj`'s class belongs to command category `item`
+        // (0 Offense 5-14, 1 Defense 15-24, 2 Utility 25-34 - the MENU_ITEM
+        // ranges the ControlPanel draws and SelectType walks by slot).
+        bool InCommandCategory(void* obj, int item)
+        {
+            const uintptr_t cls = SafeGetClass(obj);
+            int minSlot = -1;
+            int maxSlot = -1;
+            return cls != 0 && ReadInt(cls + kClassMinSlotOffset, minSlot) &&
+                   ReadInt(cls + kClassMaxSlotOffset, maxSlot) &&
+                   AutoGroupPolicy::CommandCategory(minSlot, maxSlot) == item;
+        }
+
+        void AppendGroupedCategory(void* panel, int item)
         {
             const uintptr_t base = reinterpret_cast<uintptr_t>(panel);
             uint32_t selection[Policy::kSelectCapacity] = {};
@@ -774,26 +791,24 @@ namespace BZROpenShim::Hooks
                 for (int i = 0; i < n && count < Policy::kSelectCapacity; ++i)
                 {
                     void* const obj = SafeGetObj(handles[i]);
-                    if (!obj || !IsPlayerTeam(obj) || !IsCraft(obj))
+                    if (!obj || !IsPlayerTeam(obj) || !IsCraft(obj) || !SafeCanCommand(obj))
                         continue;
-                    const uintptr_t cls = SafeGetClass(obj);
-                    int minSlot = -1;
-                    if (cls == 0 || !ReadInt(cls + kClassMinSlotOffset, minSlot) || minSlot != Policy::kOffenseMinSlot ||
-                        !SafeCanCommand(obj))
+                    if (!InCommandCategory(obj, item))
                         continue;
                     // As stock SelectType does (FUN_004a6a50 lines 17-21).
                     AppendOneSelection(panel, obj, selection, count);
                 }
             }
             if (count != before)
-                LogBudgeted(L"[OVERFLOW] Ctrl+Offense added %d grouped unit(s)\n", count - before);
+                LogBudgeted(L"[OVERFLOW] %hs select all added %d grouped unit(s)\n",
+                            AutoGroupPolicy::CategoryName(item), count - before);
         }
 
         // The units over the ten slots (teamSlot -1) sit outside every slot
         // range, so stock SelectType - and the grouped pass above, which only
-        // walks F-groups - cannot reach them. Page 2 lists them; Ctrl+Offense
-        // selects them too.
-        void AppendOverflowOffense(void* panel)
+        // walks F-groups - cannot reach them. Page 2 lists them; a category
+        // key selects them too, in all three craft categories.
+        void AppendOverflowCategory(void* panel, int item)
         {
             const uintptr_t arena = EngineGlobals::GameObjectArena();
             const uintptr_t mainBase = GetMainModuleBase();
@@ -822,10 +837,7 @@ namespace BZROpenShim::Hooks
                     void* const obj = const_cast<uint8_t*>(slot);
                     if (!IsPlayerTeam(obj) || !IsCraft(obj) || !SafeCanCommand(obj))
                         continue;
-                    const uintptr_t cls = SafeGetClass(obj);
-                    int minSlot = -1;
-                    if (cls == 0 || !ReadInt(cls + kClassMinSlotOffset, minSlot) ||
-                        minSlot != Policy::kOffenseMinSlot)
+                    if (!InCommandCategory(obj, item))
                         continue;
                     AppendOneSelection(panel, obj, selection, count);
                 }
@@ -835,17 +847,19 @@ namespace BZROpenShim::Hooks
                 return;
             }
             if (count != before)
-                LogBudgeted(L"[OVERFLOW] Ctrl+Offense added %d overflow unit(s)\n", count - before);
+                LogBudgeted(L"[OVERFLOW] %hs select all added %d overflow unit(s)\n",
+                            AutoGroupPolicy::CategoryName(item), count - before);
         }
 
         void __fastcall SelectTypeHook(void* panel, void*, int item)
         {
             g_FnSelectType(panel, item);
-            if (item == Policy::kOffenseItem && g_SelectAllActive.load(std::memory_order_acquire) &&
+            if (item >= 0 && item < AutoGroupPolicy::kCategoryCount &&
+                g_SelectAllActive.load(std::memory_order_acquire) &&
                 reinterpret_cast<uintptr_t>(panel) == g_ControlPanelAddr)
             {
-                AppendGroupedOffense(panel);
-                AppendOverflowOffense(panel);
+                AppendGroupedCategory(panel, item);
+                AppendOverflowCategory(panel, item);
             }
         }
 
