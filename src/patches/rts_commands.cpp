@@ -212,6 +212,8 @@ namespace BZROpenShim::Hooks
         constexpr uint32_t kPersonDoWaitCallOffset = 0xC;   // GetEmptyVehicle, 0x005A4559
         constexpr uint32_t kOverViewSelectCallOffset = 0x6; // OverView click GetCommand, 0x00588574
         constexpr uint32_t kBoxSlotCallOffset = 0x3;       // SelectArea slot getter, 0x004A6B88
+        constexpr size_t kMenuModeOffset = 0x6C;           // PathDisplay menu mode (0 = root console)
+        constexpr uint32_t kDrawMenuBarCallOffset = 0x6;   // PathDisplay::Render -> DrawMenuBar, 0x00594E6E
         // GameObject fields CanCommand 0x004DBC80 tests (bytes 0x004DBC8A-
         // 0x004DBCC7): [obj+0xF4]+0x14 flags (0x200 refuses), +0xFC the AI
         // process (null refuses), +0xA8 the current command record's first
@@ -316,6 +318,7 @@ namespace BZROpenShim::Hooks
         uint32_t g_PersonDoWaitRowAddr = 0;
         uint32_t g_OverViewSelectRowAddr = 0; // OverView click GetCommand (persons and gun towers)
         uint32_t g_BoxSlotRowAddr = 0;        // ControlPanel::SelectArea slot-getter call (satellite drag box)
+        uint32_t g_DrawMenuBarRowAddr = 0;    // PathDisplay::DrawMenuBar call (console menu keys)
         // Gun tower orders.
         uint32_t g_TowerVtableAddr = 0;
         uint32_t g_TowerGetCommandSlotAddr = 0;
@@ -352,6 +355,7 @@ namespace BZROpenShim::Hooks
         FnGetValue g_FnBoxSlotGetter = nullptr; // GameObject team-slot getter (0x0045BBA0)
         FnGetEmptyVehicle g_FnGetEmptyVehicle = nullptr;
         FnThisVoid g_FnPersonUpdateModeList = nullptr;
+        FnThisVoid g_FnDrawMenuBar = nullptr; // PathDisplay::DrawMenuBar (thiscall void)
         FnCanCommand g_FnTowerCanCommand = nullptr;           // stock TurretCraft slot 14, 0x004DBC80
         FnObjectAimGetCommand g_FnTowerGetCommand = nullptr;  // stock TurretCraft slot 13, 0x00435A40
         FnObjectAimGetCommand g_FnCraftGetCommand = nullptr;  // Craft::GetCommand 0x004AE110
@@ -392,6 +396,7 @@ namespace BZROpenShim::Hooks
         bool g_PersonDoWaitReady = false;  // DoWait GetEmptyVehicle call
         bool g_OverViewSelectReady = false; // OverView click GetCommand call (persons and gun towers)
         bool g_BoxSlotReady = false;        // SelectArea slot-getter call (satellite drag box)
+        bool g_DrawMenuBarReady = false;    // PathDisplay::DrawMenuBar call (console menu keys)
         bool g_TowerCanCommandReady = false; // TurretCraft slot 14
         bool g_TowerGetCommandReady = false; // TurretCraft slot 13
 
@@ -2914,43 +2919,51 @@ namespace BZROpenShim::Hooks
                 ScanAutoResupply(n, user, now);
         }
 
-        // Satellite console category select (user, 2026-12-16). The satellite
-        // view never routes mode_select to the ControlPanel's SelectType, so
-        // with an empty selection and the root console showing, the number
-        // keys do nothing at all. Mirror the normal view there: a fresh
-        // press of 1/2/3 runs the category select - stock SelectType plus the
-        // overflow append. NOTHING SELECTED is required (selectNum == 0):
-        // with a producer selected its build list owns the number keys as
-        // stock build picks, and that state's currentItem is still -1 (a
-        // first version gated on currentItem alone and a build-menu press
-        // ran SelectType(0) - 'select 1 in a factory selects all turrets',
-        // user report 2026-12-16).
-        void PollSatelliteCategoryKeys()
+        // The console's own number-key consumer, entered in place of
+        // `call 0x00595250` at 0x00594E6E (PathDisplay::Render). DrawMenuBar's
+        // ladder reads mode_select[0..5] (HudFadeCommandInputs + 8) and, while
+        // its menuMode (PathDisplay +0x6C) is 0, sets menuMode to the submenu
+        // (keys 1/2/3/4/5/6 -> 1/2/4/3/5/6) and clears the byte; with a
+        // submenu OPEN the ladder does not touch the bytes at all - which is
+        // where the old tick-side mirror raced: pressing the build key with a
+        // factory list open still found the byte set and ran SelectType for
+        // the menu row ("building and pressing 1 in the factory menu selects
+        // the turrets immediately", user 2026-12-16 p.m.). Run the mirror HERE
+        // instead, deterministically before the ladder, and only on the ROOT
+        // console (menuMode == 0) with the root panel and nothing selected:
+        // the exact state where stock's ladder merely opens the submenu list
+        // and selects nothing. The stock body then runs unchanged.
+        void __fastcall DrawMenuBarHook(void* self, void* /*edx*/)
         {
-            if (!IsSatelliteOverviewActive() || !WorldInteractive() || EditorActive())
-                return;
-            if (g_ControlPanelAddr == 0)
-                return;
-            int currentItem = -2;
-            if (!ReadInt(g_ControlPanelAddr + kCurrentItemOffset, currentItem) || currentItem != -1)
-                return;
-            int selectNum = -1;
-            if (!ReadInt(g_ControlPanelAddr + kSelectNumOffset, selectNum) || selectNum != 0)
-                return;
-            uint8_t keys[3] = {};
-            if (g_CmdInputsBaseAddr == 0 ||
-                !ReadBytes(g_CmdInputsBaseAddr + kModeSelectOffset, keys, sizeof(keys)))
-                return;
-            static uint8_t s_prev[3] = {};
-            for (int i = 0; i < 3; ++i)
+            if (self != nullptr && g_ControlPanelAddr != 0 &&
+                IsSatelliteOverviewActive() && WorldInteractive() && !EditorActive())
             {
-                if (keys[i] != 0 && s_prev[i] == 0 && SelectCategoryFromSatellite(i))
+                int menuMode = -1;
+                if (ReadInt(reinterpret_cast<uintptr_t>(self) + kMenuModeOffset, menuMode) && menuMode == 0)
                 {
-                    if (InterlockedDecrement(&g_AlertLogBudget) >= 0)
-                        Log(L"[RTS] satellite category select %d\n", i);
+                    int currentItem = -2;
+                    int selectNum = -1;
+                    uint8_t keys[3] = {};
+                    if (ReadInt(g_ControlPanelAddr + kCurrentItemOffset, currentItem) && currentItem == -1 &&
+                        ReadInt(g_ControlPanelAddr + kSelectNumOffset, selectNum) && selectNum == 0 &&
+                        g_CmdInputsBaseAddr != 0 &&
+                        ReadBytes(g_CmdInputsBaseAddr + kModeSelectOffset, keys, sizeof(keys)))
+                    {
+                        static uint8_t s_prev[3] = {};
+                        for (int i = 0; i < 3; ++i)
+                        {
+                            if (keys[i] != 0 && s_prev[i] == 0 && SelectCategoryFromSatellite(i))
+                            {
+                                if (InterlockedDecrement(&g_AlertLogBudget) >= 0)
+                                    Log(L"[RTS] satellite category select %d\n", i);
+                            }
+                            s_prev[i] = keys[i];
+                        }
+                    }
                 }
-                s_prev[i] = keys[i];
             }
+            if (g_FnDrawMenuBar != nullptr)
+                g_FnDrawMenuBar(self);
         }
 
         void DoHoldKey()
@@ -3606,6 +3619,28 @@ namespace BZROpenShim::Hooks
                                      "ControlPanel::SelectArea slot gate (rts area select)") != 0;
                 }
             }
+            // Console menu keys (PathDisplay::DrawMenuBar): the satellite
+            // category mirror runs inside the console's own consumer.
+            static bool s_menuBarBound = false;
+            if (!s_menuBarBound)
+            {
+                const HookEngine::EngineRow rows[] = {
+                    { "PathDisplayDrawMenuBarCall", &g_DrawMenuBarRowAddr },
+                };
+                s_menuBarBound = HookEngine::BindEngineRows("RTS console menu keys", rows);
+            }
+            if (s_menuBarBound && !g_DrawMenuBarReady)
+            {
+                const uint32_t site = g_DrawMenuBarRowAddr + kDrawMenuBarCallOffset;
+                const uint32_t callee = CallTarget(site);
+                if (callee != 0)
+                {
+                    g_FnDrawMenuBar = reinterpret_cast<FnThisVoid>(callee);
+                    g_DrawMenuBarReady =
+                        RedirectCall(site, reinterpret_cast<const void*>(&DrawMenuBarHook), callee,
+                                     "PathDisplay::DrawMenuBar (rts console keys)") != 0;
+                }
+            }
             if (!s_personBound)
             {
                 const HookEngine::EngineRow rows[] = {
@@ -3883,18 +3918,19 @@ namespace BZROpenShim::Hooks
         MarkParts();
         const bool all = SmartMenuPartsReady() && g_TargetReady && g_AreaReady && HoldHooksReady() &&
                          g_HoldClickReady && g_LabelReady && BuildNavPartsReady() && g_IdleReady && g_AlertsReady &&
-                         g_FollowReady && g_BoxSlotReady;
+                         g_FollowReady && g_BoxSlotReady && g_DrawMenuBarReady;
         if (all || s_attempts >= kMaxInstallAttempts)
         {
             s_done = true;
             Log(L"[RTS] install %hs after %d attempt(s): merge %hs, dispatch %hs, Defend target %hs, target %hs, "
                 L"area %hs, hold %hs, Shift+Defend click %hs, label %hs, Build at Nav %hs, idle %hs, ammo/scrap alerts %hs, "
-                L"follow %hs, drag box %hs, person orders %hs, gun tower orders %hs\n",
+                L"follow %hs, drag box %hs, menu keys %hs, person orders %hs, gun tower orders %hs\n",
                 all ? "complete" : "gave up", s_attempts, g_MergeReady ? "yes" : "no", g_DispatchReady ? "yes" : "no",
                 g_BroadcastReady ? "yes" : "no", g_TargetReady ? "yes" : "no", g_AreaReady ? "yes" : "no",
                 HoldHooksReady() ? "yes" : "no", g_HoldClickReady ? "yes" : "no", g_LabelReady ? "yes" : "no",
                 BuildNavPartsReady() ? "yes" : "no", g_IdleReady ? "yes" : "no", g_AlertsReady ? "yes" : "no",
-                g_FollowReady ? "yes" : "no", g_BoxSlotReady ? "yes" : "no", PersonHooksReady() ? "yes" : "no",
+                g_FollowReady ? "yes" : "no", g_BoxSlotReady ? "yes" : "no", g_DrawMenuBarReady ? "yes" : "no",
+                PersonHooksReady() ? "yes" : "no",
                 TowerHooksReady() ? "yes" : "no");
             // Person and gun tower orders are optional and off by default, so
             // they are not part of `all`: a build whose rows fail does not
@@ -4054,7 +4090,6 @@ namespace BZROpenShim::Hooks
             if (g_PendingFollow.exchange(false))
                 DoFollowKey();
             TickFollowCamera();
-            PollSatelliteCategoryKeys();
             ScanIdleAlerts();
         }
         catch (...)

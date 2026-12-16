@@ -8421,6 +8421,12 @@
       "identity": "ControlPanel::SelectArea 0x004A6B00 (the satellite drag-box selection; its single caller is OverView FUN_00587EF0 at 0x005888A8, entered when the selection drag exceeds 100 px): `mov ecx,[ebp-0x14]; call 0x0045BBA0` at +3 = 0x004A6B88 (the object team-slot read at GameObject +0x178, the same getter as the HudFadeGetMaxPilots row), then `test eax,eax; jl 0x004A6BA5` skips every object whose slot is negative - so the page swap's parked units (teamSlot -1) were never box-selected and a drag box stopped at the shown page. RtsAreaSelect redirects the rel32 to BoxAreaSlotHook. Bytes read from the live Steam process 2026-12-16."
     },
     {
+      "name": "PathDisplayDrawMenuBarCall",
+      "address": "0x00594E68",
+      "expected": "8B 8D 6C FF FF FF E8 DD 03 00 00 E8 F8 2D E8 FF",
+      "identity": "PathDisplay::Render FUN_00594CA0 loads the PathDisplay ([ebp-0x94]) and `call 0x00595250` (DrawMenuBar) at +6 = 0x00594E6E. DrawMenuBar is the console's number-key consumer: while its menuMode (PathDisplay +0x6C) is 0 it reads mode_select[0..5] (HudFadeCommandInputs + 8), sets +0x6C to the submenu (keys 1/2/3/4/5/6 -> 1/2/4/3/5/6) and clears the byte; with a submenu open it skips the bytes entirely, which is how the tick-side satellite category mirror fired while a factory build list was up (pressing the build key selected the menu row). RtsAreaSelect redirects the rel32 to DrawMenuBarHook, which runs the mirror only at menuMode == 0. Single caller; bytes from the live Steam process 2026-12-16."
+    },
+    {
       "name": "TurretCraftGetCommandSlot",
       "address": "0x008893B4",
       "expected": "40 5A 43 00 80 BC 4D 00",
