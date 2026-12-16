@@ -135,6 +135,10 @@ namespace BZROpenShim::Hooks
         // ControlPanel fields (FUN_004a7140, FUN_004a6c70; ControlPanelGlobal row).
         constexpr size_t kSelectListOffset = 0x1C;
         constexpr size_t kSelectNumOffset = 0x188;
+        // ControlPanel currentItem (FUN_004a08e0; -1 = the root category
+        // panel) and mode_select[0..9] (1/2/3 = the category keys).
+        constexpr size_t kCurrentItemOffset = 0x117C;
+        constexpr uintptr_t kModeSelectBaseAddr = 0x00919878;
         // The merged unit menu ControlPanel::Render builds (FUN_004a08e0 line 798).
         constexpr size_t kMergedModeListOffset = 0x113C;
         // GameObject +0x1A4: its ModeList (FUN_0049f430, GameObjectGetModeList row).
@@ -2876,6 +2880,38 @@ namespace BZROpenShim::Hooks
                 ScanAutoResupply(n, user, now);
         }
 
+        // Satellite console category select (user, 2026-12-16). The satellite
+        // view never routes mode_select to the ControlPanel's SelectType, so
+        // with no console menu up the number keys do nothing at all. Mirror
+        // the normal view while the satellite is up and the ROOT panel is
+        // showing (currentItem -1): a fresh press of 1/2/3 runs the category
+        // select - stock SelectType plus the overflow append. A console menu
+        // that is up (currentItem >= 0, e.g. a producer's build list) owns
+        // its keys and stays stock.
+        void PollSatelliteCategoryKeys()
+        {
+            if (!IsSatelliteOverviewActive() || !WorldInteractive() || EditorActive())
+                return;
+            if (g_ControlPanelAddr == 0)
+                return;
+            int currentItem = -2;
+            if (!ReadInt(g_ControlPanelAddr + kCurrentItemOffset, currentItem) || currentItem != -1)
+                return;
+            uint8_t keys[3] = {};
+            if (!ReadBytes(kModeSelectBaseAddr, keys, sizeof(keys)))
+                return;
+            static uint8_t s_prev[3] = {};
+            for (int i = 0; i < 3; ++i)
+            {
+                if (keys[i] != 0 && s_prev[i] == 0 && SelectCategoryFromSatellite(i))
+                {
+                    if (InterlockedDecrement(&g_AlertLogBudget) >= 0)
+                        Log(L"[RTS] satellite category select %d\n", i);
+                }
+                s_prev[i] = keys[i];
+            }
+        }
+
         void DoHoldKey()
         {
             if (!HoldAvailableNow())
@@ -3953,6 +3989,7 @@ namespace BZROpenShim::Hooks
             if (g_PendingFollow.exchange(false))
                 DoFollowKey();
             TickFollowCamera();
+            PollSatelliteCategoryKeys();
             ScanIdleAlerts();
         }
         catch (...)

@@ -1534,6 +1534,12 @@ namespace BZROpenShim
         // group (the AutoGroupOnUnitBuilt rule, membership aside); false while
         // auto-group is not installed. Game thread.
         bool AutoGroupCanPlace(const char* odf);
+        // Runs the normal view's category select (stock SelectType plus the
+        // overflow/grouped append) on demand - used by the satellite console
+        // mirror in rts_commands.cpp, which the stock satellite view lacks.
+        // item: 0 Offense, 1 Defense, 2 Utility. False while the overflow
+        // feature is not installed. Game thread.
+        bool SelectCategoryFromSatellite(int item);
         // True once auto-group's hooks are installed (ExtendedUnitCap needs it).
         bool AutoGroupNewUnitsReady();
         // The sort key (kAutoGroupSortVk, unmodified): while auto-group is

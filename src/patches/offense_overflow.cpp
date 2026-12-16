@@ -1146,6 +1146,35 @@ namespace BZROpenShim::Hooks
     {
         return g_ExtendedEnabled && ExtendedReady() && IsSinglePlayerSession();
     }
+    // Satellite console mirror (user, 2026-12-16: "i cant highlight units in
+    // satellite mode but i can directly select them"): the stock satellite
+    // view never routes the number keys to SelectType, so the category keys
+    // select nothing there. The caller (rts_commands' frame tick) gates on
+    // the satellite view and the root panel state; this runs the stock
+    // SelectType and the same overflow append the normal view uses. Hooks
+    // scope so the bzr_hooks_internal.h declaration links; the state it uses
+    // lives in this file's implementation namespace.
+    bool SelectCategoryFromSatellite(int item)
+    {
+        if (!g_SelectAllActive.load(std::memory_order_acquire) || item < 0 ||
+            item >= AutoGroupPolicy::kCategoryCount)
+            return false;
+        void* const panel = reinterpret_cast<void*>(g_ControlPanelAddr);
+        if (panel == nullptr || g_FnSelectType == nullptr)
+            return false;
+        __try
+        {
+            g_FnSelectType(panel, item);
+            AppendGroupedCategory(panel, item);
+            AppendOverflowCategory(panel, item);
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            return false;
+        }
+        return true;
+    }
+
 
     // Exported to service_depot.cpp, which owns the shim's single Team::FindSlot
     // detour. [Gameplay] ExtendedBuildingCap leaves an overflow structure with
