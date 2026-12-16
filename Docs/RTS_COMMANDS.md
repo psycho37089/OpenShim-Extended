@@ -281,9 +281,12 @@ Player and AI teams alike; every non-deployed unit may flee under fire
     for minutes; 70+ pods littered a live map), so collecting a landed pod
     beats catapulting another and stops the litter. Log:
     `[RTS] auto resupply pod-walk`.
-  - **Calm** (no damage in ~8 s): still ~60 s and no landed pod in reach ->
-    an armory pod call at any order state - two pod calls per trigger, ~15 s
-    per-unit cooldown. A pod call changes no orders.
+  - **Calm** (no damage in ~8 s): the nearest service wins exactly like the
+    under-fire path - a landed-pod walk, a depot walk, or an armory pod call
+    (two pod calls per trigger, ~15 s per-unit cooldown; pod calls leave
+    orders in place, walks are restored by the resume). The v1 stillness gate
+    is gone (user, 2026-12-16 night: "units need ammo or repair but dont move
+    to the next spot to replentish" - movers never accumulated the 60 s).
   - **Under fire**: the nearest service wins across the landed-pod walk, a
     ground walk (`GameObject::SetCommand`) to the repair/supply depot, and
     the armory pod call. Any NON-DEPLOYED unit of any team walks, player and

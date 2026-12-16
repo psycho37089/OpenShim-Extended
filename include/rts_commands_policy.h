@@ -857,15 +857,32 @@ namespace BZROpenShim
                 }
                 return ResupplyRoute::None;
             }
-            // Calm: a landed pod within reach is worth the short walk at any
-            // order state - it costs no scrap and collects the litter the
-            // catapult left behind; otherwise the still-gated armory call.
-            if (hull && repairPodDistSq >= 0.0)
-                return ResupplyRoute::PodWalk;
-            if (ammoNeed && ammoPodDistSq >= 0.0)
-                return ResupplyRoute::PodWalk;
-            if (still && armory)
+            // Calm: take the nearest service exactly like the under-fire path
+            // - a landed-pod walk, a depot walk, or the armory pod call. The
+            // v1 stillness gate held movers out forever (user, 2026-12-16
+            // night: "units need ammo or repair but dont move to the next spot
+            // to replentish"); pod-walk and order resume make the mover
+            // override safe, and a pod that misses a mover is collected by the
+            // pod walk later.
+            (void)still; // kept for the call sites; the calm path no longer gates on stillness
+            if (hull && (repairPodDistSq >= 0.0 || repairDepot || armory))
+            {
+                if (repairPodDistSq >= 0.0 && (!repairDepot || repairPodDistSq <= repairDepotDistSq) &&
+                    (!armory || repairPodDistSq <= armoryDistSq))
+                    return ResupplyRoute::PodWalk;
+                if (repairDepot && (!armory || repairDepotDistSq <= armoryDistSq))
+                    return ResupplyRoute::RetreatRepair;
                 return ResupplyRoute::Pod;
+            }
+            if (ammoNeed && (ammoPodDistSq >= 0.0 || supplyDepot || armory))
+            {
+                if (ammoPodDistSq >= 0.0 && (!supplyDepot || ammoPodDistSq <= supplyDepotDistSq) &&
+                    (!armory || ammoPodDistSq <= armoryDistSq))
+                    return ResupplyRoute::PodWalk;
+                if (supplyDepot && (!armory || supplyDepotDistSq <= armoryDistSq))
+                    return ResupplyRoute::RetreatSupply;
+                return ResupplyRoute::Pod;
+            }
             return ResupplyRoute::None;
         }
 

@@ -987,8 +987,8 @@ namespace
                   ResupplyRoute::Pod,
               "calm and still calls the armory");
         Check(DecideResupplyRoute(3, true, false, false, true, false, false, 40, 100, 90.0f, 100.0f, 10000.0, -1.0, -1.0, -1.0, -1.0) ==
-                  ResupplyRoute::None,
-              "just-stopped units wait out the still timer");
+                  ResupplyRoute::Pod,
+              "movers no longer wait out a stillness timer: a calm deficit calls the armory");
         Check(DecideResupplyRoute(3, true, true, false, true, false, false, 40, 100, 90.0f, 100.0f, -1.0, -1.0, -1.0, -1.0, -1.0) ==
                   ResupplyRoute::None,
               "no armory: no pod while calm");
@@ -1023,26 +1023,27 @@ namespace
                   ResupplyRoute::Pod,
               "ordered units get calm pods once still");
         Check(DecideResupplyRoute(3, false, false, false, true, false, false, 0, 100, 50.0f, 100.0f, 10000.0, -1.0, -1.0, -1.0, -1.0) ==
-                  ResupplyRoute::None,
-              "ordered units on the move wait out the still timer");
+                  ResupplyRoute::Pod,
+              "ordered movers are served too - the override is restored on resume");
         Check(DecideResupplyRoute(3, false, true, true, true, false, false, 0, 100, 50.0f, 100.0f, 100.0, 100.0, 100.0, -1.0, -1.0) ==
                   ResupplyRoute::None,
               "ordered units are left alone mid-battle (no walk, no pod)");
 
-        // Deployed defense craft (turret/howitzer): pod-only, no calm gate,
-        // no walk ever - a walk order packs it up (user, 2026-12-16).
+        // Deployed craft: EXCLUDED outright (live 2026-12-16: pods never
+        // apply to a deployed craft - five sat uncollected on a turret for
+        // minutes - and any walk would pack it up).
         Check(DecideResupplyRoute(3, true, true, false, true, true, false, 40, 100, 90.0f, 100.0f, 10000.0, -1.0, -1.0, -1.0, -1.0) ==
-                  ResupplyRoute::Pod,
-              "a deployed turret calls the armory pods");
+                  ResupplyRoute::None,
+              "a deployed turret is never dispatched to (pods do not apply to it)");
         Check(DecideResupplyRoute(3, false, false, true, true, true, false, 40, 100, 50.0f, 100.0f, 100.0, 100.0, 100.0, -1.0, -1.0) ==
-                  ResupplyRoute::Pod,
-              "a deployed turret under fire and busy still calls pods, never walks");
+                  ResupplyRoute::None,
+              "a deployed turret under fire and busy is still left alone");
         Check(DecideResupplyRoute(3, true, true, true, true, true, false, 40, 100, 50.0f, 100.0f, 90000.0, 100.0, -1.0, -1.0, -1.0) ==
-                  ResupplyRoute::Pod,
-              "a nearer repair depot does not make a deployed turret walk");
+                  ResupplyRoute::None,
+              "a nearer repair depot does not make a deployed turret walk (or pod)");
         Check(DecideResupplyRoute(3, true, true, true, true, true, false, 40, 100, 90.0f, 100.0f, 90000.0, -1.0, 100.0, -1.0, -1.0) ==
-                  ResupplyRoute::Pod,
-              "a nearer supply depot does not make a deployed turret walk");
+                  ResupplyRoute::None,
+              "a nearer supply depot does not make a deployed turret walk (or pod)");
         Check(DecideResupplyRoute(3, true, true, true, true, true, false, 40, 100, 90.0f, 100.0f, -1.0, -1.0, 100.0, -1.0, -1.0) ==
                   ResupplyRoute::None,
               "a deployed turret with no armory stays put");
@@ -1072,7 +1073,7 @@ namespace
         // radius is walked to at any order state when calm, and wins the
         // under-fire nearest-service race when nothing else is closer. The
         // catapult alone cannot deliver - collection needs the unit to move.
-        Check(DecideResupplyRoute(3, true, true, false, true, false, false, 40, 100, 90.0f, 100.0f, 10000.0, -1.0, -1.0, 900.0, -1.0) ==
+        Check(DecideResupplyRoute(3, true, true, false, true, false, false, 40, 100, 50.0f, 100.0f, 10000.0, -1.0, -1.0, 900.0, -1.0) ==
                   ResupplyRoute::PodWalk,
               "calm and still: a landed repair pod within reach is walked to instead of calling the armory");
         Check(DecideResupplyRoute(3, true, false, false, true, false, false, 40, 100, 50.0f, 100.0f, 10000.0, -1.0, -1.0, 400.0, -1.0) ==
