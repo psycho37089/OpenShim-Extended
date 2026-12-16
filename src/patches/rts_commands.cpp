@@ -211,6 +211,7 @@ namespace BZROpenShim::Hooks
         constexpr uint32_t kPersonReticleCallOffset = 0xC;  // object-aim GetCommand, 0x005BA9F3
         constexpr uint32_t kPersonDoWaitCallOffset = 0xC;   // GetEmptyVehicle, 0x005A4559
         constexpr uint32_t kOverViewSelectCallOffset = 0x6; // OverView click GetCommand, 0x00588574
+        constexpr uint32_t kBoxSlotCallOffset = 0x3;       // SelectArea slot getter, 0x004A6B88
         // GameObject fields CanCommand 0x004DBC80 tests (bytes 0x004DBC8A-
         // 0x004DBCC7): [obj+0xF4]+0x14 flags (0x200 refuses), +0xFC the AI
         // process (null refuses), +0xA8 the current command record's first
@@ -314,6 +315,7 @@ namespace BZROpenShim::Hooks
         uint32_t g_PersonReticleRowAddr = 0;
         uint32_t g_PersonDoWaitRowAddr = 0;
         uint32_t g_OverViewSelectRowAddr = 0; // OverView click GetCommand (persons and gun towers)
+        uint32_t g_BoxSlotRowAddr = 0;        // ControlPanel::SelectArea slot-getter call (satellite drag box)
         // Gun tower orders.
         uint32_t g_TowerVtableAddr = 0;
         uint32_t g_TowerGetCommandSlotAddr = 0;
@@ -347,6 +349,7 @@ namespace BZROpenShim::Hooks
         FnGetFloat g_FnGetHealth = nullptr;
         FnGetFloat g_FnMaxHealth = nullptr;
         FnObjectAimGetCommand g_FnObjectAimGetCommand = nullptr;
+        FnGetValue g_FnBoxSlotGetter = nullptr; // GameObject team-slot getter (0x0045BBA0)
         FnGetEmptyVehicle g_FnGetEmptyVehicle = nullptr;
         FnThisVoid g_FnPersonUpdateModeList = nullptr;
         FnCanCommand g_FnTowerCanCommand = nullptr;           // stock TurretCraft slot 14, 0x004DBC80
@@ -388,6 +391,7 @@ namespace BZROpenShim::Hooks
         bool g_PersonReticleReady = false; // reticle GetCommand call
         bool g_PersonDoWaitReady = false;  // DoWait GetEmptyVehicle call
         bool g_OverViewSelectReady = false; // OverView click GetCommand call (persons and gun towers)
+        bool g_BoxSlotReady = false;        // SelectArea slot-getter call (satellite drag box)
         bool g_TowerCanCommandReady = false; // TurretCraft slot 14
         bool g_TowerGetCommandReady = false; // TurretCraft slot 13
 
@@ -1613,6 +1617,32 @@ namespace BZROpenShim::Hooks
             }
             s_lastLogged = result != stock ? target : nullptr;
             return result;
+        }
+
+        // Entered in place of `call 0x0045BBA0` at 0x004A6B88
+        // (ControlPanel::SelectArea 0x004A6B00 - the satellite drag-box; its
+        // only caller is OverView FUN_00587EF0 at 0x005888A8, entered when
+        // the drag exceeds 100 px). Stock reads the object's team slot
+        // (GameObject +0x178, the HudFadeGetMaxPilots getter) and skips
+        // every object whose slot is negative - so the units our page swap
+        // parks off-page (teamSlot -1) were never box-selected: a drag box
+        // stopped at the shown page. Same rule as the parked-unit pick
+        // (SelectGetCommandHook): an own, commandable unit of a paged
+        // category answers 0 (a valid slot) so the box proceeds to its
+        // CanCommand and screen-position tests and appends it. Game thread.
+        int __fastcall BoxAreaSlotHook(void* obj, void* /*edx*/)
+        {
+            const int slot = (g_FnBoxSlotGetter != nullptr && obj != nullptr)
+                                 ? static_cast<int>(g_FnBoxSlotGetter(obj))
+                                 : -1;
+            if (slot >= 0 || !obj)
+                return slot;
+            if (!OffenseOverflowExtendsAutoGroup() || !IsPlayerTeam(obj) ||
+                !IsSlotlessPagedUnit(obj) || !SafeCanCommand(obj))
+                return slot;
+            LogBudgeted(L"[RTS] area select: parked unit 0x%08X box-selected (slot -1 -> 0)\n",
+                        SafeGetHandle(obj));
+            return 0;
         }
 
         // TurretCraft vtable slot 14 (CanCommand, +0x38), game thread: every
@@ -2886,12 +2916,15 @@ namespace BZROpenShim::Hooks
 
         // Satellite console category select (user, 2026-12-16). The satellite
         // view never routes mode_select to the ControlPanel's SelectType, so
-        // with no console menu up the number keys do nothing at all. Mirror
-        // the normal view while the satellite is up and the ROOT panel is
-        // showing (currentItem -1): a fresh press of 1/2/3 runs the category
-        // select - stock SelectType plus the overflow append. A console menu
-        // that is up (currentItem >= 0, e.g. a producer's build list) owns
-        // its keys and stays stock.
+        // with an empty selection and the root console showing, the number
+        // keys do nothing at all. Mirror the normal view there: a fresh
+        // press of 1/2/3 runs the category select - stock SelectType plus the
+        // overflow append. NOTHING SELECTED is required (selectNum == 0):
+        // with a producer selected its build list owns the number keys as
+        // stock build picks, and that state's currentItem is still -1 (a
+        // first version gated on currentItem alone and a build-menu press
+        // ran SelectType(0) - 'select 1 in a factory selects all turrets',
+        // user report 2026-12-16).
         void PollSatelliteCategoryKeys()
         {
             if (!IsSatelliteOverviewActive() || !WorldInteractive() || EditorActive())
@@ -2900,6 +2933,9 @@ namespace BZROpenShim::Hooks
                 return;
             int currentItem = -2;
             if (!ReadInt(g_ControlPanelAddr + kCurrentItemOffset, currentItem) || currentItem != -1)
+                return;
+            int selectNum = -1;
+            if (!ReadInt(g_ControlPanelAddr + kSelectNumOffset, selectNum) || selectNum != 0)
                 return;
             uint8_t keys[3] = {};
             if (g_CmdInputsBaseAddr == 0 ||
@@ -3548,6 +3584,28 @@ namespace BZROpenShim::Hooks
                                      "OverView click/GetCommand (rts select)") != 0;
                 }
             }
+            // Satellite drag-box slot gate (ControlPanel::SelectArea): same
+            // shape as the click redirect above, on its own row.
+            static bool s_boxSlotBound = false;
+            if (!s_boxSlotBound)
+            {
+                const HookEngine::EngineRow rows[] = {
+                    { "ControlPanelSelectAreaSlotCall", &g_BoxSlotRowAddr },
+                };
+                s_boxSlotBound = HookEngine::BindEngineRows("RTS area select box slot call", rows);
+            }
+            if (s_boxSlotBound && !g_BoxSlotReady)
+            {
+                const uint32_t site = g_BoxSlotRowAddr + kBoxSlotCallOffset;
+                const uint32_t callee = CallTarget(site);
+                if (callee != 0)
+                {
+                    g_FnBoxSlotGetter = reinterpret_cast<FnGetValue>(callee);
+                    g_BoxSlotReady =
+                        RedirectCall(site, reinterpret_cast<const void*>(&BoxAreaSlotHook), callee,
+                                     "ControlPanel::SelectArea slot gate (rts area select)") != 0;
+                }
+            }
             if (!s_personBound)
             {
                 const HookEngine::EngineRow rows[] = {
@@ -3825,18 +3883,19 @@ namespace BZROpenShim::Hooks
         MarkParts();
         const bool all = SmartMenuPartsReady() && g_TargetReady && g_AreaReady && HoldHooksReady() &&
                          g_HoldClickReady && g_LabelReady && BuildNavPartsReady() && g_IdleReady && g_AlertsReady &&
-                         g_FollowReady;
+                         g_FollowReady && g_BoxSlotReady;
         if (all || s_attempts >= kMaxInstallAttempts)
         {
             s_done = true;
             Log(L"[RTS] install %hs after %d attempt(s): merge %hs, dispatch %hs, Defend target %hs, target %hs, "
                 L"area %hs, hold %hs, Shift+Defend click %hs, label %hs, Build at Nav %hs, idle %hs, ammo/scrap alerts %hs, "
-                L"follow %hs, person orders %hs, gun tower orders %hs\n",
+                L"follow %hs, drag box %hs, person orders %hs, gun tower orders %hs\n",
                 all ? "complete" : "gave up", s_attempts, g_MergeReady ? "yes" : "no", g_DispatchReady ? "yes" : "no",
                 g_BroadcastReady ? "yes" : "no", g_TargetReady ? "yes" : "no", g_AreaReady ? "yes" : "no",
                 HoldHooksReady() ? "yes" : "no", g_HoldClickReady ? "yes" : "no", g_LabelReady ? "yes" : "no",
                 BuildNavPartsReady() ? "yes" : "no", g_IdleReady ? "yes" : "no", g_AlertsReady ? "yes" : "no",
-                g_FollowReady ? "yes" : "no", PersonHooksReady() ? "yes" : "no", TowerHooksReady() ? "yes" : "no");
+                g_FollowReady ? "yes" : "no", g_BoxSlotReady ? "yes" : "no", PersonHooksReady() ? "yes" : "no",
+                TowerHooksReady() ? "yes" : "no");
             // Person and gun tower orders are optional and off by default, so
             // they are not part of `all`: a build whose rows fail does not
             // hold the other parts in retries.

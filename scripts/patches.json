@@ -8415,6 +8415,12 @@
       "identity": "OverView (satellite) object-click path in FUN_00587EF0: push ecx ([[ebp-0x7C]+0x30], the object under the cursor), mov ecx,0x0091553F, `call 0x0045BBE0` at +0x6 = 0x00588574 (thiscall ret 4), then mov edx,[ebp-0x7C]; mov [edx+0x14],eax (the satellite command) and ControlPanel 0x004A7230(cmd, obj); the click then runs SelectOne 0x004A6CD0 / SelectAdd 0x004A6C70 when the command is CMD_SELECT (1). Same contract as PersonOrdersReticleGetCommandCall; RtsPersonOrders and RtsGunTowerOrders redirect it (REL32) to the same hook so satellite clicks select own persons and gun towers. The third caller 0x005DEC4C stays stock. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the shipped image 2026-12-05."
     },
     {
+      "name": "ControlPanelSelectAreaSlotCall",
+      "address": "0x004A6B85",
+      "expected": "8B 4D EC E8 13 50 FB FF 85 C0 7C 14 8B 45 EC 8B",
+      "identity": "ControlPanel::SelectArea 0x004A6B00 (the satellite drag-box selection; its single caller is OverView FUN_00587EF0 at 0x005888A8, entered when the selection drag exceeds 100 px): `mov ecx,[ebp-0x14]; call 0x0045BBA0` at +3 = 0x004A6B88 (the object team-slot read at GameObject +0x178, the same getter as the HudFadeGetMaxPilots row), then `test eax,eax; jl 0x004A6BA5` skips every object whose slot is negative - so the page swap's parked units (teamSlot -1) were never box-selected and a drag box stopped at the shown page. RtsAreaSelect redirects the rel32 to BoxAreaSlotHook. Bytes read from the live Steam process 2026-12-16."
+    },
+    {
       "name": "TurretCraftGetCommandSlot",
       "address": "0x008893B4",
       "expected": "40 5A 43 00 80 BC 4D 00",

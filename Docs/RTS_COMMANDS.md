@@ -120,6 +120,40 @@ The tests pin both cases.
   So `PlanAreaAdd` skips units already selected and stops at 91
   (`selectList` capacity), and the live count is re-read before each add.
 
+## Stock satellite drag box (mouse box selection)
+
+- **The box is `ControlPanel::SelectArea` 0x004A6B00**, entered from OverView
+  FUN_00587EF0 at 0x005888A8 once the satellite drag exceeds 100 px; single
+  caller. It runs `SelectNone` first, then walks the world object iterator
+  (0x0094E2D4): own team only, **`call 0x0045BBA0` = the object team-slot read
+  at `GameObject +0x178` with `test eax,eax; jl` skipping every negative slot**,
+  then `CanCommand` (vtable +0x38), a world-to-screen projection
+  (0x00497780 with the current camera 0x00917594) against the drag rect
+  (0x0049F100), and appends via SetSelected + `selectNum++` with no room check.
+- **The slot read was the page limit.** `unit_page_swap` parks off-page units
+  with `teamSlot = -1`, so a drag box selected only the units shown on the
+  current page. RtsAreaSelect (Rts commands) now redirects that one call site
+  (row `ControlPanelSelectAreaSlotCall` 0x004A6B85, call at +3) to
+  `BoxAreaSlotHook`: real slot stays; a parked `-1` slot answers 0 for an own,
+  commandable unit of a paged category (same `IsPlayerTeam` +
+  `IsSlotlessPagedUnit` + `SafeCanCommand` rule as the parked-unit pick), so
+  the box proceeds and appends it. Live marker: `[RTS] area select: parked
+  unit 0x... box-selected (slot -1 -> 0)`; install line `drag box yes`.
+- **The category-key mirror needs an EMPTY selection** (`selectNum == 0`).
+  A first version gated on `currentItem == -1` only; with a producer selected
+  in the satellite (its build list up) `currentItem` is still `-1`, so
+  pressing `1` to build ran `SelectType(0)` and selected every unit of that
+  menu row ("select 1 in a factory selects all turrets", user 2026-12-16).
+  `PollSatelliteCategoryKeys` now returns unless `selectNum == 0`, matching
+  the normal view's rule that the number keys are category keys only with an
+  empty selection.
+- **A forged selection does not stick**: writing `selectNum` + a handle +
+  `+0x18A` into an idle process is reverted within ~100 ms while the handle
+  bytes survive, so live tests of selection gates must arrange a real
+  selection (or key input); a `view = 3` write does hold long enough (~5 ms,
+  reverted within 20 ms) for a byte-pulse frame, which is how the mirror was
+  exercised from the cockpit.
+
 ## Idle units (J / Shift+J, and the alert)
 
 - **Idle.** A unit is idle when its current command record (`GameObject
