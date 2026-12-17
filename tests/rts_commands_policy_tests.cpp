@@ -1096,6 +1096,25 @@ namespace
                   ResupplyRoute::Pod,
               "a deployed craft always calls the armory pods - landed pods never turn it into a walk");
 
+        // Look-around before requesting (2026-12-17, user: "change behavior of
+        // units to check if ammo and repairs are around before requesting
+        // more ... non deployed"): a calm unit walks to a matching landed pod
+        // inside the 60 m look-around even when a depot or the armory sits
+        // nearer - a pod on the ground costs no scrap, no catapult and no
+        // litter. Only with nothing usable around does the depot or the
+        // armory request happen.
+        Check(kPodNearRadiusSq == 120.0 * 120.0 && kPodNearRadiusSq > kPodWalkRadiusSq,
+              "the look-around radius is double the stock fallback (estimate, marked)");
+        Check(DecideResupplyRoute(3, true, true, false, true, false, false, 40, 100, 50.0f, 100.0f, 10000.0, 100.0, 100.0, 3600.0, -1.0) ==
+                  ResupplyRoute::PodWalk,
+              "calm: a repair pod 60 m out beats a 10 m depot and the armory call");
+        Check(DecideResupplyRoute(3, true, true, false, true, false, false, 40, 100, 90.0f, 100.0f, 10000.0, 100.0, 100.0, -1.0, 3600.0) ==
+                  ResupplyRoute::PodWalk,
+              "calm: an ammo pod wins the same way before the call");
+        Check(DecideResupplyRoute(3, true, true, false, true, false, false, 40, 100, 90.0f, 100.0f, 10000.0, 100.0, 100.0, -1.0, -1.0) ==
+                  ResupplyRoute::RetreatSupply,
+              "calm: with nothing around, the depot walk stands");
+
         // Airborne-person engagement (2026-12-16 night): armed units engage
         // hostile falling persons inside the estimated 150 m reach.
         Check(kAirborneEngageRangeSq == 150.0 * 150.0 && kAirborneMinHeight == 4.0,

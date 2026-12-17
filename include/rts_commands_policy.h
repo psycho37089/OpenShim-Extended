@@ -752,6 +752,18 @@ namespace BZROpenShim
         // squared metres and computed in 3D, so mid-flight arc pods (hundreds
         // of metres up) never qualify.
         inline constexpr double kPodWalkRadiusSq = 30.0 * 30.0;
+        // The look-around radius (2026-12-17, user: "change behavior of units
+        // to check if ammo and repairs are around before requesting more ...
+        // non deployed"). A calm unit hunts for a landed pod of the kind it
+        // needs within this radius BEFORE it asks the armory for a fresh one:
+        // a pod already on the ground costs no scrap, no catapult and no
+        // litter. 120 m = four times the stock fallback walk radius, widened
+        // from 60 on the user's word (2026-12-17: "check if ammo and repairs
+        // are around before requesting more" - units requested a fresh pod
+        // while an existing one sat just outside the old range). A chosen
+        // value, not shipped data (the stock ships no such number); the touch
+        // collection itself stays the engine's own 30 m fallback.
+        inline constexpr double kPodNearRadiusSq = 120.0 * 120.0;
 
         // Airborne-person engagement (user, 2026-12-16 night: in the
         // Advanced skirmish mode Campaign Reimagined's aiCore rains sssold
@@ -845,7 +857,8 @@ namespace BZROpenShim
         // shared.
         // podWalk repair/ammoDistSq = the nearest FRIENDLY LANDED pod of the
         // matching kind (repairkit for hull, ammopack for ammo) within
-        // kPodWalkRadiusSq; -1 = none. Live 2026-12-16 ("units keep spinning
+        // kPodNearRadiusSq (the look-around; under fire the nearest-service
+        // race still decides, so a far pod simply loses there); -1 = none. Live 2026-12-16 ("units keep spinning
         // and not grabbing repair and ammo around them"): the catapulted pod
         // needs the unit to MOVE onto it - a landed pod is free, so collecting
         // one beats catapulting another, and the calm path walks to it at any
@@ -918,10 +931,14 @@ namespace BZROpenShim
             // override safe, and a pod that misses a mover is collected by the
             // pod walk later.
             (void)still; // kept for the call sites; the calm path no longer gates on stillness
+            // Around-first (2026-12-17, user): a matching landed pod inside
+            // the look-around radius wins the calm case outright - even
+            // against a depot or an armory that sits nearer. Only when no
+            // usable pod is around does the unit walk service or request a
+            // fresh pod from the armory.
             if (hull && (repairPodDistSq >= 0.0 || repairDepot || armory))
             {
-                if (repairPodDistSq >= 0.0 && (!repairDepot || repairPodDistSq <= repairDepotDistSq) &&
-                    (!armory || repairPodDistSq <= armoryDistSq))
+                if (repairPodDistSq >= 0.0)
                     return ResupplyRoute::PodWalk;
                 if (repairDepot && (!armory || repairDepotDistSq <= armoryDistSq))
                     return ResupplyRoute::RetreatRepair;
@@ -929,8 +946,7 @@ namespace BZROpenShim
             }
             if (ammoNeed && (ammoPodDistSq >= 0.0 || supplyDepot || armory))
             {
-                if (ammoPodDistSq >= 0.0 && (!supplyDepot || ammoPodDistSq <= supplyDepotDistSq) &&
-                    (!armory || ammoPodDistSq <= armoryDistSq))
+                if (ammoPodDistSq >= 0.0)
                     return ResupplyRoute::PodWalk;
                 if (supplyDepot && (!armory || supplyDepotDistSq <= armoryDistSq))
                     return ResupplyRoute::RetreatSupply;
