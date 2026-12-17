@@ -258,6 +258,9 @@ namespace BZROpenShim::Hooks
         // scan's person scratch bound.
         constexpr ULONGLONG kAirborneEngageCooldownMs = 5000;
         constexpr int kAirborneMaxPersons = 128;
+        // Deployed-howitzer auto-fire: re-order cooldown (the gun's own
+        // shotDelay gates the volleys).
+        constexpr ULONGLONG kHowitzerReengageCooldownMs = 10000;
         constexpr ULONGLONG kIdleScanIntervalMs = 250;
 
         // Shared rows.
@@ -391,6 +394,7 @@ namespace BZROpenShim::Hooks
         bool g_BuildNavEnabled = false;
         bool g_IdleAlertEnabled = false;
         bool g_AirborneEngageEnabled = false;
+        bool g_HowitzerAutoFireEnabled = false;
         bool g_AmmoAlertEnabled = false;
         bool g_ScrapAlertEnabled = false;
         bool g_FollowEnabled = false;
@@ -433,6 +437,7 @@ namespace BZROpenShim::Hooks
         std::atomic<bool> g_IdleKeyActive{ false };
         std::atomic<bool> g_IdleAlertActive{ false };
         std::atomic<bool> g_AirborneEngageActive{ false };
+        std::atomic<bool> g_HowitzerAutoFireActive{ false };
         std::atomic<bool> g_AmmoAlertActive{ false };
         std::atomic<bool> g_ScrapAlertActive{ false };
         std::atomic<bool> g_AutoResupplyActive{ false };
@@ -2455,6 +2460,7 @@ namespace BZROpenShim::Hooks
         };
         ResupplyCooldown g_ResupplyCooldown;
         ResupplyCooldown g_AirborneCooldown;
+        ResupplyCooldown g_HowitzerCooldown;
         long g_ResupplyLogBudget = 0;
 
         // ---- resupply v2 helpers (2026-12-12) --------------------------------
@@ -3105,6 +3111,93 @@ namespace BZROpenShim::Hooks
             }
         }
 
+        // Deployed howitzers fire on their own: any howitzer-family craft
+        // with the deploy state takes an attack order on the nearest hostile
+        // non-person object inside the shipped 400 m scan range. Live
+        // behaviour otherwise (user ask 2026-12-16 night: "once deployed to
+        // attack enemies in range"); the engine's shotDelay paces volleys.
+        void ScanDeployedHowitzers(size_t n, void* user, ULONGLONG now)
+        {
+            for (size_t i = 0; i < n; ++i)
+            {
+                void* const obj = g_ObjectScratch[i];
+                uint32_t handle = 0;
+                Policy::Family family = Policy::Family::None;
+                if (!EvaluateAnyTeamUnit(obj, user, handle, family))
+                    continue;
+                if (family != Policy::Family::Howitzer)
+                    continue;
+                int32_t deployState = 0;
+                if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + kCraftDeployState, deployState) ||
+                    deployState != kDeployed)
+                    continue;
+                if (!g_HowitzerCooldown.Ready(handle, now, kHowitzerReengageCooldownMs))
+                    continue;
+                float ux = 0.0f;
+                float uy = 0.0f;
+                float uz = 0.0f;
+                if (!SafeReadObjectPosition(obj, ux, uy, uz))
+                    continue;
+                int currentWhat = 0;
+                if (ReadInt(reinterpret_cast<uintptr_t>(obj) + RtsPlacement::kCurrentRecordOffset +
+                                RtsPlacement::kRecordWhatOffset,
+                            currentWhat) &&
+                    currentWhat == Policy::kCmdAttack)
+                    continue;
+                void* best = nullptr;
+                double bestD2 = -1.0;
+                for (size_t j = 0; j < n; ++j)
+                {
+                    void* const other = g_ObjectScratch[j];
+                    if (!other || other == obj)
+                        continue;
+                    int otherTeam = 0;
+                    if (!ReadInt(reinterpret_cast<uintptr_t>(other) + kObjectTeamOffset, otherTeam) ||
+                        otherTeam < 1)
+                        continue;
+                    char label[24] = {};
+                    if (TryGetCraftClassLabel(other, label, sizeof(label)) &&
+                        std::strcmp(label, "person") == 0)
+                        continue; // the shells are for materiel, not infantry
+                    bool ally = true;
+                    __try
+                    {
+                        ally = g_FnIsAlly(obj, other) != 0;
+                    }
+                    __except (EXCEPTION_EXECUTE_HANDLER)
+                    {
+                        continue;
+                    }
+                    if (ally)
+                        continue;
+                    float ox = 0.0f;
+                    float oy = 0.0f;
+                    float oz = 0.0f;
+                    if (!SafeReadObjectPosition(other, ox, oy, oz))
+                        continue;
+                    const double dx = static_cast<double>(ox) - static_cast<double>(ux);
+                    const double dy = static_cast<double>(oy) - static_cast<double>(uy);
+                    const double dz = static_cast<double>(oz) - static_cast<double>(uz);
+                    const double d2 = dx * dx + dy * dy + dz * dz;
+                    if (d2 > Policy::kHowitzerEngageRangeSq)
+                        continue;
+                    if (best == nullptr || d2 < bestD2)
+                    {
+                        best = other;
+                        bestD2 = d2;
+                    }
+                }
+                if (best == nullptr)
+                    continue;
+                if (!SafeSetCommandObj(obj, Policy::kCmdAttack, best))
+                    continue;
+                g_HowitzerCooldown.Note(handle, now);
+                if (InterlockedDecrement(&g_AirborneEngageLogBudget) >= 0)
+                    Log(L"[RTS] deployed howitzer engage handle=0x%08X target=0x%08X dist=%.0f\n", handle,
+                        SafeGetHandle(best), std::sqrt(bestD2 < 0.0 ? 0.0 : bestD2));
+            }
+        }
+
         void ScanIdleAlerts()
         {
             const bool idleOn = g_IdleAlertActive.load(std::memory_order_acquire);
@@ -3112,7 +3205,8 @@ namespace BZROpenShim::Hooks
             const bool scrapOn = g_ScrapAlertActive.load(std::memory_order_acquire);
             const bool resupplyOn = g_AutoResupplyActive.load(std::memory_order_acquire);
             const bool airborneOn = g_AirborneEngageActive.load(std::memory_order_acquire);
-            if (!idleOn && !ammoOn && !scrapOn && !resupplyOn && !airborneOn)
+            const bool howitzerOn = g_HowitzerAutoFireActive.load(std::memory_order_acquire);
+            if (!idleOn && !ammoOn && !scrapOn && !resupplyOn && !airborneOn && !howitzerOn)
                 return;
             const ULONGLONG now = GetTickCount64();
             if (now - g_IdleLastScanMs < kIdleScanIntervalMs)
@@ -3123,7 +3217,7 @@ namespace BZROpenShim::Hooks
             void* const user = UserObject();
             if (scrapOn)
                 ScanScrapAlert(user, now);
-            if (!idleOn && !ammoOn && !resupplyOn && !airborneOn)
+            if (!idleOn && !ammoOn && !resupplyOn && !airborneOn && !howitzerOn)
                 return;
             const size_t n = SnapshotObjects(g_ObjectScratch, kMaxObjects);
             if (n == 0)
@@ -3177,6 +3271,8 @@ namespace BZROpenShim::Hooks
                 ScanAutoResupply(n, user, now);
             if (airborneOn)
                 ScanAirborneEngage(n, user, now);
+            if (howitzerOn)
+                ScanDeployedHowitzers(n, user, now);
         }
 
         // The console's own number-key consumer, entered in place of
@@ -4156,6 +4252,8 @@ namespace BZROpenShim::Hooks
         // Default ON: the user asked for this fix directly (2026-12-16); set
         // [Gameplay] RtsAirborneEngage = 0 to turn it off.
         g_AirborneEngageEnabled = ReadBoolOption("RtsAirborneEngage", true);
+        // Default ON too: same direct user ask (2026-12-16 night).
+        g_HowitzerAutoFireEnabled = ReadBoolOption("RtsHowitzerAutoFire", true);
         std::string hold;
         g_HoldMode = Policy::kHoldOff;
         if (TryGetUserConfigString("Gameplay", "RtsHold", hold) && !hold.empty())
@@ -4165,14 +4263,14 @@ namespace BZROpenShim::Hooks
             Log(L"[RTS] Baseline RtsRemoteTarget=%hs RtsSmartCommandMenu=%hs RtsSmartRepairReload=%hs "
                 L"RtsAreaSelect=%hs RtsHold=%d RtsBuildAtNav=%hs RtsIdleUnitAlert=%hs RtsAmmoAlert=%hs "
                 L"RtsScrapFullAlert=%hs RtsAutoResupply=%d RtsFollowCamera=%hs RtsPersonOrders=%hs RtsGunTowerOrders=%hs "
-                L"RtsAirborneEngage=%hs\n",
+                L"RtsAirborneEngage=%hs RtsHowitzerAutoFire=%hs\n",
                 g_TargetEnabled ? "yes" : "no", g_SmartMenuEnabled ? "yes" : "no", g_SmartRepairEnabled ? "yes" : "no",
                 g_AreaEnabled ? "yes" : "no", g_HoldMode, g_BuildNavEnabled ? "yes" : "no",
                 g_IdleAlertEnabled ? "yes" : "no", g_AmmoAlertEnabled ? "yes" : "no",
                 g_ScrapAlertEnabled ? "yes" : "no", g_AutoResupplyLevel.load(std::memory_order_relaxed),
                 g_FollowEnabled ? "yes" : "no",
                 g_PersonOrdersEnabled ? "yes" : "no", g_GunTowerOrdersEnabled ? "yes" : "no",
-                g_AirborneEngageEnabled ? "yes" : "no");
+                g_AirborneEngageEnabled ? "yes" : "no", g_HowitzerAutoFireEnabled ? "yes" : "no");
         g_ConfigRead = true;
         RefreshRtsCommandsState();
     }
@@ -4287,6 +4385,8 @@ namespace BZROpenShim::Hooks
             g_ResupplyResetPending.store(true, std::memory_order_release);
         const bool airborneEngage = g_AirborneEngageEnabled && g_SharedReady && g_AlertsReady && sp;
         g_AirborneEngageActive.store(airborneEngage, std::memory_order_release);
+        const bool howitzerFire = g_HowitzerAutoFireEnabled && g_SharedReady && g_AlertsReady && sp;
+        g_HowitzerAutoFireActive.store(howitzerFire, std::memory_order_release);
         static volatile long s_airborneState = -1;
         const long airborneState = (g_AirborneEngageEnabled ? 1 : 0) | (sp ? 2 : 0) |
                                    ((g_SharedReady && g_AlertsReady) ? 4 : 0);

@@ -766,6 +766,16 @@ namespace BZROpenShim
         inline constexpr double kAirborneEngageRangeSq = 150.0 * 150.0;
         inline constexpr double kAirborneMinHeight = 4.0;
 
+        // Deployed-howitzer auto-fire (user ask, 2026-12-16 night: "once
+        // deployed to attack enemies in range"). A howitzer-family craft with
+        // the deploy state (craft +0x228 == 2) takes an attack order on the
+        // nearest hostile non-person object within its scan range. The range
+        // is the SHIPPED number: odf_stats-craft.csv "rangeScan" = 400 for
+        // every howitzer row (avartl/svartl/cvartl/bvartl and the -a
+        // variants); the engine's own reload (ghartill shotDelay 5.0) paces
+        // the actual volleys.
+        inline constexpr double kHowitzerEngageRangeSq = 400.0 * 400.0;
+
         inline bool ResupplyHullDeficit(int level, float health, float maxHealth)
         {
             const int pct = AutoRepairPercent(level);

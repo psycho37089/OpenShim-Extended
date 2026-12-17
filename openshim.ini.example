@@ -3636,7 +3636,15 @@ RtsAirborneEngage = 1
 ; places freely either way, so this is player-side parity.
 ;
 ; Accepted: boolean. Default: ON.
-RtsFreeBuild = 1
+RtsFreeBuild = 1
+
+; Deployed howitzer auto-fire. A howitzer that is DEPLOYED picks the nearest
+; hostile non-person object inside its shipped 400 m scan range and orders
+; itself to attack it; the gun's own reload paces the volleys. Covers every
+; real team, player and AI alike. Single player only.
+;
+; Accepted: boolean. Default: ON.
+RtsHowitzerAutoFire = 1
 
 ; Build at Nav. With a building picked on a selected Construction Rig, the
 ; unit menu's Go To Nav entry reads "Build at Nav"; picking a nav checks the

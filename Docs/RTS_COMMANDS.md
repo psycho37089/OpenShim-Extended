@@ -328,6 +328,16 @@ Player and AI teams alike; every non-deployed unit may flee under fire
     stock countervalue to match. Units already on an attack order are left
     alone; per-unit re-order cooldown 5 s. Log:
     `[RTS] airborne engage handle=... target=... dist=... family=...`.
+  - **Deployed howitzer auto-fire** (`RtsHowitzerAutoFire`, default ON;
+    2026-12-16 night, user ask: "once deployed to attack enemies in range"):
+    a howitzer-family craft with the deploy state (craft +0x228 == 2) takes
+    an attack order on the nearest hostile non-person object within its scan
+    range - the SHIPPED 400 m (`odf_stats-craft.csv` rangeScan column, every
+    howitzer craft row) - and the engine's own reload (ghartill shotDelay
+    5.0) paces the volleys. Persons are excluded (shells are for materiel).
+    All real teams, player and AI alike; units already attacking are left
+    alone; 10 s re-order cooldown. Log:
+    `[RTS] deployed howitzer engage handle=... target=... dist=...`.
   Minelayers with no mines left get the reload order after 3 s with no
   idle gate (`[RTS] minelayer dry`). The health getters are
   `HudFadeHealth` / `HudFadeMaxHealth` (the `contextual_hud` rows, bound

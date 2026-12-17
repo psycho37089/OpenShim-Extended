@@ -1107,6 +1107,12 @@ namespace
                   !AmmoTracksFamily(Family::None),
               "scavengers, tugs and unknowns never take airborne engagement orders");
         Check(kCmdAttack == 4, "the airborne engagement issues the stock attack command (Lua AiCommand 4)");
+        // Deployed-howitzer auto-fire (2026-12-16 night): the range is the
+        // shipped odf_stats-craft.csv rangeScan column (400 for every
+        // howitzer craft row), not a guess.
+        Check(kHowitzerEngageRangeSq == 400.0 * 400.0, "howitzer engagement uses the shipped 400 m scan range");
+        Check(Family::Howitzer != Family::TurretTank && AmmoTracksFamily(Family::Howitzer),
+              "howitzer is its own armed family the pass can single out");
 
         // Order resume: targeted orders only, once the deficit cleared and the
         // record is idle-ish (the walk finished / the service state ended).
