@@ -1570,6 +1570,9 @@ namespace BZROpenShim
         // -1). [Gameplay] ExtendedBuildingCap; service_depot.cpp's Team::FindSlot
         // detour calls it for the ranges the engine asks by slot.
         bool OffenseOverflowBuildingPresence(void* teamPtr, int minSlot, int maxSlot);
+        // [Gameplay] ExtendedBuildingCap active (enabled, installed, single
+        // player). unit_page_swap pages the producer categories only while it is.
+        bool OffenseOverflowBuildingCapActive();
         // The keyed group (0-6) whose member list is open, -1 none.
         int OffenseOverflowMemberGroup();
 

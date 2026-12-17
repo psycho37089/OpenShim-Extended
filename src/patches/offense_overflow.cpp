@@ -1212,6 +1212,11 @@ namespace BZROpenShim::Hooks
     // (repair 60-64, supply 65-69, silo 70-74, barracks 75-79). Every caller
     // uses the answer as a boolean, so returning a non-negative sentinel is
     // enough. Cached per (team, range) for 250 ms: callers run it every frame.
+    bool OffenseOverflowBuildingCapActive()
+    {
+        return g_BuildingsActive.load(std::memory_order_acquire);
+    }
+
     bool OffenseOverflowBuildingPresence(void* teamPtr, int minSlot, int maxSlot)
     {
         if (teamPtr == nullptr || !g_BuildingsActive.load(std::memory_order_acquire))

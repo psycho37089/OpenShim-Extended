@@ -80,9 +80,39 @@ namespace BZROpenShim::UnitPageSwap
             { 5, 14, "offense" },
             { 15, 24, "defense" },
             { 25, 34, "utility" },
+            // Producer categories (2026-12-17: "i want to press alt to change
+            // page on the unit types menu to select the other Factories,
+            // Armories and Constructors"). One slot each; page 2 shows the
+            // team's off-page producers, cycling one per toggle. Active only
+            // while ExtendedBuildingCap is on.
+            { 1, 1, "recycler" },
+            { 2, 2, "factory" },
+            { 3, 3, "armory" },
+            { 4, 4, "constructor" },
         };
         constexpr int kCategoryCount = static_cast<int>(sizeof(kRanges) / sizeof(kRanges[0]));
+        constexpr int kCraftCategoryCount = 3;
         constexpr int kSlotsPerRange = 10;
+
+        int Span(const Range& range)
+        {
+            return range.hi - range.lo + 1;
+        }
+
+        bool IsProducerRange(const Range& range)
+        {
+            return range.lo <= 4 && range.hi >= 1 && range.hi <= 4;
+        }
+
+        // Off-page means: not holding one of the range's own slots. Crafts
+        // park at -1; producer overflow carries 0 (the slot the sweep in
+        // offense_overflow hands them so the stock interactions see them).
+        bool IsParkedSlot(const Range& range, int slot)
+        {
+            if (slot == -1)
+                return true;
+            return IsProducerRange(range) && slot == 0;
+        }
 
         using FnFirstEmptySlot = int(__thiscall*)(void* team, int minSlot, int maxSlot);
 
@@ -99,6 +129,9 @@ namespace BZROpenShim::UnitPageSwap
         bool g_page2 = false;
         bool g_swapped[kCategoryCount] = {};
         void* g_parked[kCategoryCount][kSlotsPerRange] = {};
+        // Producer categories cycle: each page-1 -> page-2 toggle shows the
+        // next off-page producer of that category.
+        int g_cursor[kCategoryCount] = {};
         void* g_team = nullptr;
 
         HWND g_window = nullptr;
@@ -217,7 +250,7 @@ namespace BZROpenShim::UnitPageSwap
                 int slot = 0;
                 if (!IsLiveObjectOfRange(obj, team, range, &slot))
                     continue;
-                if (slot != -1)
+                if (!IsParkedSlot(range, slot))
                     continue;
                 bool excluded = false;
                 for (int k = 0; k < excludeCount && !excluded; ++k)
@@ -246,8 +279,31 @@ namespace BZROpenShim::UnitPageSwap
             if (FindSlotlessUnit(team, range, nullptr, 0) == nullptr)
                 return result;
 
+            // Gather the off-page candidates (arena order, stable), then pick
+            // the page for the cursor: producer ranges show their span (1) at
+            // the cursor and advance it; craft ranges always take the first
+            // ten.
+            void* candidates[kSlotsPerRange] = {};
+            int candidateCount = 0;
+            while (candidateCount < kSlotsPerRange)
+            {
+                void* const obj = FindSlotlessUnit(team, range, candidates, candidateCount);
+                if (obj == nullptr)
+                    break;
+                candidates[candidateCount++] = obj;
+            }
+            if (candidateCount == 0)
+                return result;
+            int first = 0;
+            if (IsProducerRange(range))
+            {
+                first = g_cursor[category] % candidateCount;
+                g_cursor[category] = (first + 1) % candidateCount;
+            }
+            const int span = Span(range);
+
             const uintptr_t teamAddr = reinterpret_cast<uintptr_t>(team);
-            for (int k = 0; k < kSlotsPerRange; ++k)
+            for (int k = 0; k < span; ++k)
             {
                 const uintptr_t entryAddr = teamAddr + static_cast<size_t>(range.lo + k) * 4;
                 void* obj = nullptr;
@@ -271,9 +327,9 @@ namespace BZROpenShim::UnitPageSwap
                 }
             }
 
-            for (int k = 0; k < kSlotsPerRange; ++k)
+            for (int k = 0; k < span; ++k)
             {
-                void* obj = FindSlotlessUnit(team, range, &g_parked[category][0], kSlotsPerRange);
+                void* const obj = candidates[(first + k) % candidateCount];
                 if (obj == nullptr)
                     break;
                 const int index = range.lo + k;
@@ -282,7 +338,7 @@ namespace BZROpenShim::UnitPageSwap
                     break;
                 ++result.shown;
             }
-            for (int k = result.shown; k < kSlotsPerRange; ++k)
+            for (int k = result.shown; k < span; ++k)
                 WritePointer(teamAddr + static_cast<size_t>(range.lo + k) * 4, nullptr);
             return result;
         }
@@ -292,8 +348,9 @@ namespace BZROpenShim::UnitPageSwap
         SwapResult SwapToPage1(int category, void* team, const Range& range)
         {
             SwapResult result;
+            const int span = Span(range);
             const uintptr_t teamAddr = reinterpret_cast<uintptr_t>(team);
-            for (int k = 0; k < kSlotsPerRange; ++k)
+            for (int k = 0; k < span; ++k)
             {
                 const uintptr_t entryAddr = teamAddr + static_cast<size_t>(range.lo + k) * 4;
                 void* obj = nullptr;
@@ -302,7 +359,7 @@ namespace BZROpenShim::UnitPageSwap
                 WriteInt(reinterpret_cast<uintptr_t>(obj) + kObjSlotOffset, -1);
                 WritePointer(entryAddr, nullptr);
             }
-            for (int k = 0; k < kSlotsPerRange; ++k)
+            for (int k = 0; k < span; ++k)
             {
                 void* obj = g_parked[category][k];
                 g_parked[category][k] = nullptr;
@@ -311,7 +368,7 @@ namespace BZROpenShim::UnitPageSwap
                 int slot = 0;
                 if (!IsLiveObjectOfRange(obj, team, range, &slot))
                     continue; // died while parked
-                if (slot != -1)
+                if (!IsParkedSlot(range, slot))
                 {
                     ++result.parked; // the simulation already re-slotted it
                     continue;
@@ -332,6 +389,7 @@ namespace BZROpenShim::UnitPageSwap
             for (int c = 0; c < kCategoryCount; ++c)
             {
                 g_swapped[c] = false;
+                g_cursor[c] = 0;
                 for (int k = 0; k < kSlotsPerRange; ++k)
                     g_parked[c][k] = nullptr;
             }
@@ -350,7 +408,10 @@ namespace BZROpenShim::UnitPageSwap
             if (event.type == static_cast<uint32_t>(OpenShimEventType::SimSessionStarted) ||
                 event.type == static_cast<uint32_t>(OpenShimEventType::SimSessionEnded))
             {
-                if (g_page2 || g_swapped[0] || g_swapped[1] || g_swapped[2])
+                bool any = g_page2;
+                for (int c = 0; c < kCategoryCount && !any; ++c)
+                    any = g_swapped[c];
+                if (any)
                     ResetState();
             }
         }
@@ -493,10 +554,15 @@ namespace BZROpenShim::UnitPageSwap
                      "[UNITPAGE] Craft slot re-claim redirected at 0x%08X; page 2 keeps its gaps", site);
         }
 
+        // Declared in bzr_hooks_internal.h: true while [Gameplay]
+        // ExtendedBuildingCap is enabled, installed and single player.
+        bool OffenseOverflowBuildingCapActive();
+
         void ApplyToggle()
         {
             if (!Hooks::OffenseOverflowExtendsAutoGroup())
                 return;
+            const bool producerPages = Hooks::OffenseOverflowBuildingCapActive();
             void* team = UserTeam();
             if (team == nullptr)
                 return;
@@ -515,6 +581,8 @@ namespace BZROpenShim::UnitPageSwap
                 for (int c = 0; c < kCategoryCount; ++c)
                 {
                     if (g_swapped[c])
+                        continue;
+                    if (IsProducerRange(kRanges[c]) && !producerPages)
                         continue;
                     const SwapResult s = SwapToPage2(c, team, kRanges[c]);
                     parked += s.parked;
