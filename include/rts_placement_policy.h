@@ -25,6 +25,21 @@ namespace BZROpenShim
         constexpr int kResultValid = 8;
         constexpr int kResultRefused = 9;
 
+        // RtsPowerRadiusScale: multiply every power plant class's powerRadius
+        // (class +0x160) by this factor, so the engine's own online test and
+        // the strict placement test both see the wider coverage. User ask,
+        // 2026-12-16: "increase the range of the power". Default 1.5.
+        inline constexpr float kPowerRadiusScaleDefault = 1.5f;
+        inline constexpr float kPowerRadiusScaleMin = 0.5f;
+        inline constexpr float kPowerRadiusScaleMax = 4.0f;
+
+        inline float ClampPowerRadiusScale(float value)
+        {
+            if (!(value >= kPowerRadiusScaleMin)) // NaN, zero and negatives read as the default
+                return (value > 0.0f) ? kPowerRadiusScaleMin : kPowerRadiusScaleDefault;
+            return (value > kPowerRadiusScaleMax) ? kPowerRadiusScaleMax : value;
+        }
+
         // RtsFreeBuild: release a BLOCKED (red sprite) refusal back to
         // CMD_DROPOFF, so the preview turns green and the click builds. The
         // no-power (yellow sprite) refusal is the power rule, not a placement

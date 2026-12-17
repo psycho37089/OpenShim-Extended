@@ -142,6 +142,8 @@ namespace BZROpenShim
             bool g_PendingOn = false;
             bool g_StrictPowerOn = false;
             bool g_FreeBuildOn = true;
+            float g_PowerRadiusScale = RP::kPowerRadiusScaleDefault;
+            volatile long g_PowerScaleLogBudget = 8;
 
             void LoadConfig()
             {
@@ -154,7 +156,18 @@ namespace BZROpenShim
                 value = false;
                 g_PendingOn = TryGetUserConfigBool("Gameplay", "RtsPendingBuildGhost", value) ? value : false;
                 value = false;
-                g_StrictPowerOn = TryGetUserConfigBool("Gameplay", "RtsStrictPowerPlacement", value) ? value : false;
+                // Default ON (user ask, 2026-12-16: power-needing buildings
+                // must not deploy without power - "im having gun towers that
+                // can be built but are not online"). RtsFreeBuild lifts only
+                // the RED placement refusal; this yellow no-power refusal
+                // survives it, so the pair reads: place anywhere, but towers
+                // need coverage.
+                g_StrictPowerOn = TryGetUserConfigBool("Gameplay", "RtsStrictPowerPlacement", value) ? value : true;
+                std::string powerScale;
+                g_PowerRadiusScale = RP::kPowerRadiusScaleDefault;
+                if (TryGetUserConfigString("Gameplay", "RtsPowerRadiusScale", powerScale) && !powerScale.empty())
+                    g_PowerRadiusScale = RP::ClampPowerRadiusScale(
+                        static_cast<float>(std::atof(powerScale.c_str())));
                 // RtsFreeBuild defaults ON: the user asked for the fix
                 // directly (2026-12-16); set [Gameplay] RtsFreeBuild = 0 to
                 // restore the stock red refusals.
@@ -410,6 +423,89 @@ namespace BZROpenShim
                                  RP::kPowerPlacementMargin);
                 }
                 return strict;
+            }
+
+            // ---- Power radius scale (RtsPowerRadiusScale, default 1.5) --------
+            ULONGLONG g_PowerScaleAt = 0;
+            struct ScaledClass
+            {
+                uintptr_t klass;
+                float applied;
+            };
+            ScaledClass g_ScaledClasses[64] = {};
+            int g_ScaledClassCount = 0;
+
+            bool WriteF32Seh(uintptr_t address, float value)
+            {
+                __try
+                {
+                    std::memcpy(reinterpret_cast<void*>(address), &value, sizeof(value));
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+                return true;
+            }
+
+            // Scale every plant class's powerRadius seen in the engine's own
+            // plant vector (the same list the strict test and the engine's
+            // ClosestPower walk). The cache stores {class, applied} and only
+            // skips when the live value still equals the applied one, so a
+            // new mission's fresh classes (fresh pointers) get scaled again
+            // without any mission-change hook.
+            void ApplyPowerRadiusScaleThrottled(ULONGLONG now)
+            {
+                if (g_PowerRadiusScale == 1.0f || g_PlantVector == 0)
+                    return;
+                if (now - g_PowerScaleAt < 1000)
+                    return;
+                g_PowerScaleAt = now;
+                uint32_t vec[2] = {};
+                if (!CopySeh(g_PlantVector, vec, sizeof(vec)))
+                    return;
+                uintptr_t first = vec[0];
+                uintptr_t last = vec[1];
+                if (last <= first || (last - first) % 4u != 0)
+                    return;
+                size_t n = static_cast<size_t>((last - first) / 4u);
+                if (n > RP::kMaxPlantEntries)
+                    return;
+                for (size_t i = 0; i < n; ++i)
+                {
+                    uint32_t plant = 0;
+                    if (!ReadU32(first + i * 4u, plant) || plant < 0x10000)
+                        continue;
+                    uint32_t plantClass = 0;
+                    float radius = 0.0f;
+                    if (!ReadU32(plant + kGameObjectClassOffset, plantClass) || plantClass < 0x10000 ||
+                        !CopySeh(static_cast<uintptr_t>(plantClass) + kPowerRadiusOffset, &radius, sizeof(radius)) ||
+                        !(radius > 1.0f))
+                        continue;
+                    bool skip = false;
+                    for (int c = 0; c < g_ScaledClassCount; ++c)
+                        if (g_ScaledClasses[c].klass == plantClass && g_ScaledClasses[c].applied == radius)
+                        {
+                            skip = true;
+                            break;
+                        }
+                    if (skip)
+                        continue;
+                    const float scaled = radius * g_PowerRadiusScale;
+                    if (!WriteF32Seh(static_cast<uintptr_t>(plantClass) + kPowerRadiusOffset, scaled))
+                        continue;
+                    if (g_ScaledClassCount < 64)
+                        g_ScaledClasses[g_ScaledClassCount++] = { plantClass, scaled };
+                    else
+                    {
+                        g_ScaledClasses[0] = g_ScaledClasses[63]; // drop one, keep going
+                        g_ScaledClasses[63] = { plantClass, scaled };
+                    }
+                    if (InterlockedDecrement(&g_PowerScaleLogBudget) >= 0)
+                        LogShimA(LogLevel::Info, kComponent,
+                                 "[RTSPLACE] power radius scaled %.0f -> %.0f (x%.2f) class=0x%08X", radius,
+                                 scaled, static_cast<double>(g_PowerRadiusScale), plantClass);
+                }
             }
 
             // ---- Free build (RtsFreeBuild, default ON) -----------------------
@@ -1528,6 +1624,7 @@ namespace BZROpenShim
         {
             if (!g_ConfigLoaded)
                 LoadConfig();
+            ApplyPowerRadiusScaleThrottled(GetTickCount64());
             ++g_Serial;
             g_PowerRingCount = 0;
             if (!GhostReady() || (!g_GhostOn && !g_PowerOn && !g_PendingOn) || !sceneManager || !renderOrigin)

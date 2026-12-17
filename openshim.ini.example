@@ -3702,9 +3702,18 @@ RtsPowerRange = 0
 ; the same 1 m. It only refuses your own placements (reticle and Build at
 ; Nav); nothing is sent beyond the stock order.
 ;
-; Accepted: boolean. Default: OFF.
+; Accepted: boolean. Default: ON (2026-12-16: power-needing buildings
+; cannot be deployed out of power coverage; a gun tower that was built but
+; never online was the trigger).
 ; Exposed on the OpenShim Settings page as "Strict Power Placement".
-RtsStrictPowerPlacement = 0
+RtsStrictPowerPlacement = 1
+
+; Power radius scale. Multiplies every power plant class's powerRadius, so
+; both the engine's own online test and the strict placement test see the
+; wider coverage. 1.0 disables (leave stock); clamps to 0.5 .. 4.0.
+;
+; Accepted: float. Default: 1.5.
+RtsPowerRadiusScale = 1.5
 
 ; Waypoint Lines. For up to 16 selected units of yours, a thin line on the
 ; ground to where their current order takes them, and a fainter one on to

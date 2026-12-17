@@ -41,6 +41,13 @@ namespace
         Check(!FreeBuildReleases(kResultRefused, false), "a yellow no-power refusal stays a refusal");
         Check(!FreeBuildReleases(kResultValid, true), "an already-valid answer is left as it is");
         Check(!FreeBuildReleases(7, true), "unknown results are never rewritten");
+        // RtsPowerRadiusScale (2026-12-16, user ask): clamped 0.5..4.0; NaN,
+        // zero and negatives read as the default; 1.0 means "leave alone".
+        Check(ClampPowerRadiusScale(1.5f) == 1.5f, "the default power radius scale passes through");
+        Check(ClampPowerRadiusScale(0.1f) == 0.5f, "below-min scale clamps to 0.5");
+        Check(ClampPowerRadiusScale(9.0f) == 4.0f, "above-max scale clamps to 4.0");
+        Check(ClampPowerRadiusScale(0.0f) == kPowerRadiusScaleDefault, "zero reads as the default");
+        Check(kPowerRadiusScaleDefault == 1.5f, "the shipped default stays 1.5");
         Check(TintFor(kResultRefused, g, g, y, r) == Tint::None, "9 with a green sprite disagrees: nothing");
         Check(TintFor(0, g, g, y, r) == Tint::None && TintFor(3, g, g, y, r) == Tint::None,
               "not a building result: nothing");

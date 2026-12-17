@@ -192,9 +192,22 @@ rule, not a placement restriction. The AI already places freely (aiCore's
 same footing. Log: `[RTSPLACE] free build: blocked spot released red ->
 green at (x, y, z)`.
 
+### Power Radius Scale
+
+`[Gameplay] RtsPowerRadiusScale` (default 1.5; user ask 2026-12-16:
+"increase the range of the power"). Every power plant class's `powerRadius`
+(class +0x160) is multiplied by the factor, so the engine's own online test
+AND the strict placement test both see the wider coverage. The scaling pass
+runs on the placement tick, throttled to once a second, walking the engine's
+plant vector; its cache stores {class, applied value} and only skips when
+the live radius still equals the applied one, so a new mission's fresh
+classes get scaled again with no mission-change hook. 1.0 disables
+(leave alone); the factor clamps to 0.5..4.0 and NaN/zero read as the
+default. Log: `[RTSPLACE] power radius scaled 60 -> 90 (x1.50) class=...`.
+
 ### Strict Power Placement
 
-`[Gameplay] RtsStrictPowerPlacement` (default off) is a gameplay fix, not a visual (issue #1060: a gun tower built on the rim of a plant's reach ends up "half powered", out of range).
+`[Gameplay] RtsStrictPowerPlacement` (default ON since 2026-12-16, user ask: "make it a requirement for buildings that need power cannot be deployed" - a gun tower that can be built but never comes online) is a gameplay fix, not a visual (issue #1060: a gun tower built on the rim of a plant's reach ends up "half powered", out of range). It only ever refuses, so the human drop never sends more than a stock refusal would.
 
 Why the stock check lets it happen:
 
