@@ -260,7 +260,9 @@ namespace BZROpenShim::Hooks
         constexpr int kAirborneMaxPersons = 128;
         // Deployed-howitzer auto-fire: re-order cooldown (the gun's own
         // shotDelay gates the volleys).
-        constexpr ULONGLONG kHowitzerReengageCooldownMs = 10000;
+        // Kept short: the gun's own shotDelay (ghartill 5.0 s) is the real
+        // rate limiter; the pass only has to notice when it may fire again.
+        constexpr ULONGLONG kHowitzerReengageCooldownMs = 2000;
         constexpr ULONGLONG kIdleScanIntervalMs = 250;
 
         // Shared rows.
@@ -3139,13 +3141,21 @@ namespace BZROpenShim::Hooks
                 if (!SafeReadObjectPosition(obj, ux, uy, uz))
                     continue;
                 int currentWhat = 0;
-                if (ReadInt(reinterpret_cast<uintptr_t>(obj) + RtsPlacement::kCurrentRecordOffset +
-                                RtsPlacement::kRecordWhatOffset,
-                            currentWhat) &&
-                    currentWhat == Policy::kCmdAttack)
-                    continue;
+                int currentWho = 0;
+                ReadInt(reinterpret_cast<uintptr_t>(obj) + RtsPlacement::kCurrentRecordOffset +
+                            RtsPlacement::kRecordWhatOffset,
+                        currentWhat);
+                ReadInt(reinterpret_cast<uintptr_t>(obj) + RtsPlacement::kCurrentRecordOffset +
+                            RtsPlacement::kRecordWhoOffset,
+                        currentWho);
+                // Counter-battery first (user, 2026-12-16 night: "the enemy
+                // howitzers are destroying mine even if they are 2 to 1"):
+                // a hostile HOWITZER label inside range always wins over the
+                // plain nearest object, so the battery answers the battery.
                 void* best = nullptr;
                 double bestD2 = -1.0;
+                void* bestAny = nullptr;
+                double bestAnyD2 = -1.0;
                 for (size_t j = 0; j < n; ++j)
                 {
                     void* const other = g_ObjectScratch[j];
@@ -3156,9 +3166,11 @@ namespace BZROpenShim::Hooks
                         otherTeam < 1)
                         continue;
                     char label[24] = {};
-                    if (TryGetCraftClassLabel(other, label, sizeof(label)) &&
-                        std::strcmp(label, "person") == 0)
+                    if (!TryGetCraftClassLabel(other, label, sizeof(label)))
+                        continue;
+                    if (std::strcmp(label, "person") == 0)
                         continue; // the shells are for materiel, not infantry
+                    const bool isHowitzer = std::strcmp(label, "howitzer") == 0;
                     bool ally = true;
                     __try
                     {
@@ -3181,20 +3193,38 @@ namespace BZROpenShim::Hooks
                     const double d2 = dx * dx + dy * dy + dz * dz;
                     if (d2 > Policy::kHowitzerEngageRangeSq)
                         continue;
-                    if (best == nullptr || d2 < bestD2)
+                    if (isHowitzer && (best == nullptr || d2 < bestD2))
                     {
                         best = other;
                         bestD2 = d2;
                     }
+                    if (bestAny == nullptr || d2 < bestAnyD2)
+                    {
+                        bestAny = other;
+                        bestAnyD2 = d2;
+                    }
+                }
+                const bool counterBattery = best != nullptr;
+                if (best == nullptr)
+                {
+                    best = bestAny;
+                    bestD2 = bestAnyD2;
                 }
                 if (best == nullptr)
+                    continue;
+                // Keep a live attack on the target we would pick again; switch
+                // only when the pick changed (a nearer enemy, or an enemy
+                // howitzer that just rolled into range).
+                if (currentWhat == Policy::kCmdAttack && currentWho != 0 &&
+                    static_cast<uint32_t>(currentWho) == SafeGetHandle(best))
                     continue;
                 if (!SafeSetCommandObj(obj, Policy::kCmdAttack, best))
                     continue;
                 g_HowitzerCooldown.Note(handle, now);
                 if (InterlockedDecrement(&g_AirborneEngageLogBudget) >= 0)
-                    Log(L"[RTS] deployed howitzer engage handle=0x%08X target=0x%08X dist=%.0f\n", handle,
-                        SafeGetHandle(best), std::sqrt(bestD2 < 0.0 ? 0.0 : bestD2));
+                    Log(L"[RTS] deployed howitzer engage handle=0x%08X target=0x%08X dist=%.0f%hs\n", handle,
+                        SafeGetHandle(best), std::sqrt(bestD2 < 0.0 ? 0.0 : bestD2),
+                        counterBattery ? " counter-battery" : "");
             }
         }
 
