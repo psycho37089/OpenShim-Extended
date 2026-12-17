@@ -2650,8 +2650,8 @@ namespace BZROpenShim::Hooks
                 const double dy = oy - py;
                 const double dz = oz - pz;
                 const double d2 = dx * dx + dy * dy + dz * dz;
-                if (d2 > Policy::kPodWalkRadiusSq)
-                    continue;
+                if (d2 > Policy::kPodNearRadiusSq)
+                    continue; // the calm look-around; the policy picks per state
                 if (best == nullptr || d2 < distSq)
                 {
                     best = other;
