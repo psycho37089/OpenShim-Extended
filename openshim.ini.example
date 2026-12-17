@@ -2325,7 +2325,16 @@ LoadKey = Ctrl+End
 ; The dumps stay on this PC: OpenShim never uploads them. Send one only if you
 ; choose to, with your bug report (the opt-in bug-report zip includes this
 ; session's dump). Accepted: boolean. Default: ON. Env override: OPENSHIM_DISABLE_CRASH_DUMP=1.
-CrashMinidumps = 1
+CrashMinidumps = 1
+
+; Live-load sentinel (diagnostics). Every 30 seconds the log gets a census of
+; live objects per team and ODF; a class that grows by 30+ in one window (in a
+; world of 60+) is called out as a possible runaway spawner, and totals near
+; 1000/1200 objects warn about the ~1300 zone where the 2026-12-16 flood froze
+; the frame. Logs only, never touches game state.
+;
+; Accepted: boolean. Default: ON.
+LoadSentinel = 1
 
 ; Per-gib SkinnedGibs log lines (mesh, bone, launch position and velocity) and
 ; an unbudgeted [SKINNEDGIBS] summary for every person death.

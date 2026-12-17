@@ -953,6 +953,10 @@ openshim_add_test(offense_overflow_policy_tests STD 20 SOURCES
     offense_overflow_policy_tests.cpp
 )
 
+openshim_add_test(load_sentinel_policy_tests STD 20 SOURCES
+    load_sentinel_policy_tests.cpp
+)
+
 openshim_add_test(bz2_control_scheme_policy_tests STD 20 SOURCES
     bz2_control_scheme_policy_tests.cpp
 )

@@ -1558,6 +1558,8 @@ namespace BZROpenShim
         void ResetOffenseOverflow();
         // Frame thread, beside TickGroupStrip.
         void TickOffenseOverflow();
+        // Live-load sentinel: 30 s census, names runaway spawners ([Diagnostics] LoadSentinel).
+        void TickLoadSentinel();
         // The UpdateModeList unit-cap gate as the game sees it: TeamFirstEmptySlot,
         // opened by ExtendedUnitCap for a full offense range that can auto-group.
         // -1: no slot. kOffenseOverflowGateUnbound: TeamFirstEmptySlot not bound.
