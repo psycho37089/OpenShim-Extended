@@ -1353,10 +1353,69 @@ namespace BZROpenShim::Hooks
         RefreshOffenseOverflowState();
     }
 
+    // Producer re-slot sweep (2026-12-17: "i cannot command it with space ...
+    // when pointing at it you get a command to select the unit"). An overflow
+    // Factory/Armory/Constructor/Recycler keeps teamSlot -1, which every stock
+    // interaction path (reticle space-select, single click) refuses; the
+    // parked-unit box-select already answers slot 0 for slotless units, so the
+    // live objects get teamSlot 0 themselves. Slot 0 is outside every category
+    // range (1-1 .. 80-89), exactly the value the box path hands the panel.
+    // User team only, [Gameplay] ExtendedBuildingCap, throttled to 1 s.
+    void SweepProducerSlotsThrottled()
+    {
+        if (!g_BuildingsActive.load(std::memory_order_acquire))
+            return;
+        static ULONGLONG s_last = 0;
+        const ULONGLONG now = GetTickCount64();
+        if (now - s_last < 1000)
+            return;
+        s_last = now;
+        const uintptr_t arena = EngineGlobals::GameObjectArena();
+        const uintptr_t mainBase = GetMainModuleBase();
+        if (arena == 0 || mainBase == 0)
+            return;
+        int fixedCount = 0;
+        __try
+        {
+            for (size_t i = 0; i < kGameObjectArenaSlotCapacity; ++i)
+            {
+                const uint8_t* slot = reinterpret_cast<const uint8_t*>(arena + i * kArenaSlotStride);
+                const uintptr_t vtable = *reinterpret_cast<const uintptr_t*>(slot);
+                const uint32_t sequence =
+                    *reinterpret_cast<const uint32_t*>(slot + LiveObjectGate::kGameObjectSequenceOffset);
+                if (!LiveObjectGate::IsArenaSlotLive(vtable, mainBase, sequence))
+                    continue;
+                void* const obj = const_cast<uint8_t*>(slot);
+                if (!IsPlayerTeam(obj) || !IsCraft(obj))
+                    continue;
+                if (*reinterpret_cast<const int*>(slot + kObjTeamSlotOffset) != -1)
+                    continue;
+                const void* cls = *reinterpret_cast<const void* const*>(slot + kGameObjectClassOffset);
+                if (cls == nullptr)
+                    continue;
+                const int lo =
+                    *reinterpret_cast<const int*>(static_cast<const uint8_t*>(cls) + kClassMinSlotOffset);
+                const int hi =
+                    *reinterpret_cast<const int*>(static_cast<const uint8_t*>(cls) + kClassMinSlotOffset + 4);
+                if (!Policy::IsProducerCategory(lo, hi))
+                    continue;
+                *reinterpret_cast<int*>(const_cast<uint8_t*>(slot + kObjTeamSlotOffset)) = 0;
+                ++fixedCount;
+            }
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+        }
+        if (fixedCount > 0)
+            LogBudgeted(L"[OVERFLOW] producer slot sweep: %d slotless producer(s) now selectable (slot 0)\n",
+                        fixedCount);
+    }
+
     // Frame/game thread (beside TickGroupStrip): attaches the member list's
     // render scope once, the first time the feature is active.
     void TickOffenseOverflow()
     {
+        SweepProducerSlotsThrottled();
         if (!g_ScopePending.load(std::memory_order_acquire) || !g_MemberActive.load(std::memory_order_acquire))
             return;
         if (!g_ScopePending.exchange(false, std::memory_order_acq_rel))
