@@ -338,6 +338,18 @@ Player and AI teams alike; every non-deployed unit may flee under fire
     All real teams, player and AI alike; units already attacking are left
     alone; 10 s re-order cooldown. Log:
     `[RTS] deployed howitzer engage handle=... target=... dist=...`.
+  - **Hunt keeper** (`RtsHuntKeeper`, default ON; 2026-12-16 night, user ask:
+    "units sent to hunt must keep hunting - they attack and stop after the
+    engagement"): a non-deployed armed unit observed on the targetless Hunt
+    order (what 20) is remembered; whenever its record goes idle-ish again
+    (what 0/1 - the fight is over, the repair or ammo trip is done) the pass
+    puts it back on Hunt (re-issued through `SetCommand(obj, 20)`), at most
+    every 4 s per unit. Explicit stances release the memory - Stop, Follow,
+    Formation and Patrol clear it; a go-to, an attack and the service states
+    (10/11) do not, because those are exactly the interruptions to bounce
+    back from. Deployed craft forget the hunt (holding ground is deliberate)
+    and are otherwise untouched. All real teams. Log:
+    `[RTS] hunt resumed handle=... after what=...`.
   Minelayers with no mines left get the reload order after 3 s with no
   idle gate (`[RTS] minelayer dry`). The health getters are
   `HudFadeHealth` / `HudFadeMaxHealth` (the `contextual_hud` rows, bound

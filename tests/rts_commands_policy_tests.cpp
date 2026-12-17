@@ -1124,6 +1124,16 @@ namespace
         Check(OrderResumable(20, 0), "hunt carries no target by design and still resumes after service");
         Check(OrderResumable(20, 0x1234), "hunt with a stray who still resumes targetless");
         Check(ShouldResumeOrder(20, 0, false, 2), "a serviced scout on a stop/idle record goes back to hunting");
+
+        // Hunt keeper (2026-12-16 night): hunt persists across engagements,
+        // repairs and ammo trips; explicit stances release it.
+        Check(HuntKeepResumes(0) && HuntKeepResumes(1), "an idle record resumes hunting");
+        Check(!HuntKeepResumes(4) && !HuntKeepResumes(20) && !HuntKeepResumes(3),
+              "an ongoing attack, a live hunt or a move order is left alone");
+        Check(HuntKeepClears(2) && HuntKeepClears(5) && HuntKeepClears(6) && HuntKeepClears(22),
+              "stop, follow, formation and patrol release the hunt memory");
+        Check(!HuntKeepClears(3) && !HuntKeepClears(4) && !HuntKeepClears(10) && !HuntKeepClears(11),
+              "go-to, attack and the service states do not release the hunt memory");
         Check(!ShouldResumeOrder(20, 0, true, 2), "no resume while the deficit is still real");
         Check(!ShouldResumeOrder(4, 0x1234, true, 0), "not while the deficit is still there");
         Check(!ShouldResumeOrder(4, 0x1234, false, 3), "not while the retreat walk is running");

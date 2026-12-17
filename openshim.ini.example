@@ -3644,7 +3644,15 @@ RtsFreeBuild = 1
 ; real team, player and AI alike. Single player only.
 ;
 ; Accepted: boolean. Default: ON.
-RtsHowitzerAutoFire = 1
+RtsHowitzerAutoFire = 1
+
+; Hunt keeper. A non-deployed armed unit sent to Hunt (Hunt on the unit menu)
+; is remembered and put back on Hunt whenever its record goes idle again -
+; after a fight, after repairs or ammo. Stop, Follow, Formation and Patrol
+; release the memory; deployed craft are excluded. Single player only.
+;
+; Accepted: boolean. Default: ON.
+RtsHuntKeeper = 1
 
 ; Build at Nav. With a building picked on a selected Construction Rig, the
 ; unit menu's Go To Nav entry reads "Build at Nav"; picking a nav checks the

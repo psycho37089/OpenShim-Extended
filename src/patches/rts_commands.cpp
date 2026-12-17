@@ -263,6 +263,9 @@ namespace BZROpenShim::Hooks
         // Kept short: the gun's own shotDelay (ghartill 5.0 s) is the real
         // rate limiter; the pass only has to notice when it may fire again.
         constexpr ULONGLONG kHowitzerReengageCooldownMs = 2000;
+        // Hunt keeper: re-issue the Hunt order while a remembered unit idles
+        // (per-unit throttle).
+        constexpr ULONGLONG kHuntResumeCooldownMs = 4000;
         constexpr ULONGLONG kIdleScanIntervalMs = 250;
 
         // Shared rows.
@@ -397,6 +400,7 @@ namespace BZROpenShim::Hooks
         bool g_IdleAlertEnabled = false;
         bool g_AirborneEngageEnabled = false;
         bool g_HowitzerAutoFireEnabled = false;
+        bool g_HuntKeeperEnabled = false;
         bool g_AmmoAlertEnabled = false;
         bool g_ScrapAlertEnabled = false;
         bool g_FollowEnabled = false;
@@ -440,6 +444,7 @@ namespace BZROpenShim::Hooks
         std::atomic<bool> g_IdleAlertActive{ false };
         std::atomic<bool> g_AirborneEngageActive{ false };
         std::atomic<bool> g_HowitzerAutoFireActive{ false };
+        std::atomic<bool> g_HuntKeeperActive{ false };
         std::atomic<bool> g_AmmoAlertActive{ false };
         std::atomic<bool> g_ScrapAlertActive{ false };
         std::atomic<bool> g_AutoResupplyActive{ false };
@@ -2463,6 +2468,7 @@ namespace BZROpenShim::Hooks
         ResupplyCooldown g_ResupplyCooldown;
         ResupplyCooldown g_AirborneCooldown;
         ResupplyCooldown g_HowitzerCooldown;
+        ResupplyCooldown g_HuntResumeCooldown;
         long g_ResupplyLogBudget = 0;
 
         // ---- resupply v2 helpers (2026-12-12) --------------------------------
@@ -3228,6 +3234,102 @@ namespace BZROpenShim::Hooks
             }
         }
 
+        // Hunt keeper: remember units seen on Hunt; when one idles again
+        // (its engagement ended, its service trip is done) put it back on
+        // Hunt. Non-deployed craft only; the deploy state is a deliberate
+        // stance. Log: [RTS] hunt resumed.
+        struct HuntMark
+        {
+            uint32_t handle;
+            bool hunting;
+        };
+        HuntMark g_HuntMarks[Policy::kIdleTrackCapacity] = {};
+        int g_HuntMarkCount = 0;
+        volatile long g_HuntResumeLogBudget = 64;
+
+        bool HuntMarkFor(uint32_t handle, bool* out)
+        {
+            for (int i = 0; i < g_HuntMarkCount; ++i)
+                if (g_HuntMarks[i].handle == handle)
+                {
+                    if (out)
+                        *out = g_HuntMarks[i].hunting;
+                    return true;
+                }
+            return false;
+        }
+
+        void HuntMarkSet(uint32_t handle, bool hunting)
+        {
+            for (int i = 0; i < g_HuntMarkCount; ++i)
+                if (g_HuntMarks[i].handle == handle)
+                {
+                    g_HuntMarks[i].hunting = hunting;
+                    return;
+                }
+            if (g_HuntMarkCount >= Policy::kIdleTrackCapacity)
+            {
+                std::memmove(&g_HuntMarks[1], &g_HuntMarks[0], sizeof(HuntMark) * static_cast<size_t>(g_HuntMarkCount - 1));
+                --g_HuntMarkCount;
+            }
+            g_HuntMarks[g_HuntMarkCount++] = { handle, hunting };
+        }
+
+        void ScanHuntKeeper(size_t n, void* user, ULONGLONG now)
+        {
+            for (size_t i = 0; i < n; ++i)
+            {
+                void* const obj = g_ObjectScratch[i];
+                uint32_t handle = 0;
+                Policy::Family family = Policy::Family::None;
+                if (!EvaluateAnyTeamUnit(obj, user, handle, family))
+                    continue;
+                if (!Policy::AmmoTracksFamily(family))
+                    continue;
+                int32_t deployState = 0;
+                if (ReadInt(reinterpret_cast<uintptr_t>(obj) + kCraftDeployState, deployState) &&
+                    deployState == kDeployed)
+                {
+                    HuntMarkSet(handle, false); // a deployed craft holds its ground
+                    continue;
+                }
+                int currentWhat = 0;
+                if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + RtsPlacement::kCurrentRecordOffset +
+                                 RtsPlacement::kRecordWhatOffset,
+                             currentWhat))
+                    continue;
+                if (currentWhat == Policy::kWhatHunt)
+                {
+                    if (!HuntMarkFor(handle, nullptr))
+                        HuntMarkSet(handle, true);
+                    continue;
+                }
+                if (Policy::HuntKeepClears(currentWhat))
+                {
+                    HuntMarkSet(handle, false);
+                    continue;
+                }
+                bool hunting = false;
+                if (!HuntMarkFor(handle, &hunting) || !hunting)
+                    continue;
+                if (!Policy::HuntKeepResumes(currentWhat))
+                    continue; // mid-engagement, mid-service or on the move: leave it
+                if (!g_HuntResumeCooldown.Ready(handle, now, kHuntResumeCooldownMs))
+                    continue;
+                int pending = 0;
+                ReadInt(reinterpret_cast<uintptr_t>(obj) + RtsPlacement::kPendingRecordOffset +
+                            RtsPlacement::kRecordWhatOffset,
+                        pending);
+                if (!Policy::HuntKeepResumes(pending))
+                    continue; // a queued order is about to run: not idle yet
+                if (!SafeSetCommand(obj, Policy::kWhatHunt))
+                    continue;
+                g_HuntResumeCooldown.Note(handle, now);
+                if (InterlockedDecrement(&g_HuntResumeLogBudget) >= 0)
+                    Log(L"[RTS] hunt resumed handle=0x%08X after what=%d\n", handle, currentWhat);
+            }
+        }
+
         void ScanIdleAlerts()
         {
             const bool idleOn = g_IdleAlertActive.load(std::memory_order_acquire);
@@ -3236,7 +3338,8 @@ namespace BZROpenShim::Hooks
             const bool resupplyOn = g_AutoResupplyActive.load(std::memory_order_acquire);
             const bool airborneOn = g_AirborneEngageActive.load(std::memory_order_acquire);
             const bool howitzerOn = g_HowitzerAutoFireActive.load(std::memory_order_acquire);
-            if (!idleOn && !ammoOn && !scrapOn && !resupplyOn && !airborneOn && !howitzerOn)
+            const bool huntOn = g_HuntKeeperActive.load(std::memory_order_acquire);
+            if (!idleOn && !ammoOn && !scrapOn && !resupplyOn && !airborneOn && !howitzerOn && !huntOn)
                 return;
             const ULONGLONG now = GetTickCount64();
             if (now - g_IdleLastScanMs < kIdleScanIntervalMs)
@@ -3247,7 +3350,7 @@ namespace BZROpenShim::Hooks
             void* const user = UserObject();
             if (scrapOn)
                 ScanScrapAlert(user, now);
-            if (!idleOn && !ammoOn && !resupplyOn && !airborneOn && !howitzerOn)
+            if (!idleOn && !ammoOn && !resupplyOn && !airborneOn && !howitzerOn && !huntOn)
                 return;
             const size_t n = SnapshotObjects(g_ObjectScratch, kMaxObjects);
             if (n == 0)
@@ -3303,6 +3406,8 @@ namespace BZROpenShim::Hooks
                 ScanAirborneEngage(n, user, now);
             if (howitzerOn)
                 ScanDeployedHowitzers(n, user, now);
+            if (huntOn)
+                ScanHuntKeeper(n, user, now);
         }
 
         // The console's own number-key consumer, entered in place of
@@ -4284,6 +4389,8 @@ namespace BZROpenShim::Hooks
         g_AirborneEngageEnabled = ReadBoolOption("RtsAirborneEngage", true);
         // Default ON too: same direct user ask (2026-12-16 night).
         g_HowitzerAutoFireEnabled = ReadBoolOption("RtsHowitzerAutoFire", true);
+        // Default ON: direct user ask (2026-12-16 night, hunt must persist).
+        g_HuntKeeperEnabled = ReadBoolOption("RtsHuntKeeper", true);
         std::string hold;
         g_HoldMode = Policy::kHoldOff;
         if (TryGetUserConfigString("Gameplay", "RtsHold", hold) && !hold.empty())
@@ -4293,14 +4400,15 @@ namespace BZROpenShim::Hooks
             Log(L"[RTS] Baseline RtsRemoteTarget=%hs RtsSmartCommandMenu=%hs RtsSmartRepairReload=%hs "
                 L"RtsAreaSelect=%hs RtsHold=%d RtsBuildAtNav=%hs RtsIdleUnitAlert=%hs RtsAmmoAlert=%hs "
                 L"RtsScrapFullAlert=%hs RtsAutoResupply=%d RtsFollowCamera=%hs RtsPersonOrders=%hs RtsGunTowerOrders=%hs "
-                L"RtsAirborneEngage=%hs RtsHowitzerAutoFire=%hs\n",
+                L"RtsAirborneEngage=%hs RtsHowitzerAutoFire=%hs RtsHuntKeeper=%hs\n",
                 g_TargetEnabled ? "yes" : "no", g_SmartMenuEnabled ? "yes" : "no", g_SmartRepairEnabled ? "yes" : "no",
                 g_AreaEnabled ? "yes" : "no", g_HoldMode, g_BuildNavEnabled ? "yes" : "no",
                 g_IdleAlertEnabled ? "yes" : "no", g_AmmoAlertEnabled ? "yes" : "no",
                 g_ScrapAlertEnabled ? "yes" : "no", g_AutoResupplyLevel.load(std::memory_order_relaxed),
                 g_FollowEnabled ? "yes" : "no",
                 g_PersonOrdersEnabled ? "yes" : "no", g_GunTowerOrdersEnabled ? "yes" : "no",
-                g_AirborneEngageEnabled ? "yes" : "no", g_HowitzerAutoFireEnabled ? "yes" : "no");
+                g_AirborneEngageEnabled ? "yes" : "no", g_HowitzerAutoFireEnabled ? "yes" : "no",
+                g_HuntKeeperEnabled ? "yes" : "no");
         g_ConfigRead = true;
         RefreshRtsCommandsState();
     }
@@ -4417,6 +4525,8 @@ namespace BZROpenShim::Hooks
         g_AirborneEngageActive.store(airborneEngage, std::memory_order_release);
         const bool howitzerFire = g_HowitzerAutoFireEnabled && g_SharedReady && g_AlertsReady && sp;
         g_HowitzerAutoFireActive.store(howitzerFire, std::memory_order_release);
+        const bool huntKeep = g_HuntKeeperEnabled && g_SharedReady && g_AlertsReady && sp;
+        g_HuntKeeperActive.store(huntKeep, std::memory_order_release);
         static volatile long s_airborneState = -1;
         const long airborneState = (g_AirborneEngageEnabled ? 1 : 0) | (sp ? 2 : 0) |
                                    ((g_SharedReady && g_AlertsReady) ? 4 : 0);

@@ -766,6 +766,33 @@ namespace BZROpenShim
         inline constexpr double kAirborneEngageRangeSq = 150.0 * 150.0;
         inline constexpr double kAirborneMinHeight = 4.0;
 
+        // Hunt keeper (user ask, 2026-12-16 night: units sent to hunt must
+        // KEEP hunting - they attack and then stop; hunt should resume after
+        // an engagement, repairs or ammo, non-deployed units only). A unit
+        // observed on the targetless Hunt order (what 20) is remembered;
+        // when its record goes idle-ish (what 0 or 1) it is put back on Hunt.
+        // Explicit stance orders clear the memory; a go-to/attack/service
+        // order does not (those are the very interruptions to bounce back
+        // from).
+        inline bool HuntKeepResumes(int what)
+        {
+            return what == kCmdNone || what == 1;
+        }
+
+        inline bool HuntKeepClears(int what)
+        {
+            switch (what)
+            {
+            case 2:  // CMD_STOP: an explicit stop parks the unit for good
+            case 5:  // follow
+            case 6:  // formation
+            case 22: // patrol
+                return true;
+            default:
+                return false;
+            }
+        }
+
         // Deployed-howitzer auto-fire (user ask, 2026-12-16 night: "once
         // deployed to attack enemies in range"). A howitzer-family craft with
         // the deploy state (craft +0x228 == 2) takes an attack order on the
