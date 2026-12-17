@@ -559,7 +559,14 @@ namespace BZROpenShim
             // ConstructionRig::GetCommand(const VECTOR_3D*): thiscall, ret 4.
             int __fastcall RigGetCommandHook(void* rig, void* /*edx*/, const float* pos)
             {
-                const int result = ApplyFreeBuild(rig, ApplyStrictPower(rig, g_OrigGetCommand(rig, pos)), pos);
+                // Order matters (2026-12-17: "i can still place powered gun towers
+                // and they wont be powered on"): the free build releases a
+                // red-sprite placement refusal first, and the strict power test
+                // then runs on that released result - so a tower keeps its
+                // yellow "no power" refusal even on ground the free build just
+                // green-lit. Strict-last also leaves the stock's own yellow
+                // refusal untouched (it only ever rewrites a valid result).
+                const int result = ApplyStrictPower(rig, ApplyFreeBuild(rig, g_OrigGetCommand(rig, pos), pos));
                 if (!g_SuppressRecord && (g_GhostOn || g_PowerOn) && rig)
                 {
                     RecordPreviewSeh(rig, result);
