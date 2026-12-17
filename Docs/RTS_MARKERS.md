@@ -178,6 +178,20 @@ Four more local-only features share the tick and the ring pool. Their rows are o
 - **Power Range** (`[Gameplay] RtsPowerRange`). While a ghost of a `COMM`, `TURR` or `SHLD` class shows (cursor or nav), a yellow ground ring of `powerRadius` around each allied power plant, nearest 16 first. This works with Build Ghost off.
 - **Waypoint Lines** (`[Gameplay] RtsWaypointLines`). For each selected own-team unit (at most 16, never the piloted vehicle), a 0.6 m draped ribbon from the unit to its current order's destination (green Go, red Attack, blue Follow / Formation / Defend, yellow anything else; when two units target one object with different orders, the first selected unit's colour wins), and a dimmer one (alpha x0.45) from there to its pending order's destination. Idle units and orders without a path or target draw nothing. An order on an object (the record's `who` handle is set and still resolves) ends its line at the object's live position, replacing the stale last route point, and puts a ring in the line's colour around that object (sized like the attack ping; one ring per object however many units target it, at most 16). The change-only log line `[RTSMARKERS] unit line source=route|straight what=N [target=live]` records which kind each unit drew.
 
+### Free Build
+
+`[Gameplay] RtsFreeBuild` (default ON; user ask 2026-12-16: "remove
+restrictions on building. that it can show green instead of red"). When
+`ConstructionRig::GetCommand` refuses a spot (result 9) and the display
+showed the RED sprite - the `CanBuildHere` placement refusal (slope or
+blocked ground) - the post-hook returns CMD_DROPOFF (8) instead and swaps
+the sprite back to green, so the quad reads valid and the click builds. The
+YELLOW refusal (no power in range) is never touched: that is the power
+rule, not a placement restriction. The AI already places freely (aiCore's
+`BuildObject` performs no such check), so this puts the human drop on the
+same footing. Log: `[RTSPLACE] free build: blocked spot released red ->
+green at (x, y, z)`.
+
 ### Strict Power Placement
 
 `[Gameplay] RtsStrictPowerPlacement` (default off) is a gameplay fix, not a visual (issue #1060: a gun tower built on the rim of a plant's reach ends up "half powered", out of range).
@@ -300,6 +314,10 @@ Each group binds once on the patch thread (all or nothing, byte-checked); every 
 - UNVERIFIED: record bytes +0x10/+0x14 (never read here).
 - UNVERIFIED: multiplayer. Everything is local and reads only the local player's own selection and rigs, but nothing was run in a network game.
 - The power ring is flat (2D); the stock test is 3D distance from the plant to the building's sphere centre, so on slopes a spot just inside a ring can still be yellow.
+- UNVERIFIED live: Free Build (above) - the click is assumed to consume the
+  same slot-12 answer as the hover, exactly as Strict Power Placement
+  already assumes for its refusals; the hover turning green is the first
+  thing to watch.
 - UNVERIFIED live: Strict Power Placement (below). The reticle click is assumed to take the same slot-12 answer as the hover (the slot is GetCommand's only reference in the image), so a 9 from the filter is refused like the stock "no power" spot.
 - Animated or skinned building meshes show in bind pose.
 - UNVERIFIED: whether anything other than GetCommand moves a rig's drop matrix between the order and FinishBuild. A later reticle hover over the same rig moves it; the pending ghost of that rig is hidden while the cursor ghost shows, and follows the moved matrix afterwards.

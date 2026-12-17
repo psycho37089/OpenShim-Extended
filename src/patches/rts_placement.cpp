@@ -17,6 +17,16 @@
 //    plant's powerRadius (rings drawn by rts_markers.cpp).
 //  * [Gameplay] RtsWaypointLines (default off): the command-record reader for
 //    the waypoint lines rts_markers.cpp draws.
+//  * [Gameplay] RtsFreeBuild (default ON, user ask 2026-12-16): a gameplay
+//    change. When ConstructionRig::GetCommand refuses a spot (result 9) and
+//    the stock quad showed the RED sprite - the CanBuildHere placement
+//    refusal (slope / blocked ground) - the post-hook turns the answer back
+//    into CMD_DROPOFF (8), swaps the display sprite back to green, and the
+//    click builds where the game would have refused. The YELLOW refusal (no
+//    power in range) is never touched: that is the power rule, not a
+//    placement restriction. The AI already places freely (aiCore's
+//    BuildObject never checks), so this puts the human drop on the same
+//    footing. Log: [RTSPLACE] free build: blocked spot released red -> green.
 //  * [Gameplay] RtsStrictPowerPlacement (default off): a gameplay fix, not a
 //    visual. The stock preview measures power from the class bounding-sphere
 //    centre, the built tower from its own position (the matrix origin), so a
@@ -131,6 +141,7 @@ namespace BZROpenShim
             bool g_LinesOn = false;
             bool g_PendingOn = false;
             bool g_StrictPowerOn = false;
+            bool g_FreeBuildOn = true;
 
             void LoadConfig()
             {
@@ -144,6 +155,10 @@ namespace BZROpenShim
                 g_PendingOn = TryGetUserConfigBool("Gameplay", "RtsPendingBuildGhost", value) ? value : false;
                 value = false;
                 g_StrictPowerOn = TryGetUserConfigBool("Gameplay", "RtsStrictPowerPlacement", value) ? value : false;
+                // RtsFreeBuild defaults ON: the user asked for the fix
+                // directly (2026-12-16); set [Gameplay] RtsFreeBuild = 0 to
+                // restore the stock red refusals.
+                g_FreeBuildOn = TryGetUserConfigBool("Gameplay", "RtsFreeBuild", value) ? value : true;
                 g_ConfigLoaded = true;
                 LogShimA(LogLevel::Info, kComponent,
                          "[RTSPLACE] config buildGhost=%d powerRange=%d waypointLines=%d pendingBuildGhost=%d "
@@ -397,10 +412,58 @@ namespace BZROpenShim
                 return strict;
             }
 
+            // ---- Free build (RtsFreeBuild, default ON) -----------------------
+            volatile long g_FreeBuildLogBudget = 16;
+
+            // The red sprite goes back to green on the same ConstructionDisplay
+            // the stock call wrote it to (offsets as RecordPreviewSeh reads them).
+            void UpgradeSpriteSeh()
+            {
+                __try
+                {
+                    uintptr_t* const sprite = reinterpret_cast<uintptr_t*>(g_Display + kDisplaySpriteOffset);
+                    const uintptr_t green = *reinterpret_cast<const uintptr_t*>(g_Display + kDisplayGreenOffset);
+                    const uintptr_t red = *reinterpret_cast<const uintptr_t*>(g_Display + kDisplayRedOffset);
+                    if (red != 0 && *sprite == red && green != 0)
+                        *sprite = green;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                }
+            }
+
+            int ApplyFreeBuild(void* rig, int result, const float* pos)
+            {
+                if (!g_FreeBuildOn || rig == nullptr || g_Display == 0)
+                    return result;
+                bool redShown = false;
+                __try
+                {
+                    const uintptr_t display = g_Display;
+                    const uintptr_t sprite = *reinterpret_cast<const uintptr_t*>(display + kDisplaySpriteOffset);
+                    const uintptr_t green = *reinterpret_cast<const uintptr_t*>(display + kDisplayGreenOffset);
+                    const uintptr_t red = *reinterpret_cast<const uintptr_t*>(display + kDisplayRedOffset);
+                    redShown = sprite != 0 && red != 0 && sprite == red && sprite != green;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return result; // unreadable: the stock answer stands
+                }
+                if (!RP::FreeBuildReleases(result, redShown))
+                    return result; // yellow/no-power and all other answers: untouched
+                UpgradeSpriteSeh();
+                if (InterlockedDecrement(&g_FreeBuildLogBudget) >= 0)
+                    LogShimA(LogLevel::Info, kComponent,
+                             "[RTSPLACE] free build: blocked spot released red -> green at (%.1f, %.1f, %.1f)",
+                             pos ? static_cast<double>(pos[0]) : 0.0, pos ? static_cast<double>(pos[1]) : 0.0,
+                             pos ? static_cast<double>(pos[2]) : 0.0);
+                return RP::kResultValid;
+            }
+
             // ConstructionRig::GetCommand(const VECTOR_3D*): thiscall, ret 4.
             int __fastcall RigGetCommandHook(void* rig, void* /*edx*/, const float* pos)
             {
-                const int result = ApplyStrictPower(rig, g_OrigGetCommand(rig, pos));
+                const int result = ApplyFreeBuild(rig, ApplyStrictPower(rig, g_OrigGetCommand(rig, pos)), pos);
                 if (!g_SuppressRecord && (g_GhostOn || g_PowerOn) && rig)
                 {
                     RecordPreviewSeh(rig, result);

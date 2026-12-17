@@ -25,6 +25,16 @@ namespace BZROpenShim
         constexpr int kResultValid = 8;
         constexpr int kResultRefused = 9;
 
+        // RtsFreeBuild: release a BLOCKED (red sprite) refusal back to
+        // CMD_DROPOFF, so the preview turns green and the click builds. The
+        // no-power (yellow sprite) refusal is the power rule, not a placement
+        // restriction, and is never touched. User ask, 2026-12-16: "remove
+        // restrictions on building. that it can show green instead of red".
+        inline bool FreeBuildReleases(int result, bool redSpriteShown)
+        {
+            return redSpriteShown && result == kResultRefused;
+        }
+
         // The four ghost tints. Valid/NoPower/Blocked mirror the stock ground
         // quad's sprite (ground.G / ground.Y / ground.R); Neutral is the nav
         // ghost, which never asks the engine.

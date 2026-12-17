@@ -3617,7 +3617,7 @@ RtsPersonOrders = 0
 ;
 ; Accepted: boolean. Default: OFF.
 ; Exposed on the OpenShim Settings page as "Gun Tower Orders".
-RtsGunTowerOrders = 0
+RtsGunTowerOrders = 0
 
 ; Airborne engagement. Armed units engage hostile AIRBORNE persons (falling
 ; paratroopers) inside 150 m: each takes an attack order on the nearest one
@@ -3627,6 +3627,16 @@ RtsGunTowerOrders = 0
 ;
 ; Accepted: boolean. Default: ON.
 RtsAirborneEngage = 1
+
+; Free build. The stock placement preview refuses some spots with a red
+; ground quad (ConstructionRig::GetCommand result 9 = CanBuildHere failed:
+; slope or blocked ground). With this on, such a refusal is released back to
+; CMD_DROPOFF and the quad turns green: the click builds where the game
+; would have refused. The yellow "no power" refusal is not touched. The AI
+; places freely either way, so this is player-side parity.
+;
+; Accepted: boolean. Default: ON.
+RtsFreeBuild = 1
 
 ; Build at Nav. With a building picked on a selected Construction Rig, the
 ; unit menu's Go To Nav entry reads "Build at Nav"; picking a nav checks the

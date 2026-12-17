@@ -35,6 +35,12 @@ namespace
         Check(TintFor(kResultRefused, r, g, y, r) == Tint::Blocked, "9 with ground.R: blocked");
         Check(TintFor(kResultValid, 0, g, y, r) == Tint::None, "no sprite: the quad is not shown");
         Check(TintFor(kResultValid, r, g, y, r) == Tint::None, "8 with a red sprite disagrees: nothing");
+        // RtsFreeBuild (2026-12-16): only the red (blocked) refusal is
+        // released; the yellow no-power refusal and every other answer stay.
+        Check(FreeBuildReleases(kResultRefused, true), "a red blocked refusal is released to CMD_DROPOFF");
+        Check(!FreeBuildReleases(kResultRefused, false), "a yellow no-power refusal stays a refusal");
+        Check(!FreeBuildReleases(kResultValid, true), "an already-valid answer is left as it is");
+        Check(!FreeBuildReleases(7, true), "unknown results are never rewritten");
         Check(TintFor(kResultRefused, g, g, y, r) == Tint::None, "9 with a green sprite disagrees: nothing");
         Check(TintFor(0, g, g, y, r) == Tint::None && TintFor(3, g, g, y, r) == Tint::None,
               "not a building result: nothing");
