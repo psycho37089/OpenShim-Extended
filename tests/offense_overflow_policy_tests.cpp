@@ -11,6 +11,17 @@ namespace
     void TestBuildGate()
     {
         Check(BuildGateOpens(-1, 5, 14, true, true, true), "full offense slots, room in a group: opens");
+        // Producer family, team slots 1-4 (2026-12-17: extra factories,
+        // armories and constructors - the four stock producer slots fill up).
+        Check(IsProducerCategory(1, 4) && IsProducerCategory(1, 1) && IsProducerCategory(2, 4),
+              "ranges inside 1-4 are the producer family");
+        Check(!IsProducerCategory(5, 14) && !IsProducerCategory(45, 54) && !IsProducerCategory(0, 4),
+              "craft, structure and out-of-range intervals are not producers");
+        Check(BuildGateOpensProducer(-1, 1, 4, true, true),
+              "a full producer range opens for the user team with the building cap on");
+        Check(!BuildGateOpensProducer(-1, 1, 4, false, true) && !BuildGateOpensProducer(-1, 1, 4, true, false) &&
+                  !BuildGateOpensProducer(3, 1, 4, true, true),
+              "the producer gate stays shut without the cap, off-team, or with a free slot");
         Check(!BuildGateOpens(7, 5, 14, true, true, true), "stock found a slot: stock result stands");
         Check(BuildGateOpens(-1, 15, 24, true, true, true), "offense+defence: defence range opens");
         Check(BuildGateOpens(-1, 25, 34, true, true, true), "offense+defence+utility: utility range opens");

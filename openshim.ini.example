@@ -3385,6 +3385,11 @@ ExtendedUnitCap = 0
 ; fall back to a live-structure scan, so pilots, APC deploy and pad services
 ; keep working from the overflow structures too. Saves are unaffected: the
 ; slot table keeps its size.
+; It also opens the PRODUCER slots (team slots 1-4): once Recycler, Factory,
+; Armory and Constructor use all four, extra Factories, Armories and
+; Constructors would grey out forever; with this option the Recycler can keep
+; making more. An extra producer is built without a team slot: it joins no
+; number key but has its own menu when selected and works like the rest.
 ;
 ; Accepted: boolean. Default: OFF.
 ; Exposed on the OpenShim Settings page as "Extended Building Cap".

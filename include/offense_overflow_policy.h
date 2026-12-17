@@ -52,6 +52,32 @@ namespace BZROpenShim
             { 45, 54 }, { 55, 59 }, { 60, 64 }, { 65, 69 }, { 70, 74 }, { 75, 79 }, { 80, 89 }
         };
 
+        // [Gameplay] ExtendedBuildingCap: the PRODUCER family (user,
+        // 2026-12-17: "make the recycler build factorys and armories and
+        // constructors ... after they are built I cannot rebuild them and
+        // make more"). The engine gives a team FOUR producer slots (1-4:
+        // Recycler, Factory, Armory, ConstructionRig and extra copies share
+        // them; PRODUCER_RALLY_POINTS "its range is its single producer slot
+        // (1-4)"). Once the four are used, Producer::UpdateModeList greys
+        // every producer entry forever - the range matches no craft (5-34) or
+        // structure (45-89) family, so no existing cap opens it. These ranges
+        // are any interval fully inside 1..4.
+        inline bool IsProducerCategory(int minSlot, int maxSlot)
+        {
+            return minSlot >= 1 && maxSlot <= 4 && minSlot <= maxSlot;
+        }
+
+        /// [Gameplay] ExtendedBuildingCap: open a producer entry past the four
+        /// native slots. The overflow producer takes teamSlot -1: it joins no
+        /// number key, has its own menu when clicked, and is usable exactly
+        /// like the slotted one (the user's "they don't have to be with any
+        /// group; as long as I select them manually they have their own menu").
+        inline bool BuildGateOpensProducer(int stockResult, int minSlot, int maxSlot, bool buildingCapActive,
+                                          bool userTeam)
+        {
+            return stockResult == -1 && IsProducerCategory(minSlot, maxSlot) && buildingCapActive && userTeam;
+        }
+
         /// True when (min,max) is one of the structure ranges the building cap
         /// covers.
         inline bool IsBuildingCategory(int minSlot, int maxSlot)

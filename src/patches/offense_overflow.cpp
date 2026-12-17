@@ -453,18 +453,24 @@ namespace BZROpenShim::Hooks
             // arms only its own family.
             const bool craftGate =
                 g_ExtendedActive.load(std::memory_order_acquire) && Policy::IsCraftCategory(minSlot, maxSlot);
-            const bool buildingGate =
-                g_BuildingsActive.load(std::memory_order_acquire) && Policy::IsBuildingCategory(minSlot, maxSlot);
-            if (!craftGate && !buildingGate)
+            const bool buildingsOn = g_BuildingsActive.load(std::memory_order_acquire);
+            const bool buildingGate = buildingsOn && Policy::IsBuildingCategory(minSlot, maxSlot);
+            // The producer family (team slots 1-4, 2026-12-17): a fifth
+            // producer (an extra Factory/Armory/Constructor) opens with
+            // ExtendedBuildingCap, ungrouped by nature.
+            const bool producerGate = buildingsOn && Policy::IsProducerCategory(minSlot, maxSlot);
+            if (!craftGate && !buildingGate && !producerGate)
                 return stock;
             void* const userTeamPtr = SafeUserTeam();
             const bool userTeam = team != nullptr && team == userTeamPtr;
             char odf[AutoGroupPolicy::kOdfBufferSize] = {};
             const bool odfRead = userTeam && ReadClassOdf(cls, odf);
             const bool canPlace = craftGate && odfRead && AutoGroupCanPlace(odf);
-            const bool opens = craftGate
-                ? Policy::BuildGateOpens(stock, minSlot, maxSlot, true, userTeam, canPlace)
-                : Policy::BuildGateOpensBuilding(stock, minSlot, maxSlot, true, userTeam);
+            const bool opens = producerGate
+                ? Policy::BuildGateOpensProducer(stock, minSlot, maxSlot, buildingsOn, userTeam)
+                : (craftGate
+                       ? Policy::BuildGateOpens(stock, minSlot, maxSlot, true, userTeam, canPlace)
+                       : Policy::BuildGateOpensBuilding(stock, minSlot, maxSlot, true, userTeam));
             // UpdateModeList runs this per build entry, every frame. Log the
             // user team's decision once per (family, class, outcome) change,
             // from a budget per family: a menu session can spend the craft
@@ -539,7 +545,10 @@ namespace BZROpenShim::Hooks
             const int stock = g_FnFirstEmptySlot(team, minSlot, maxSlot);
             if (stock != -1)
                 return stock;
-            if (!g_BuildingsActive.load(std::memory_order_acquire) || !Policy::IsBuildingCategory(minSlot, maxSlot))
+            // Structure ranges and the producer family (team slots 1-4: extra
+            // Factory/Armory/Constructor, 2026-12-17) both open here.
+            if (!g_BuildingsActive.load(std::memory_order_acquire) ||
+                !(Policy::IsBuildingCategory(minSlot, maxSlot) || Policy::IsProducerCategory(minSlot, maxSlot)))
                 return stock;
             if (team == nullptr || team != SafeUserTeam())
                 return stock;
@@ -551,7 +560,8 @@ namespace BZROpenShim::Hooks
                 s_lastMin = minSlot;
                 s_lastMax = maxSlot;
                 --s_budget;
-                Log(L"[OVERFLOW] menu slot gate opened (mode-0 build list) range=%d-%d\n", minSlot, maxSlot);
+                Log(L"[OVERFLOW] menu slot gate opened (mode-0 build list) range=%d-%d%ls\n", minSlot, maxSlot,
+                    Policy::IsProducerCategory(minSlot, maxSlot) ? L" (producer)" : L"");
             }
             return minSlot; // the caller only compares with -1
         }
