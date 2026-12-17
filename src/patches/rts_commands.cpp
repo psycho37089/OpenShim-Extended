@@ -254,6 +254,10 @@ namespace BZROpenShim::Hooks
         // The idle-unit alert: stock bzone.zfs holds ping.wav (listed with the
         // BZ98R toolkit's ZFSReader on the GOG 2.2.301 install, read-only).
         constexpr const char* kIdleAlertSound = "ping.wav";
+        // Airborne-person engagement: per-unit re-order cooldown and the
+        // scan's person scratch bound.
+        constexpr ULONGLONG kAirborneEngageCooldownMs = 5000;
+        constexpr int kAirborneMaxPersons = 128;
         constexpr ULONGLONG kIdleScanIntervalMs = 250;
 
         // Shared rows.
@@ -354,6 +358,23 @@ namespace BZROpenShim::Hooks
         FnObjectAimGetCommand g_FnObjectAimGetCommand = nullptr;
         FnGetValue g_FnBoxSlotGetter = nullptr; // GameObject team-slot getter (0x0045BBA0)
         FnGetEmptyVehicle g_FnGetEmptyVehicle = nullptr;
+        // Airborne-person engagement (Terrain::FloorQuery cdecl; the ally
+        // test is the engine's own object-vs-object thiscall).
+        // Terrain::FloorQuery returns the surface normal as a 12-byte Vec3
+        // (NOT an int; the identity note in patches.json is explicit). A
+        // 4-byte out param would let the engine scribble on the stack.
+        struct FloorNormal
+        {
+            float x;
+            float y;
+            float z;
+        };
+        using FnFloorQuery = void(__cdecl*)(int ignore, double x, double y, double z, float* floorY,
+                                            FloorNormal* normal, void** floorObject);
+        using FnIsAlly = uint8_t(__thiscall*)(void* self, void* other);
+        FnFloorQuery g_FnFloorQuery = nullptr;
+        FnIsAlly g_FnIsAlly = nullptr;
+        volatile long g_AirborneEngageLogBudget = 64;
         FnThisVoid g_FnPersonUpdateModeList = nullptr;
         FnThisVoid g_FnDrawMenuBar = nullptr; // PathDisplay::DrawMenuBar (thiscall void)
         FnCanCommand g_FnTowerCanCommand = nullptr;           // stock TurretCraft slot 14, 0x004DBC80
@@ -369,6 +390,7 @@ namespace BZROpenShim::Hooks
         int g_HoldMode = Policy::kHoldOff;
         bool g_BuildNavEnabled = false;
         bool g_IdleAlertEnabled = false;
+        bool g_AirborneEngageEnabled = false;
         bool g_AmmoAlertEnabled = false;
         bool g_ScrapAlertEnabled = false;
         bool g_FollowEnabled = false;
@@ -410,6 +432,7 @@ namespace BZROpenShim::Hooks
         std::atomic<bool> g_BuildNavActive{ false };
         std::atomic<bool> g_IdleKeyActive{ false };
         std::atomic<bool> g_IdleAlertActive{ false };
+        std::atomic<bool> g_AirborneEngageActive{ false };
         std::atomic<bool> g_AmmoAlertActive{ false };
         std::atomic<bool> g_ScrapAlertActive{ false };
         std::atomic<bool> g_AutoResupplyActive{ false };
@@ -2431,6 +2454,7 @@ namespace BZROpenShim::Hooks
             }
         };
         ResupplyCooldown g_ResupplyCooldown;
+        ResupplyCooldown g_AirborneCooldown;
         long g_ResupplyLogBudget = 0;
 
         // ---- resupply v2 helpers (2026-12-12) --------------------------------
@@ -2953,13 +2977,142 @@ namespace BZROpenShim::Hooks
         // own unit's idle state (Policy::IdleTracker, kIdleAlertSound on an
         // allowed busy->idle flip) and armed units' ammo (Policy::AmmoTracker,
         // the nation's ammo clip on an allowed not-low->low flip).
+        // Airborne engagement covers every real team, not only the player's
+        // (standing rule: anything the player gets, the AI gets too).
+        bool EvaluateAnyTeamUnit(void* obj, void* user, uint32_t& handle, Policy::Family& family)
+        {
+            if (!obj || obj == user)
+                return false;
+            int team = 0;
+            if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + kGameObjectActualTeamOffset, team) || team < 1 ||
+                team >= 32)
+                return false;
+            RttiNameBuffer name;
+            family = Policy::ClassifyFamilyWithPersons(
+                RttiName(obj, name), g_PersonOrdersActive.load(std::memory_order_acquire));
+            if (!Policy::IdleTracksFamily(family) || !SafeCanCommand(obj))
+                return false;
+            handle = SafeGetHandle(obj);
+            return handle != 0;
+        }
+
+        // Armed units take an attack order on the nearest hostile AIRBORNE
+        // person (a falling paratrooper) in reach. Live 2026-12-16: CR
+        // aiCore's soldier rain went completely unengaged.
+        void ScanAirborneEngage(size_t n, void* user, ULONGLONG now)
+        {
+            if (g_FnFloorQuery == nullptr || g_FnIsAlly == nullptr)
+                return;
+            struct PersonSite
+            {
+                void* obj;
+                float x;
+                float y;
+                float z;
+            };
+            PersonSite persons[kAirborneMaxPersons];
+            int personCount = 0;
+            for (size_t i = 0; i < n && personCount < kAirborneMaxPersons; ++i)
+            {
+                void* const obj = g_ObjectScratch[i];
+                if (!obj || obj == user)
+                    continue;
+                char label[24] = {};
+                if (!TryGetCraftClassLabel(obj, label, sizeof(label)) || std::strcmp(label, "person") != 0)
+                    continue;
+                float x = 0.0f;
+                float y = 0.0f;
+                float z = 0.0f;
+                if (!SafeReadObjectPosition(obj, x, y, z))
+                    continue;
+                persons[personCount++] = PersonSite{ obj, x, y, z };
+            }
+            if (personCount == 0)
+                return;
+            for (size_t i = 0; i < n; ++i)
+            {
+                void* const obj = g_ObjectScratch[i];
+                uint32_t handle = 0;
+                Policy::Family family = Policy::Family::None;
+                if (!EvaluateAnyTeamUnit(obj, user, handle, family))
+                    continue;
+                if (!Policy::AmmoTracksFamily(family))
+                    continue;
+                if (!g_AirborneCooldown.Ready(handle, now, kAirborneEngageCooldownMs))
+                    continue;
+                float ux = 0.0f;
+                float uy = 0.0f;
+                float uz = 0.0f;
+                if (!SafeReadObjectPosition(obj, ux, uy, uz))
+                    continue;
+                // A unit already on an attack order is left to finish it.
+                int currentWhat = 0;
+                if (ReadInt(reinterpret_cast<uintptr_t>(obj) + RtsPlacement::kCurrentRecordOffset +
+                                RtsPlacement::kRecordWhatOffset,
+                            currentWhat) &&
+                    currentWhat == Policy::kCmdAttack)
+                    continue;
+                void* best = nullptr;
+                double bestD2 = -1.0;
+                for (int p = 0; p < personCount; ++p)
+                {
+                    const PersonSite& s = persons[p];
+                    bool ally = true;
+                    __try
+                    {
+                        ally = g_FnIsAlly(obj, s.obj) != 0;
+                    }
+                    __except (EXCEPTION_EXECUTE_HANDLER)
+                    {
+                        continue;
+                    }
+                    if (ally)
+                        continue;
+                    const double dx = static_cast<double>(s.x) - static_cast<double>(ux);
+                    const double dy = static_cast<double>(s.y) - static_cast<double>(uy);
+                    const double dz = static_cast<double>(s.z) - static_cast<double>(uz);
+                    const double d2 = dx * dx + dy * dy + dz * dz;
+                    if (d2 > Policy::kAirborneEngageRangeSq)
+                        continue;
+                    float floorY = 0.0f;
+                    FloorNormal floorNormal{};
+                    void* floorObj = nullptr;
+                    __try
+                    {
+                        g_FnFloorQuery(0, static_cast<double>(s.x), static_cast<double>(s.y),
+                                       static_cast<double>(s.z), &floorY, &floorNormal, &floorObj);
+                    }
+                    __except (EXCEPTION_EXECUTE_HANDLER)
+                    {
+                        continue;
+                    }
+                    if (static_cast<double>(s.y) - static_cast<double>(floorY) <= Policy::kAirborneMinHeight)
+                        continue;
+                    if (best == nullptr || d2 < bestD2)
+                    {
+                        best = s.obj;
+                        bestD2 = d2;
+                    }
+                }
+                if (best == nullptr)
+                    continue;
+                if (!SafeSetCommandObj(obj, Policy::kCmdAttack, best))
+                    continue;
+                g_AirborneCooldown.Note(handle, now);
+                if (InterlockedDecrement(&g_AirborneEngageLogBudget) >= 0)
+                    Log(L"[RTS] airborne engage handle=0x%08X target=0x%08X dist=%.0f family=%hs\n", handle,
+                        SafeGetHandle(best), std::sqrt(bestD2 < 0.0 ? 0.0 : bestD2), Policy::FamilyName(family));
+            }
+        }
+
         void ScanIdleAlerts()
         {
             const bool idleOn = g_IdleAlertActive.load(std::memory_order_acquire);
             const bool ammoOn = g_AmmoAlertActive.load(std::memory_order_acquire);
             const bool scrapOn = g_ScrapAlertActive.load(std::memory_order_acquire);
             const bool resupplyOn = g_AutoResupplyActive.load(std::memory_order_acquire);
-            if (!idleOn && !ammoOn && !scrapOn && !resupplyOn)
+            const bool airborneOn = g_AirborneEngageActive.load(std::memory_order_acquire);
+            if (!idleOn && !ammoOn && !scrapOn && !resupplyOn && !airborneOn)
                 return;
             const ULONGLONG now = GetTickCount64();
             if (now - g_IdleLastScanMs < kIdleScanIntervalMs)
@@ -2970,7 +3123,7 @@ namespace BZROpenShim::Hooks
             void* const user = UserObject();
             if (scrapOn)
                 ScanScrapAlert(user, now);
-            if (!idleOn && !ammoOn && !resupplyOn)
+            if (!idleOn && !ammoOn && !resupplyOn && !airborneOn)
                 return;
             const size_t n = SnapshotObjects(g_ObjectScratch, kMaxObjects);
             if (n == 0)
@@ -3022,6 +3175,8 @@ namespace BZROpenShim::Hooks
                 g_AmmoTracker.EndPass();
             if (resupplyOn)
                 ScanAutoResupply(n, user, now);
+            if (airborneOn)
+                ScanAirborneEngage(n, user, now);
         }
 
         // The console's own number-key consumer, entered in place of
@@ -3902,6 +4057,16 @@ namespace BZROpenShim::Hooks
                         L"disabled\n");
                 }
             }
+            // Airborne engagement resolves its own two names once the alerts
+            // part is up (both ride the same pass and gate).
+            if (g_AlertsReady && g_FnFloorQuery == nullptr)
+            {
+                g_FnFloorQuery =
+                    reinterpret_cast<FnFloorQuery>(HookEngine::ResolveNamedAddress("Terrain::FloorQuery"));
+                g_FnIsAlly = reinterpret_cast<FnIsAlly>(HookEngine::ResolveNamedAddress("RtsPowerIsAlly"));
+                Log(L"[RTS] airborne engage: floor query %hs, ally test %hs\n",
+                    g_FnFloorQuery ? "bound" : "unresolved", g_FnIsAlly ? "bound" : "unresolved");
+            }
 #endif
         }
 
@@ -3988,6 +4153,9 @@ namespace BZROpenShim::Hooks
         g_QuickEnabled = ReadBoolOption("RtsQuickCommands", false);
         g_PersonOrdersEnabled = ReadBoolOption("RtsPersonOrders", false);
         g_GunTowerOrdersEnabled = ReadBoolOption("RtsGunTowerOrders", false);
+        // Default ON: the user asked for this fix directly (2026-12-16); set
+        // [Gameplay] RtsAirborneEngage = 0 to turn it off.
+        g_AirborneEngageEnabled = ReadBoolOption("RtsAirborneEngage", true);
         std::string hold;
         g_HoldMode = Policy::kHoldOff;
         if (TryGetUserConfigString("Gameplay", "RtsHold", hold) && !hold.empty())
@@ -3996,13 +4164,15 @@ namespace BZROpenShim::Hooks
         if (!g_ConfigRead)
             Log(L"[RTS] Baseline RtsRemoteTarget=%hs RtsSmartCommandMenu=%hs RtsSmartRepairReload=%hs "
                 L"RtsAreaSelect=%hs RtsHold=%d RtsBuildAtNav=%hs RtsIdleUnitAlert=%hs RtsAmmoAlert=%hs "
-                L"RtsScrapFullAlert=%hs RtsAutoResupply=%d RtsFollowCamera=%hs RtsPersonOrders=%hs RtsGunTowerOrders=%hs\n",
+                L"RtsScrapFullAlert=%hs RtsAutoResupply=%d RtsFollowCamera=%hs RtsPersonOrders=%hs RtsGunTowerOrders=%hs "
+                L"RtsAirborneEngage=%hs\n",
                 g_TargetEnabled ? "yes" : "no", g_SmartMenuEnabled ? "yes" : "no", g_SmartRepairEnabled ? "yes" : "no",
                 g_AreaEnabled ? "yes" : "no", g_HoldMode, g_BuildNavEnabled ? "yes" : "no",
                 g_IdleAlertEnabled ? "yes" : "no", g_AmmoAlertEnabled ? "yes" : "no",
                 g_ScrapAlertEnabled ? "yes" : "no", g_AutoResupplyLevel.load(std::memory_order_relaxed),
                 g_FollowEnabled ? "yes" : "no",
-                g_PersonOrdersEnabled ? "yes" : "no", g_GunTowerOrdersEnabled ? "yes" : "no");
+                g_PersonOrdersEnabled ? "yes" : "no", g_GunTowerOrdersEnabled ? "yes" : "no",
+                g_AirborneEngageEnabled ? "yes" : "no");
         g_ConfigRead = true;
         RefreshRtsCommandsState();
     }
@@ -4115,6 +4285,14 @@ namespace BZROpenShim::Hooks
                                            g_SharedReady && g_AlertsReady, sp);
         if (g_AutoResupplyActive.exchange(resupply, std::memory_order_acq_rel) && !resupply)
             g_ResupplyResetPending.store(true, std::memory_order_release);
+        const bool airborneEngage = g_AirborneEngageEnabled && g_SharedReady && g_AlertsReady && sp;
+        g_AirborneEngageActive.store(airborneEngage, std::memory_order_release);
+        static volatile long s_airborneState = -1;
+        const long airborneState = (g_AirborneEngageEnabled ? 1 : 0) | (sp ? 2 : 0) |
+                                   ((g_SharedReady && g_AlertsReady) ? 4 : 0);
+        if (InterlockedExchange(&s_airborneState, airborneState) != airborneState)
+            Log(L"[RTS] airborne engage enabled=%d sp=%d hooks=%d active=%d\n", g_AirborneEngageEnabled ? 1 : 0,
+                sp ? 1 : 0, (g_SharedReady && g_AlertsReady) ? 1 : 0, airborneEngage ? 1 : 0);
         static volatile long s_resupplyState = -1;
         const long resupplyState = (g_AutoResupplyLevel.load(std::memory_order_acquire) & 0xF) | (sp ? 0x10 : 0) |
                                     ((g_SharedReady && g_AlertsReady) ? 0x20 : 0) | (resupply ? 0x40 : 0);

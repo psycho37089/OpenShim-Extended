@@ -1096,6 +1096,18 @@ namespace
                   ResupplyRoute::Pod,
               "a deployed craft always calls the armory pods - landed pods never turn it into a walk");
 
+        // Airborne-person engagement (2026-12-16 night): armed units engage
+        // hostile falling persons inside the estimated 150 m reach.
+        Check(kAirborneEngageRangeSq == 150.0 * 150.0 && kAirborneMinHeight == 4.0,
+              "airborne engagement constants stay at their documented values");
+        Check(AmmoTracksFamily(Family::Combat) && AmmoTracksFamily(Family::TurretTank) &&
+                  AmmoTracksFamily(Family::Howitzer) && AmmoTracksFamily(Family::Minelayer),
+              "armed families are the airborne engagement set");
+        Check(!AmmoTracksFamily(Family::Scavenger) && !AmmoTracksFamily(Family::Tug) &&
+                  !AmmoTracksFamily(Family::None),
+              "scavengers, tugs and unknowns never take airborne engagement orders");
+        Check(kCmdAttack == 4, "the airborne engagement issues the stock attack command (Lua AiCommand 4)");
+
         // Order resume: targeted orders only, once the deficit cleared and the
         // record is idle-ish (the walk finished / the service state ended).
         Check(OrderResumable(4, 0x1234), "a targeted attack order is resumable");

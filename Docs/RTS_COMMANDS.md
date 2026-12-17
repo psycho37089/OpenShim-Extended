@@ -315,6 +315,19 @@ Player and AI teams alike; every non-deployed unit may flee under fire
     not the record (verified live), so there is nothing to replay. A saved
     order older than 120 s is dropped. Log:
     `[RTS] resume order handle=... what=... who=... resumed=0|1`.
+  - **Airborne engagement** (`RtsAirborneEngage`, default ON; 2026-12-16
+    night): armed units (AmmoTracksFamily) take an attack order
+    (`GameObjectSetCommandObj`, attack = Lua AiCommand 4) on the nearest
+    HOSTILE AIRBORNE person within 150 m - airborne meaning its height above
+    the engine's own `Terrain::FloorQuery` result exceeds 4 m. Applies to
+    all real teams, not just the player's (standing parity rule). Why: in
+    the Advanced skirmish mode Campaign Reimagined's aiCore rains `sssold`
+    paratroopers onto the base (live 2026-12-16: 950+ live persons, fps
+    under 10, the mission lost twice) and nothing engaged them. The 150 m
+    reach is an ESTIMATE - stock has no falling persons, so there is no
+    stock countervalue to match. Units already on an attack order are left
+    alone; per-unit re-order cooldown 5 s. Log:
+    `[RTS] airborne engage handle=... target=... dist=... family=...`.
   Minelayers with no mines left get the reload order after 3 s with no
   idle gate (`[RTS] minelayer dry`). The health getters are
   `HudFadeHealth` / `HudFadeMaxHealth` (the `contextual_hud` rows, bound

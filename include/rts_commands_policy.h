@@ -753,6 +753,19 @@ namespace BZROpenShim
         // of metres up) never qualify.
         inline constexpr double kPodWalkRadiusSq = 30.0 * 30.0;
 
+        // Airborne-person engagement (user, 2026-12-16 night: in the
+        // Advanced skirmish mode Campaign Reimagined's aiCore rains sssold
+        // paratroopers on the base and units did not engage them - "if units
+        // detect airborne units enemies like the pilots to attack them as
+        // well"). A person counts as airborne while its height above the
+        // engine floor query exceeds kAirborneMinHeight; armed units
+        // (AmmoTracksFamily) take an attack order on the nearest HOSTILE one
+        // inside kAirborneEngageRangeSq. The range is an ESTIMATE - stock has
+        // no falling persons at all, so there is no stock countervalue -
+        // 150 m chosen to cover base defense without global target churn.
+        inline constexpr double kAirborneEngageRangeSq = 150.0 * 150.0;
+        inline constexpr double kAirborneMinHeight = 4.0;
+
         inline bool ResupplyHullDeficit(int level, float health, float maxHealth)
         {
             const int pct = AutoRepairPercent(level);

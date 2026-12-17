@@ -1574,6 +1574,14 @@
       "identity": "Floor query (terrain plus object floors) on exact GOG Redux 2.2.301 (SHA-256 8d71f56c...3377413): void __cdecl(int ignoreEntity, double x, double y, double z, float* floorY, Vec3* normal, int* floorObject), caller cleans 0x28 bytes. Stock HoverCraft::Simulate calls it at 0x004EC631 and 0x004EDDE6 with ignoreEntity = obj+0xF0 and the craft posit, then forms obj76+0xB4 + posit.y - 0.2 - floorY as its unpiloted ground clearance (0x004EDDFA-0x004EDE25). The body first samples terrain height and normal through 0x00785730 (call at 0x00444FB6), then tests object floors below y + 1; 0x004451D0 wraps it with ignoreEntity = 0. tracked_vehicle_class.cpp calls it, read-only, for each tread contact. Unique by whole-image scan 2026-11-16."
     },
     {
+      "name": "RtsPowerIsAlly",
+      "pattern": "55 8B EC 83 EC 08 89 4D F8 83 7D 08 00 74 2A 8B 4D 08 83 C1 18 8B 45 08 8B 50 18 8B 42 04 FF D0 50 8B 4D F8 E8 27 00 00 00 0F B6 C8 85 C9 74 09",
+      "offset": 0,
+      "mode": "address",
+      "fallback": "0x004DB510",
+      "identity": "GameObject::IsAlly(GameObject* other) thiscall ret 4, FUN_004DB510: null other -> false; the engine's own object-vs-object ally test (team via other->iface(+0x18)->vtbl[1](), then the this-team ally mask at 0x004DB560). Used by the airborne-person engagement (RtsAirborneEngage) to skip allied persons. Bytes read from the shipped GOG Redux 2.2.301 image (SHA256 8D71F56C...3377413), 2026-11-16."
+    },
+    {
       "name": "Obj76::SyncNode",
       "pattern": "55 8B EC 83 EC 3C A1 ?? ?? ?? ?? 33 C5 89 45 FC 83 7D 08 00 0F 84 7F 01 00 00 8B 45 0C 50 8D 4D C4 51 E8",
       "offset": 0,

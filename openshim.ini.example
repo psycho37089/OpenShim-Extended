@@ -3617,7 +3617,16 @@ RtsPersonOrders = 0
 ;
 ; Accepted: boolean. Default: OFF.
 ; Exposed on the OpenShim Settings page as "Gun Tower Orders".
-RtsGunTowerOrders = 0
+RtsGunTowerOrders = 0
+
+; Airborne engagement. Armed units engage hostile AIRBORNE persons (falling
+; paratroopers) inside 150 m: each takes an attack order on the nearest one
+; whose height over the terrain is more than 4 m. All real teams, player and
+; AI alike. Single player only. Built for the Advanced skirmish mode, where
+; Campaign Reimagined's aiCore drops sssold soldiers on the base.
+;
+; Accepted: boolean. Default: ON.
+RtsAirborneEngage = 1
 
 ; Build at Nav. With a building picked on a selected Construction Rig, the
 ; unit menu's Go To Nav entry reads "Build at Nav"; picking a nav checks the
