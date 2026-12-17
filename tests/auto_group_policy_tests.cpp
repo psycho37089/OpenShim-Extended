@@ -269,8 +269,17 @@ namespace
         Check(CommandCategory(14, 5) == -1, "an inverted range");
         Check(CommandCategory(14, 15) == -1 && CommandCategory(34, 35) == -1, "ranges across a category edge");
         Check(CommandCategory(14, 14) == 0 && CommandCategory(25, 25) == 2, "single slots at the edges");
-        Check(std::strcmp(CategoryName(1), "Defense") == 0 && std::strcmp(CategoryName(5), "no slot range") == 0,
-              "category names");
+        Check(std::strcmp(CategoryName(1), "Defense") == 0 && std::strcmp(CategoryName(5), "Factory") == 0 &&
+                  std::strcmp(CategoryName(9), "no slot range") == 0,
+              "category names, producer items included (2026-12-17)");
+        // Producer menu items 4-7 (Recycler/Factory/Armory/Constructor, single
+        // team slots 1-4): the category keys append their overflow producers.
+        Check(IsProducerCategoryItem(4) && IsProducerCategoryItem(7) && !IsProducerCategoryItem(3) &&
+                  !IsProducerCategoryItem(8),
+              "only items 4-7 are the producer categories");
+        Check(ProducerCategorySlot(4) == 1 && ProducerCategorySlot(5) == 2 && ProducerCategorySlot(6) == 3 &&
+                  ProducerCategorySlot(7) == 4 && ProducerCategorySlot(2) == -1,
+              "producer items map to their single team slots 1-4");
 
         Check(SortKeyApplies(true, 0, 0, -1) && SortKeyApplies(true, 2, 0, -1), "offense and utility lists");
         Check(!SortKeyApplies(false, 0, 0, -1), "feature off");

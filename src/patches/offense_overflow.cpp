@@ -780,9 +780,13 @@ namespace BZROpenShim::Hooks
             const uintptr_t cls = SafeGetClass(obj);
             int minSlot = -1;
             int maxSlot = -1;
-            return cls != 0 && ReadInt(cls + kClassMinSlotOffset, minSlot) &&
-                   ReadInt(cls + kClassMaxSlotOffset, maxSlot) &&
-                   AutoGroupPolicy::CommandCategory(minSlot, maxSlot) == item;
+            if (cls == 0 || !ReadInt(cls + kClassMinSlotOffset, minSlot) ||
+                !ReadInt(cls + kClassMaxSlotOffset, maxSlot))
+                return false;
+            if (AutoGroupPolicy::CommandCategory(minSlot, maxSlot) == item)
+                return true;
+            const int producerSlot = AutoGroupPolicy::ProducerCategorySlot(item);
+            return producerSlot > 0 && minSlot == producerSlot && maxSlot == producerSlot;
         }
 
         void AppendGroupedCategory(void* panel, int item)
@@ -845,7 +849,13 @@ namespace BZROpenShim::Hooks
                     if (teamSlot != -1)
                         continue;
                     void* const obj = const_cast<uint8_t*>(slot);
-                    if (!IsPlayerTeam(obj) || !IsCraft(obj) || !SafeCanCommand(obj))
+                    const bool producerItem = AutoGroupPolicy::IsProducerCategoryItem(item);
+                    if (!IsPlayerTeam(obj) || !IsCraft(obj))
+                        continue;
+                    // Producers join the list even when the stock command
+                    // gate balks at a slotless one - the whole point is
+                    // reaching them; their menus open from the selection.
+                    if (!producerItem && !SafeCanCommand(obj))
                         continue;
                     if (!InCommandCategory(obj, item))
                         continue;
@@ -864,11 +874,17 @@ namespace BZROpenShim::Hooks
         void __fastcall SelectTypeHook(void* panel, void*, int item)
         {
             g_FnSelectType(panel, item);
-            if (item >= 0 && item < AutoGroupPolicy::kCategoryCount &&
-                g_SelectAllActive.load(std::memory_order_acquire) &&
-                reinterpret_cast<uintptr_t>(panel) == g_ControlPanelAddr)
+            if (reinterpret_cast<uintptr_t>(panel) != g_ControlPanelAddr)
+                return;
+            const bool craftItem = item >= 0 && item < AutoGroupPolicy::kCategoryCount;
+            const bool producerItem = AutoGroupPolicy::IsProducerCategoryItem(item);
+            if (craftItem && g_SelectAllActive.load(std::memory_order_acquire))
             {
                 AppendGroupedCategory(panel, item);
+                AppendOverflowCategory(panel, item);
+            }
+            else if (producerItem && g_BuildingsActive.load(std::memory_order_acquire))
+            {
                 AppendOverflowCategory(panel, item);
             }
         }
@@ -1166,8 +1182,10 @@ namespace BZROpenShim::Hooks
     // lives in this file's implementation namespace.
     bool SelectCategoryFromSatellite(int item)
     {
-        if (!g_SelectAllActive.load(std::memory_order_acquire) || item < 0 ||
-            item >= AutoGroupPolicy::kCategoryCount)
+        const bool craftItem = item >= 0 && item < AutoGroupPolicy::kCategoryCount;
+        const bool producerItem = AutoGroupPolicy::IsProducerCategoryItem(item);
+        if (!((craftItem && g_SelectAllActive.load(std::memory_order_acquire)) ||
+              (producerItem && g_BuildingsActive.load(std::memory_order_acquire))))
             return false;
         void* const panel = reinterpret_cast<void*>(g_ControlPanelAddr);
         if (panel == nullptr || g_FnSelectType == nullptr)
@@ -1175,7 +1193,8 @@ namespace BZROpenShim::Hooks
         __try
         {
             g_FnSelectType(panel, item);
-            AppendGroupedCategory(panel, item);
+            if (craftItem)
+                AppendGroupedCategory(panel, item);
             AppendOverflowCategory(panel, item);
         }
         __except (EXCEPTION_EXECUTE_HANDLER)

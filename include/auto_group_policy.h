@@ -199,6 +199,25 @@ namespace BZROpenShim
             return -1;
         }
 
+        // Menu items 4-7 (the engine table): the single Recycler, Factory,
+        // Armory and Constructor slots 1-4. With [Gameplay] ExtendedBuildingCap
+        // their category keys also pick up the overflow producers (teamSlot -1,
+        // 2026-12-17: "make another page for the other Factories, Armories and
+        // Constructors - I cannot select them or interact").
+        constexpr int kProducerItemFirst = 4;
+        constexpr int kProducerItemCount = 4;
+
+        inline bool IsProducerCategoryItem(int item)
+        {
+            return item >= kProducerItemFirst && item < kProducerItemFirst + kProducerItemCount;
+        }
+
+        /// The single team slot menu item 4-7 stands for.
+        inline int ProducerCategorySlot(int item)
+        {
+            return IsProducerCategoryItem(item) ? item - kProducerItemFirst + 1 : -1;
+        }
+
         inline const char* CategoryName(int category)
         {
             switch (category)
@@ -206,6 +225,11 @@ namespace BZROpenShim
             case 0: return "Offense";
             case 1: return "Defense";
             case 2: return "Utility";
+            case 4: return "Recycler";
+            case 5: return "Factory";
+            case 6: return "Armory";
+            case 7: return "Constructor";
+            case 8: return "Satellite";
             }
             return "no slot range";
         }
