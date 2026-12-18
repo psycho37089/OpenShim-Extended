@@ -165,9 +165,9 @@ DESCRIPTION_TEXT = r"""[b]OpenShim — extended caps, regeneration, and an AI th
 
 The OpenShim engine patch suite (build 1.1.0.117, upstream v1.0.0.90 base) with the full local feature set on top; every switch lives on the [b]Options → OpenShim Features[/b] page.
 
-[b]New in 1.1.0.113[/b]
+[b]New in 1.1.0.117[/b]
 [list]
-[*][b]Extra Factories, Armories and Constructors[/b] — build past the four producer slots; pick the extras with the Factory/Armory/Constructor category key or the ALT page, and each runs its own build menu.
+[*][b]Extra Factories, Armories and Constructors[/b] — build past the four producer slots; the category rows count the parked spares ([b]+3[/b]) and the ALT page says which copy is shown ([b]1/3[/b]). Each runs its own build menu, and a spare takes the slot over if the built one dies.
 [*][b]Place anywhere[/b] — the preview goes green and builds on ground the game used to refuse with red.
 [*][b]Power means power[/b] — power-needing buildings show yellow and refuse when a spot is outside every plant's range, and plant coverage is 1.5× stock; both dialable.
 [*][b]Falling enemies get shot at[/b] — armed units engage falling pilots and paratroopers on their own.
