@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Steam Workshop upload folder for the OpenShim 1.1.0.110 build.
+"""Build the Steam Workshop upload folder for the OpenShim 1.1.0.111 build.
 
 Layout mirrors the Campaign Reimagined item (item 3686673790) so the game-side
 auto-copy and OpenShim's own updater/asset-sync understand it:
@@ -30,7 +30,7 @@ REPO = args.repo
 CRITEM = args.cr_item
 OUT = args.out
 ITEM = os.path.join(OUT, "openshim")
-VERSION = "1.1.0.110"
+VERSION = "1.1.0.111"
 
 def sha256(path):
     h = hashlib.sha256()
@@ -163,19 +163,21 @@ with open(P("OPENSHIM_PIN.txt"), "w", newline="\r\n") as f:
 
 DESCRIPTION_TEXT = r"""[b]OpenShim — extended caps, regeneration, and an AI that builds big.[/b]
 
-The OpenShim engine patch suite (build 1.1.0.110, upstream v1.0.0.90 base) with the full local feature set on top; every switch lives on the [b]Options → OpenShim Features[/b] page.
+The OpenShim engine patch suite (build 1.1.0.111, upstream v1.0.0.90 base) with the full local feature set on top; every switch lives on the [b]Options → OpenShim Features[/b] page.
 
-[b]New in 1.1.0.110[/b]
+[b]New in 1.1.0.111[/b]
 [list]
 [*][b]Extra Factories, Armories and Constructors[/b] — build past the four producer slots; pick the extras with the Factory/Armory/Constructor category key or the ALT page, and each runs its own build menu.
 [*][b]Place anywhere[/b] — the preview goes green and builds on ground the game used to refuse with red.
 [*][b]Power means power[/b] — power-needing buildings show yellow and refuse when a spot is outside every plant's range, and plant coverage is 1.5× stock; both dialable.
 [*][b]Falling enemies get shot at[/b] — armed units engage falling pilots and paratroopers on their own.
 [*][b]Howitzers fire by themselves[/b] — a deployed howitzer shells enemies in range, enemy artillery first.
-[*][b]Hunting units keep hunting[/b] — after a fight or a supply trip they return to the hunt instead of standing around.
+[*][b]Hunting units keep hunting[/b] — after a fight or an ammo/repair trip they return to the hunt instead of standing around.
 [*][b]Smarter resupply[/b] — units collect the landed repair and ammo pods around them (120 m look-around) before calling new ones, and calm movers get serviced too.
 [*][b]Satellite box-drag across pages[/b] — dragging a box in the satellite view selects units beyond the visible page.
 [*][b]A load guard[/b] — names runaway spawners in the log before they can melt the frame.
+[*][b]Hunt Buildings for APCs[/b] — an APC's menu carries a 7th order: it hunts enemy base structures anywhere on the map, one after another, until stopped.
+[*][b]Turrets stay put[/b] — deployed guns no longer chase falling pilots off their ground.
 [/list]
 
 [b]What this adds[/b]
@@ -183,11 +185,11 @@ The OpenShim engine patch suite (build 1.1.0.110, upstream v1.0.0.90 base) with 
 [*][b]Structures past 10 per family[/b] — the 11th of any structure builds and works like the first ten.
 [*][b]Units past 10 per category[/b] — an ALT "page 2" of the unit selector with a PAGE 2/2 badge, so the 11th tank is as manageable as the first.
 [*][b]Point and select across pages[/b] — pressing SPACE while pointing at a unit selects it on either unit page.
-[*][b]Auto resupply[/b] — depleted units automatically get Get Repair / Get Reload, so Armory pods fly to units that run dry or get shot up. Units hurt under fire disengage to the nearest hangar or supply depot — unless the armory is the closest service of all, in which case the pod flies out. Player and AI alike; the dial picks the thresholds (RTS Commands page).
+[*][b]Auto resupply[/b] — depleted units automatically get Get Repair / Get Reload, so Armory pods fly to units that run dry or get shot up; units under fire fall back to the nearest service instead. Player and AI alike (RTS Commands page).
 [*][b]Dry minelayers reload[/b] — a minelayer that runs out of mines is sent for a reload instead of walking its lay pattern empty.
 [*][b]Direct3D11 across the whole shell[/b] — the shell and Database preview render on D3D11 with the Enhanced profile instead of black-screening.
-[*][b]The AI builds its own service base[/b] — the skirmish plans put up an armory, a hangar and a supply depot alongside its constructor and barracks, so the AI's units repair, reload and retreat like yours.
-[*][b]An AI that budgets[/b] — the AI saves scrap for the unit it needs: it holds off spare scavengers and towers while its army grows, switches to defense when enemies come near, answers raids for a minute after an attack, and builds gun towers of its own. Difficulty scales an AI that already plays properly.
+[*][b]The AI builds its own service base[/b] — its skirmish plans put up an armory, a hangar and a supply depot, so the AI's units repair, reload and retreat like yours.
+[*][b]An AI that budgets[/b] — it saves scrap for the unit it needs, holds off spare scavengers while its army grows, switches to defense when enemies come near, answers raids, and builds gun towers of its own.
 [*][b]Pilot regeneration[/b] — barracks add pilots over time, up to the team limit. More barracks, faster pilots.
 [*][b]Scrap regeneration[/b] — every geyser a recycler, factory or armory of yours stands on trickles scrap in, up to the cap. More geysers in use, faster scrap.
 [*][b]Speed dials[/b] for both regen systems (5–60 s), plus the "in use" radius for geysers.
@@ -283,7 +285,7 @@ with open(f"{OUT}/Upload-README.txt", "w", newline="\r\n", encoding="utf-8") as 
         "What is inside (mirrors the Campaign Reimagined item layout, so the game-side\r\n"
         "auto-copy and OpenShim's own updater/asset-sync understand it):\r\n"
         "  winmm.dll, bzloader.dll, openshim.dll, bzfile_replace_helper.exe, bzfile.dll   loose bootstrap\r\n"
-        "  OpenShimManifest.lua          formatVersion 3, version 1.1.0.110, sha256+size for every payload\r\n"
+        "  OpenShimManifest.lua          formatVersion 3, version 1.1.0.111, sha256+size for every payload\r\n"
         "  *.payload                     the support files the runtime stages (patches.json, net.ini, ini...)\r\n"
         "  openshim/renderer/enhanced/   renderer asset set (118 files)\r\n"
         "  OpenShimPayload/ui/           custom widget asset set (29 files)\r\n"
