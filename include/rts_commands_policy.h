@@ -267,6 +267,17 @@ namespace BZROpenShim
                    std::strcmp(rttiName, ".?AVArmory@@") == 0;
         }
 
+        // The APC Hunt order's targets: enemy base structures AND units -
+        // anything deriving from the engine's Craft class (vehicles, turrets,
+        // deployed craft). Persons, mines and pods stay out (user,
+        // 2026-12-17 evening: the 7 order "attack enemy buildings and units").
+        inline bool IsHuntTarget(bool derivesFromBuilding, bool derivesFromCraft, const char* rttiName)
+        {
+            if (derivesFromCraft)
+                return true;
+            return IsBaseStructure(derivesFromBuilding, rttiName);
+        }
+
         // ---- target cycles ----------------------------------------------------
 
         // The handle's sequence number (GameObject::GetHandle 0x00462380:
@@ -791,7 +802,7 @@ namespace BZROpenShim
             return what == kCmdNone || what == 1;
         }
 
-        // ---- Hunt Buildings (the APC raid order, menu option 7) -------------
+        // ---- Hunt (the APC attack order, menu option 7) ---------------------
         // Reuses stock mode id 0xB ("Go To Geyser": scavenger-only, so an APC
         // menu never carries it; ControlPanel::Render opens a submenu only for
         // 10, 0xE and 0x11) and the free menu slot 7 (the MRU class uses 7-9

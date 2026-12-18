@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Steam Workshop upload folder for the OpenShim 1.1.0.114 build.
+"""Build the Steam Workshop upload folder for the OpenShim 1.1.0.115 build.
 
 Layout mirrors the Campaign Reimagined item (item 3686673790) so the game-side
 auto-copy and OpenShim's own updater/asset-sync understand it:
@@ -30,7 +30,7 @@ REPO = args.repo
 CRITEM = args.cr_item
 OUT = args.out
 ITEM = os.path.join(OUT, "openshim")
-VERSION = "1.1.0.114"
+VERSION = "1.1.0.115"
 
 def sha256(path):
     h = hashlib.sha256()
@@ -163,7 +163,7 @@ with open(P("OPENSHIM_PIN.txt"), "w", newline="\r\n") as f:
 
 DESCRIPTION_TEXT = r"""[b]OpenShim — extended caps, regeneration, and an AI that builds big.[/b]
 
-The OpenShim engine patch suite (build 1.1.0.114, upstream v1.0.0.90 base) with the full local feature set on top; every switch lives on the [b]Options → OpenShim Features[/b] page.
+The OpenShim engine patch suite (build 1.1.0.115, upstream v1.0.0.90 base) with the full local feature set on top; every switch lives on the [b]Options → OpenShim Features[/b] page.
 
 [b]New in 1.1.0.113[/b]
 [list]
@@ -176,7 +176,7 @@ The OpenShim engine patch suite (build 1.1.0.114, upstream v1.0.0.90 base) with 
 [*][b]Smarter resupply[/b] — units collect the landed repair and ammo pods around them (120 m) before calling new ones, and calm movers get serviced too.
 [*][b]Satellite box-drag across pages[/b] — dragging a box in the satellite view selects units beyond the visible page.
 [*][b]A load guard[/b] — names runaway spawners in the log before they can melt the frame.
-[*][b]Hunt Buildings for APCs[/b] — an APC's menu carries a 7th order (also with a single APC selected, fixed in this build): it hunts enemy base structures anywhere on the map, one after another, until stopped.
+[*][b]Hunt for APCs[/b] — an APC's menu carries a 7th order: it hunts enemy buildings and units anywhere on the map, one after another, and returns to the hunt after repairs.
 [*][b]Turrets stay put[/b] — deployed guns no longer chase falling pilots off their ground.
 [/list]
 
@@ -285,7 +285,7 @@ with open(f"{OUT}/Upload-README.txt", "w", newline="\r\n", encoding="utf-8") as 
         "What is inside (mirrors the Campaign Reimagined item layout, so the game-side\r\n"
         "auto-copy and OpenShim's own updater/asset-sync understand it):\r\n"
         "  winmm.dll, bzloader.dll, openshim.dll, bzfile_replace_helper.exe, bzfile.dll   loose bootstrap\r\n"
-        "  OpenShimManifest.lua          formatVersion 3, version 1.1.0.114, sha256+size for every payload\r\n"
+        "  OpenShimManifest.lua          formatVersion 3, version 1.1.0.115, sha256+size for every payload\r\n"
         "  *.payload                     the support files the runtime stages (patches.json, net.ini, ini...)\r\n"
         "  openshim/renderer/enhanced/   renderer asset set (118 files)\r\n"
         "  OpenShimPayload/ui/           custom widget asset set (29 files)\r\n"

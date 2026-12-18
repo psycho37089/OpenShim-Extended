@@ -348,29 +348,34 @@ Player and AI teams alike; every non-deployed unit may flee under fire
     service tail lasting past the 10 s grace resumes too (grace is an
     estimate - the pod flight takes seconds). The APC raid order gets the same
     rule; `[RTS] hunt resumed ... (service=1)` marks the service resumes.
-  - **Hunt Buildings** (`RtsHuntBuildings`, default ON; 2026-12-17, user ask:
-    "add a hunt option for APC's to look for buildings in the map and the
-    option should be 7 like the others"). The APC's unit menu carries one
-    extra entry in the free slot 7 (labelled **Hunt Buildings**, stock mode
-    id 0xB "Go To Geyser" - scavenger-only, so no APC menu carries it, and
-    it opens no submenu; the shim relabels it while an APC is selected).
-    Mode 12 was tried first and the 2026-12-17 crash dump shows the slot draw
-    executing .rdata (a mode-id table overrun), so the entry moved to the
-    vetted 0xB the MRU class already reuses. A pick marks
-    every selected APC; the 2 s scan then sends each marked APC to the
-    **nearest enemy base structure anywhere on the map** and attacks it.
-    When the structure dies the next pass sends it to the next one, so the
-    raid keeps rolling until an explicit stance clears it - the same release
+  - **Hunt** (`RtsHuntBuildings`, default ON; 2026-12-17, user ask: "add a
+    hunt option for APC's to look for buildings in the map and the option
+    should be 7 like the others"; reworked the same evening - label is now
+    just **Hunt** and the targets are enemy **buildings and units**, with the
+    resupply return kept). The APC's unit menu carries one extra entry in the
+    free slot 7 (labelled **Hunt**, stock mode id 0xB "Go To Geyser" -
+    scavenger-only, so no APC menu carries it, and it opens no submenu; the
+    shim relabels it while an APC is selected). Mode 12 was tried first and
+    the 2026-12-17 crash dump shows the slot draw executing .rdata (a mode-id
+    table overrun), so the entry moved to the vetted 0xB the MRU class
+    already reuses. A pick marks every selected APC; the 2 s scan then sends
+    each marked APC to the **nearest enemy target anywhere on the map - base
+    structures AND units** (crafts: vehicles, turrets, deployed craft;
+    persons, mines and pods stay out - `Policy::IsHuntTarget`) - and attacks
+    it. When the target dies the next pass sends it to the next one, so the
+    hunt keeps rolling until an explicit stance clears it - the same release
     rule as the hunt keeper (Stop/Follow/Formation/Patrol), plus deployment
-    or death. The menu entry shows while the selection holds an APC and
+    or death. A repair or reload trip pauses the hunt and the resume rule
+    (the mark's `serviceSeen` sighting, below) sends it back out when the
+    trip ends. The menu entry shows while the selection holds an APC and
     clears itself otherwise, never touching a cloak craft's stock slot 7.
     The stamp runs from two call sites - the menu merge (only reached with
     two or more selected units) and the pick computation after it at
     0x004A2E46 (every selection size; added 2026-12-17, when a single
     selected APC had shown no entry) - so one selected APC offers it too.
-    The scan runs for every real team; the AI's own raiding stays with its
-    planner. Log: `[RTS] hunt buildings: N APC(s) marked`, `[RTS] building
-    hunt handle=0x... -> enemy structure 0x... dist=...`.
+    The scan runs for every real team; the AI's own hunting stays with its
+    planner. Log: `[RTS] hunt: N APC(s) marked`, `[RTS] hunt handle=0x... ->
+    enemy 0x... dist=...`.
   - **Hunt keeper** (`RtsHuntKeeper`, default ON; 2026-12-16 night, user ask:
     "units sent to hunt must keep hunting - they attack and stop after the
     engagement"): a non-deployed armed unit observed on the targetless Hunt

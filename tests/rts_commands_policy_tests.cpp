@@ -187,6 +187,14 @@ namespace
         Check(IsBaseStructure(false, ".?AVArmory@@"), "armory counts");
         Check(!IsBaseStructure(false, ".?AVConstructionRig@@"), "construction rig does not");
         Check(!IsBaseStructure(false, ".?AVWingman@@"), "units do not");
+
+        Check(IsHuntTarget(false, true, ".?AVWingman@@"), "craft units are hunt targets");
+        Check(IsHuntTarget(true, false, ".?AVPowerPlant@@"), "buildings are hunt targets");
+        Check(IsHuntTarget(false, false, ".?AVRecycler@@"), "recyclers are hunt targets");
+        Check(IsHuntTarget(false, false, ".?AVArmory@@"), "armories are hunt targets");
+        Check(!IsHuntTarget(false, false, ".?AVPerson@@"), "persons are not hunt targets");
+        Check(!IsHuntTarget(false, false, ".?AVMine@@"), "mines are not hunt targets");
+        Check(!IsHuntTarget(false, false, ".?AVConstructionRig@@"), "a parked rig is not a hunt target");
     }
 
     void TestPersonOrders()

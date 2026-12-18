@@ -955,7 +955,7 @@ namespace BZROpenShim::Hooks
 
         // ---- the command menu: merge, dispatch, Defend target ----------------
 
-        // Stamps (or clears) the Hunt Buildings entry in the panel's merged
+        // Stamps (or clears) the APC Hunt entry in the panel's merged
         // ModeList while the selection holds an APC. Runs from MergeHook, so
         // the entry is present every render the stock fill would otherwise
         // erase it.
@@ -1002,7 +1002,7 @@ namespace BZROpenShim::Hooks
             {
                 g_HuntBuildingsMenuShown = any;
                 if (InterlockedDecrement(&g_HuntBuildingsMenuLogBudget) >= 0)
-                    Log(L"[RTS] hunt buildings entry %hs (APCs in selection=%d)\n", any ? "shown" : "hidden",
+                    Log(L"[RTS] hunt entry %hs (APCs in selection=%d)\n", any ? "shown" : "hidden",
                         count);
             }
         }
@@ -1187,7 +1187,7 @@ namespace BZROpenShim::Hooks
                 PingMenuOrder(handles, n, before, haveBefore);
                 if (marked > 0)
                     NoteRtsOrderQueuePlainOrder(markedHandles, marked);
-                LogBudgeted(L"[RTS] hunt buildings: %d APC(s) marked\n", marked);
+                LogBudgeted(L"[RTS] hunt: %d APC(s) marked\n", marked);
                 return true; // consumed either way
             }
             const unsigned smart = g_SmartMask.load(std::memory_order_acquire);
@@ -2058,7 +2058,7 @@ namespace BZROpenShim::Hooks
                 try
                 {
                     const char* const text =
-                        ShimText("openshim_ui:rts_hunt_buildings_label", "Hunt Buildings");
+                        ShimText("openshim_ui:rts_hunt_buildings_label", "Hunt");
                     return text && text[0] ? text : stock;
                 }
                 catch (...)
@@ -3545,7 +3545,7 @@ namespace BZROpenShim::Hooks
             }
         }
 
-        // ---- Hunt Buildings (the APC raid order, menu option 7) -------------
+        // ---- Hunt (the APC attack order, menu option 7) ---------------------
         constexpr ULONGLONG kBuildRaidCooldownMs = 4000;
         struct BuildRaidMarkEntry
         {
@@ -3598,10 +3598,12 @@ namespace BZROpenShim::Hooks
             g_BuildRaidMarks[g_BuildRaidCount++] = BuildRaidMarkEntry{ handle, false, 0 };
         }
 
-        // Every marked APC that is idle looks for the nearest ENEMY base
-        // structure ANYWHERE on the map and takes an attack order on it; when
-        // the structure dies the next pass sends it to the next one. Explicit
-        // stances (Stop/Follow/Formation/Patrol) and deployment clear the mark,
+        // Every marked APC that is idle looks for the nearest ENEMY target
+        // ANYWHERE on the map - base structures and units (crafts) - and
+        // takes an attack order on it; when the target dies the next pass
+        // sends it to the next one. A repair/reload trip pauses the hunt and
+        // the resume rule below sends it back out. Explicit stances
+        // (Stop/Follow/Formation/Patrol) and deployment clear the mark,
         // matching the hunt keeper. Real teams only, player and AI alike.
         void ScanHuntBuildings(size_t n, void* user, ULONGLONG now)
         {
@@ -3692,8 +3694,9 @@ namespace BZROpenShim::Hooks
                         reinterpret_cast<uintptr_t>(ReadPtr(reinterpret_cast<uintptr_t>(other)));
                     RttiNameBuffer otherName;
                     if (!vtable ||
-                        !Policy::IsBaseStructure(VtableDerivesFrom(vtable, ".?AVBuilding@@"),
-                                                 RttiName(other, otherName)))
+                        !Policy::IsHuntTarget(VtableDerivesFrom(vtable, ".?AVBuilding@@"),
+                                              VtableDerivesFrom(vtable, ".?AVCraft@@"),
+                                              RttiName(other, otherName)))
                         continue;
                     float ox = 0.0f, oy = 0.0f, oz = 0.0f;
                     if (!SafeReadObjectPosition(other, ox, oy, oz))
@@ -3717,7 +3720,7 @@ namespace BZROpenShim::Hooks
                     mark->serviceMs = 0;
                 }
                 if (InterlockedDecrement(&g_BuildRaidLogBudget) >= 0)
-                    Log(L"[RTS] building hunt handle=0x%08X -> enemy structure 0x%08X dist=%.0f\n", handle,
+                    Log(L"[RTS] hunt handle=0x%08X -> enemy 0x%08X dist=%.0f\n", handle,
                         SafeGetHandle(best), bestDist);
             }
         }
@@ -4254,7 +4257,7 @@ namespace BZROpenShim::Hooks
                 g_MergeReady = RedirectCall(g_MergeRowAddr + kMergeCallOffset,
                                             reinterpret_cast<const void*>(&MergeHook), g_IntersectAddr,
                                             "ControlPanel::Render/ModeList merge (rts)") != 0;
-            // The Hunt Buildings stamp needs one more site: MergeHook only
+            // The Hunt stamp needs one more site: MergeHook only
             // runs for the 2nd..nth selected unit, so a single selected APC
             // never got the entry. The pick computation both merge branches
             // fall into (Carrier::GetSelected of the merged list) runs for
