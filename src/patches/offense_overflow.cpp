@@ -38,6 +38,7 @@
 #include "openshim_l10n_text.h"
 #include "patcher.h"
 #include "shim_log.h"
+#include "unit_page_swap.h"
 
 #include <Windows.h>
 #include <atomic>
