@@ -3351,6 +3351,13 @@ namespace BZROpenShim::Hooks
         {
             uint32_t handle;
             bool hunting;
+            // The unit went through a service trip (what 10/11) while marked:
+            // the first Stop after it is the engine's service end, not the
+            // player parking the unit, so the hunt resumes instead of
+            // clearing (user, 2026-12-17: APCs must return to hunt after
+            // ammo/repair).
+            bool serviceSeen;
+            ULONGLONG serviceMs;
         };
         HuntMark g_HuntMarks[Policy::kIdleTrackCapacity] = {};
         int g_HuntMarkCount = 0;
@@ -3366,6 +3373,28 @@ namespace BZROpenShim::Hooks
                     return true;
                 }
             return false;
+        }
+
+        HuntMark* HuntMarkEntry(uint32_t handle)
+        {
+            for (int i = 0; i < g_HuntMarkCount; ++i)
+                if (g_HuntMarks[i].handle == handle)
+                    return &g_HuntMarks[i];
+            return nullptr;
+        }
+
+        // First service-record sighting starts the clock; repeat sightings
+        // keep it (a repair and then a reload in one trip share one stamp).
+        void HuntMarkNoteService(uint32_t handle, ULONGLONG now)
+        {
+            HuntMark* const mark = HuntMarkEntry(handle);
+            if (!mark || !mark->hunting)
+                return;
+            if (!mark->serviceSeen)
+            {
+                mark->serviceSeen = true;
+                mark->serviceMs = now;
+            }
         }
 
         void HuntMarkSet(uint32_t handle, bool hunting)
@@ -3411,18 +3440,47 @@ namespace BZROpenShim::Hooks
                 {
                     if (!HuntMarkFor(handle, nullptr))
                         HuntMarkSet(handle, true);
+                    else if (HuntMark* const mark = HuntMarkEntry(handle))
+                    {
+                        mark->serviceSeen = false; // hunting again: trip over
+                        mark->serviceMs = 0;
+                    }
                     continue;
                 }
-                if (Policy::HuntKeepClears(currentWhat))
+                if (Policy::ServiceTailWhat(currentWhat))
                 {
-                    HuntMarkSet(handle, false);
-                    continue;
+                    HuntMarkNoteService(handle, now);
+                    bool hunting = false;
+                    if (!HuntMarkFor(handle, &hunting) || !hunting)
+                        continue;
+                    const HuntMark* const mark = HuntMarkEntry(handle);
+                    if (!mark || !Policy::HuntKeepResumeEligible(currentWhat, mark->serviceSeen,
+                                                                 mark->serviceMs, now))
+                        continue; // still being serviced or the trip just started
                 }
-                bool hunting = false;
-                if (!HuntMarkFor(handle, &hunting) || !hunting)
-                    continue;
-                if (!Policy::HuntKeepResumes(currentWhat))
-                    continue; // mid-engagement, mid-service or on the move: leave it
+                else if (Policy::HuntKeepClears(currentWhat))
+                {
+                    // A Stop after a service trip is the engine ending the
+                    // service, not the player parking the unit: resume hunt.
+                    bool hunting = false;
+                    bool serviceSeen = false;
+                    if (HuntMarkFor(handle, &hunting) && hunting)
+                        if (const HuntMark* const mark = HuntMarkEntry(handle))
+                            serviceSeen = mark->serviceSeen;
+                    if (!(currentWhat == RtsPlacement::kCmdStop && serviceSeen))
+                    {
+                        HuntMarkSet(handle, false);
+                        continue;
+                    }
+                }
+                else
+                {
+                    bool hunting = false;
+                    if (!HuntMarkFor(handle, &hunting) || !hunting)
+                        continue;
+                    if (!Policy::HuntKeepResumes(currentWhat))
+                        continue; // mid-engagement or on the move: leave it
+                }
                 if (!g_HuntResumeCooldown.Ready(handle, now, kHuntResumeCooldownMs))
                     continue;
                 int pending = 0;
@@ -3434,35 +3492,55 @@ namespace BZROpenShim::Hooks
                 if (!SafeSetCommand(obj, Policy::kWhatHunt))
                     continue;
                 g_HuntResumeCooldown.Note(handle, now);
+                if (HuntMark* const mark = HuntMarkEntry(handle))
+                {
+                    mark->serviceSeen = false;
+                    mark->serviceMs = 0;
+                }
                 if (InterlockedDecrement(&g_HuntResumeLogBudget) >= 0)
-                    Log(L"[RTS] hunt resumed handle=0x%08X after what=%d\n", handle, currentWhat);
+                    Log(L"[RTS] hunt resumed handle=0x%08X after what=%d (service=%d)\n", handle, currentWhat,
+                        Policy::ServiceTailWhat(currentWhat) || currentWhat == RtsPlacement::kCmdStop ? 1 : 0);
             }
         }
 
         // ---- Hunt Buildings (the APC raid order, menu option 7) -------------
         constexpr ULONGLONG kBuildRaidCooldownMs = 4000;
-        uint32_t g_BuildRaidMarks[64] = {};
+        struct BuildRaidMarkEntry
+        {
+            uint32_t handle;
+            bool serviceSeen;
+            ULONGLONG serviceMs;
+        };
+        BuildRaidMarkEntry g_BuildRaidMarks[64] = {};
         int g_BuildRaidCount = 0;
         volatile long g_BuildRaidLogBudget = 64;
 
         bool BuildRaidMarked(uint32_t handle)
         {
             for (int i = 0; i < g_BuildRaidCount; ++i)
-                if (g_BuildRaidMarks[i] == handle)
+                if (g_BuildRaidMarks[i].handle == handle)
                     return true;
             return false;
+        }
+
+        BuildRaidMarkEntry* BuildRaidMarkEntryFor(uint32_t handle)
+        {
+            for (int i = 0; i < g_BuildRaidCount; ++i)
+                if (g_BuildRaidMarks[i].handle == handle)
+                    return &g_BuildRaidMarks[i];
+            return nullptr;
         }
 
         void BuildRaidMark(uint32_t handle, bool on)
         {
             for (int i = 0; i < g_BuildRaidCount; ++i)
             {
-                if (g_BuildRaidMarks[i] != handle)
+                if (g_BuildRaidMarks[i].handle != handle)
                     continue;
                 if (!on)
                 {
                     std::memmove(&g_BuildRaidMarks[i], &g_BuildRaidMarks[i + 1],
-                                 sizeof(uint32_t) * static_cast<size_t>(g_BuildRaidCount - i - 1));
+                                 sizeof(BuildRaidMarkEntry) * static_cast<size_t>(g_BuildRaidCount - i - 1));
                     --g_BuildRaidCount;
                 }
                 return;
@@ -3472,10 +3550,10 @@ namespace BZROpenShim::Hooks
             if (g_BuildRaidCount >= static_cast<int>(sizeof(g_BuildRaidMarks) / sizeof(g_BuildRaidMarks[0])))
             {
                 std::memmove(&g_BuildRaidMarks[1], &g_BuildRaidMarks[0],
-                             sizeof(uint32_t) * static_cast<size_t>(g_BuildRaidCount - 1));
+                             sizeof(BuildRaidMarkEntry) * static_cast<size_t>(g_BuildRaidCount - 1));
                 --g_BuildRaidCount;
             }
-            g_BuildRaidMarks[g_BuildRaidCount++] = handle;
+            g_BuildRaidMarks[g_BuildRaidCount++] = BuildRaidMarkEntry{ handle, false, 0 };
         }
 
         // Every marked APC that is idle looks for the nearest ENEMY base
@@ -3487,7 +3565,7 @@ namespace BZROpenShim::Hooks
         {
             for (int m = g_BuildRaidCount - 1; m >= 0; --m)
             {
-                const uint32_t handle = g_BuildRaidMarks[m];
+                const uint32_t handle = g_BuildRaidMarks[m].handle;
                 void* const obj = SafeGetObj(handle);
                 if (!obj)
                 {
@@ -3512,13 +3590,36 @@ namespace BZROpenShim::Hooks
                                  RtsPlacement::kRecordWhatOffset,
                              currentWhat))
                     continue;
-                if (Policy::HuntKeepClears(currentWhat))
+                if (Policy::ServiceTailWhat(currentWhat))
                 {
-                    BuildRaidMark(handle, false);
-                    continue;
+                    // A resupply trip pauses the raid; it resumes when the
+                    // trip ends (see the hunt keeper's rule).
+                    if (BuildRaidMarkEntry* const mark = BuildRaidMarkEntryFor(handle))
+                    {
+                        if (!mark->serviceSeen)
+                        {
+                            mark->serviceSeen = true;
+                            mark->serviceMs = now;
+                        }
+                        if (!Policy::HuntKeepResumeEligible(currentWhat, mark->serviceSeen, mark->serviceMs,
+                                                            now))
+                            continue;
+                    }
                 }
-                if (!Policy::HuntKeepResumes(currentWhat))
+                else if (Policy::HuntKeepClears(currentWhat))
+                {
+                    const BuildRaidMarkEntry* const mark = BuildRaidMarkEntryFor(handle);
+                    const bool serviceSeen = mark != nullptr && mark->serviceSeen;
+                    if (!(currentWhat == RtsPlacement::kCmdStop && serviceSeen))
+                    {
+                        BuildRaidMark(handle, false);
+                        continue;
+                    }
+                }
+                else if (!Policy::HuntKeepResumes(currentWhat))
+                {
                     continue; // engaged or on the move: leave it
+                }
                 int pending = 0;
                 ReadInt(reinterpret_cast<uintptr_t>(obj) + RtsPlacement::kPendingRecordOffset +
                             RtsPlacement::kRecordWhatOffset,
@@ -3568,6 +3669,11 @@ namespace BZROpenShim::Hooks
                 if (!SafeSetCommandObj(obj, Policy::kCmdAttack, best))
                     continue;
                 g_BuildRaidCooldown.Note(handle, now);
+                if (BuildRaidMarkEntry* const mark = BuildRaidMarkEntryFor(handle))
+                {
+                    mark->serviceSeen = false;
+                    mark->serviceMs = 0;
+                }
                 if (InterlockedDecrement(&g_BuildRaidLogBudget) >= 0)
                     Log(L"[RTS] building hunt handle=0x%08X -> enemy structure 0x%08X dist=%.0f\n", handle,
                         SafeGetHandle(best), bestDist);

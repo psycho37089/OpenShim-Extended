@@ -867,6 +867,24 @@ namespace
         Check(std::string(ScrapFullAlertSound('z')) == "avrecyvn.wav", "unknown nation: American scrap clip");
     }
 
+    void TestHuntServiceResume()
+    {
+        using namespace BZROpenShim::RtsCommandsPolicy;
+        // idle records resume immediately
+        Check(HuntKeepResumeEligible(0, false, 0, 1000), "idle what 0 resumes");
+        Check(HuntKeepResumeEligible(1, false, 0, 1000), "SELECT what 1 resumes");
+        // service tails need the grace period
+        Check(!HuntKeepResumeEligible(10, true, 1000, 5000), "10 too soon after service start");
+        Check(HuntKeepResumeEligible(10, true, 1000, 1000 + kHuntServiceGraceMs), "10 after grace resumes");
+        Check(HuntKeepResumeEligible(11, true, 0, kHuntServiceGraceMs), "11 after grace resumes");
+        Check(!HuntKeepResumeEligible(10, false, 0, 99999999), "10 without a stamp never resumes");
+        // non-service whats are not resumable through this path
+        Check(!HuntKeepResumeEligible(4, true, 0, 99999999), "attack what does not resume");
+        Check(!HuntKeepResumeEligible(20, true, 0, 99999999), "hunt what is not a resume");
+        Check(ServiceTailWhat(10) && ServiceTailWhat(11), "service tails are 10/11");
+        Check(!ServiceTailWhat(0) && !ServiceTailWhat(2) && !ServiceTailWhat(4), "others are not service tails");
+    }
+
     void TestHuntBuildings()
     {
         using namespace BZROpenShim::RtsCommandsPolicy;
@@ -1214,6 +1232,7 @@ int main()
     TestScrapFullAlert();
     TestAutoResupply();
     TestResupplyRoute();
+    TestHuntServiceResume();
     TestHuntBuildings();
     TestBuildAtNav();
     if (OpenShimTest::FailureCount() != 0)

@@ -828,6 +828,34 @@ namespace BZROpenShim
             return mode == kModeHuntBuildings;
         }
 
+        // After a service trip (Get Repair / Get Reload) the command record
+        // can stay on its tail (10/11) instead of clearing to idle, so the
+        // keeper would never see the unit idle and it parks at the depot.
+        // Service-tail whats count as resume-eligible once a grace period has
+        // passed since the tail was first seen (the pod flight takes seconds;
+        // the grace is an estimate, not shipped data, user ask 2026-12-17:
+        // "when they get more ammo and resupply ... return to hunt if hunt
+        // was their last order").
+        constexpr int kWhatGetRepair = 10;
+        constexpr int kWhatGetReload = 11;
+        constexpr uint64_t kHuntServiceGraceMs = 10000;
+
+        inline bool ServiceTailWhat(int what)
+        {
+            return what == kWhatGetRepair || what == kWhatGetReload;
+        }
+
+        // Resume decision: idle records resume immediately; a service tail
+        // resumes once it has lasted the grace period.
+        inline bool HuntKeepResumeEligible(int currentWhat, bool serviceSinceSet, uint64_t serviceMs, uint64_t now)
+        {
+            if (HuntKeepResumes(currentWhat))
+                return true;
+            if (!ServiceTailWhat(currentWhat))
+                return false;
+            return serviceSinceSet && now >= serviceMs + kHuntServiceGraceMs;
+        }
+
         inline bool HuntKeepClears(int what)
         {
             switch (what)
