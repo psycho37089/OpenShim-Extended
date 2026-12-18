@@ -101,6 +101,10 @@ namespace BZROpenShim::Hooks
         using FnCanCommand = bool(__thiscall*)(void* obj);
         using FnExecuteMode = bool(__thiscall*)(void* obj, int mode);
         using FnIntersect = void(__thiscall*)(void* merged, const void* other);
+        // Carrier::GetSelected (0x00417F90, row Carrier::GetSelected): the
+        // ModeList's active-slot getter, [this+0x30]. ControlPanel::Render's
+        // pick computation calls it on the merged list after the merge.
+        using FnGetSelected = int(__thiscall*)(void* merged);
         using FnDispatchMode = bool(__thiscall*)(void* panel, int mode);
         using FnBroadcastObj = void(__thiscall*)(void* panel, int what, void* target);
         using FnSetCommandObj = void(__thiscall*)(void* obj, int what, void* target);
@@ -201,6 +205,7 @@ namespace BZROpenShim::Hooks
         constexpr size_t kClassMaxSlotOffset = 0x140;
         // Call-site rows: the E8 is this far into each row.
         constexpr uint32_t kMergeCallOffset = 0xD;
+        constexpr uint32_t kMergePickCallOffset = 0xC; // Carrier::GetSelected call, 0x004A2E46
         constexpr uint32_t kDispatchCallOffset = 0xD;
         constexpr uint32_t kDefendClickCallOffset = 0x14;
         constexpr uint32_t kDefendClickResumeOffset = 0x9C; // the row's `jmp` target, 0x004A5141
@@ -280,6 +285,8 @@ namespace BZROpenShim::Hooks
         uint32_t g_ObjectListGlobal = 0;
         // Menu parts.
         uint32_t g_MergeRowAddr = 0;
+        uint32_t g_MergePickRowAddr = 0;
+        uint32_t g_GetSelectedAddr = 0;
         uint32_t g_IntersectAddr = 0;
         uint32_t g_DispatchRowAddr = 0;
         uint32_t g_DispatchAddr = 0;
@@ -340,6 +347,7 @@ namespace BZROpenShim::Hooks
 
         FnGetObj g_FnGetObj = nullptr;
         FnIntersect g_FnIntersect = nullptr;
+        FnGetSelected g_FnGetSelected = nullptr;
         FnDispatchMode g_FnDispatch = nullptr;
         FnBroadcastObj g_FnBroadcastObj = nullptr;
         FnSetCommandObj g_FnSetCommandObj = nullptr;
@@ -413,6 +421,7 @@ namespace BZROpenShim::Hooks
         // Part readiness (patch thread, then read-only).
         bool g_SharedReady = false;
         bool g_MergeReady = false;
+        bool g_MergePickReady = false;
         bool g_DispatchReady = false;
         bool g_BroadcastReady = false;
         bool g_TargetReady = false;
@@ -1022,6 +1031,22 @@ namespace BZROpenShim::Hooks
             Policy::SmartIntersect(a, b, smart);
             WriteBytes(reinterpret_cast<uintptr_t>(merged), &a, sizeof(a));
             StampHuntBuildingsMenu(merged);
+        }
+
+        // Entered in place of `call Carrier::GetSelected` at 0x004A2E46
+        // (thiscall: ecx = the merged list at ControlPanel +0x113C). The stock
+        // merge loop runs ModeList::Intersect - and with it MergeHook - only
+        // for the 2nd..nth selected unit, so with ONE unit selected the merged
+        // list is a verbatim copy of that unit's menu and no stamp would run.
+        // This call sits in the block both merge branches fall into, before
+        // the display rows are built from the list, so the entry is present
+        // for a single selected APC too. Returns the original's active slot
+        // for the pick computation that follows.
+        int __fastcall MergePickHook(void* merged, void*)
+        {
+            const int selected = g_FnGetSelected ? g_FnGetSelected(merged) : -1;
+            StampHuntBuildingsMenu(merged);
+            return selected;
         }
 
         struct PendingOrder
@@ -4205,6 +4230,7 @@ namespace BZROpenShim::Hooks
         {
 #if defined(_M_IX86)
             static bool s_mergeBound = false;
+            static bool s_pickBound = false;
             static bool s_dispatchBound = false;
             static bool s_broadcastBound = false;
             static bool s_holdMenuBound = false;
@@ -4228,6 +4254,30 @@ namespace BZROpenShim::Hooks
                 g_MergeReady = RedirectCall(g_MergeRowAddr + kMergeCallOffset,
                                             reinterpret_cast<const void*>(&MergeHook), g_IntersectAddr,
                                             "ControlPanel::Render/ModeList merge (rts)") != 0;
+            // The Hunt Buildings stamp needs one more site: MergeHook only
+            // runs for the 2nd..nth selected unit, so a single selected APC
+            // never got the entry. The pick computation both merge branches
+            // fall into (Carrier::GetSelected of the merged list) runs for
+            // every selection size, before the display rows are copied from
+            // the list - stamp there. Bound separately on purpose: an older
+            // patches.json without this row must not disable the merge rows
+            // above (BindEngineRows is all or nothing).
+            if (!s_pickBound)
+            {
+                const HookEngine::EngineRow rows[] = {
+                    { "ControlPanelUnitMenuPickCall", &g_MergePickRowAddr },
+                    { "Carrier::GetSelected", &g_GetSelectedAddr },
+                };
+                if (HookEngine::BindEngineRows("RTS hunt buildings pick", rows))
+                {
+                    s_pickBound = true;
+                    g_FnGetSelected = reinterpret_cast<FnGetSelected>(g_GetSelectedAddr);
+                }
+            }
+            if (s_pickBound && !g_MergePickReady)
+                g_MergePickReady = RedirectCall(g_MergePickRowAddr + kMergePickCallOffset,
+                                                reinterpret_cast<const void*>(&MergePickHook), g_GetSelectedAddr,
+                                                "ControlPanel::Render/pick selected (rts)") != 0;
             if (!s_dispatchBound)
             {
                 const HookEngine::EngineRow rows[] = {
@@ -4807,10 +4857,11 @@ namespace BZROpenShim::Hooks
         if (all || s_attempts >= kMaxInstallAttempts)
         {
             s_done = true;
-            Log(L"[RTS] install %hs after %d attempt(s): merge %hs, dispatch %hs, Defend target %hs, target %hs, "
+            Log(L"[RTS] install %hs after %d attempt(s): merge %hs, hunt stamp %hs, dispatch %hs, Defend target %hs, target %hs, "
                 L"area %hs, hold %hs, Shift+Defend click %hs, label %hs, Build at Nav %hs, idle %hs, ammo/scrap alerts %hs, "
                 L"follow %hs, drag box %hs, menu keys %hs, person orders %hs, gun tower orders %hs\n",
-                all ? "complete" : "gave up", s_attempts, g_MergeReady ? "yes" : "no", g_DispatchReady ? "yes" : "no",
+                all ? "complete" : "gave up", s_attempts, g_MergeReady ? "yes" : "no",
+                g_MergePickReady ? "yes" : "no", g_DispatchReady ? "yes" : "no",
                 g_BroadcastReady ? "yes" : "no", g_TargetReady ? "yes" : "no", g_AreaReady ? "yes" : "no",
                 HoldHooksReady() ? "yes" : "no", g_HoldClickReady ? "yes" : "no", g_LabelReady ? "yes" : "no",
                 BuildNavPartsReady() ? "yes" : "no", g_IdleReady ? "yes" : "no", g_AlertsReady ? "yes" : "no",

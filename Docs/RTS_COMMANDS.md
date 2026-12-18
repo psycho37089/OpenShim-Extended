@@ -364,6 +364,10 @@ Player and AI teams alike; every non-deployed unit may flee under fire
     rule as the hunt keeper (Stop/Follow/Formation/Patrol), plus deployment
     or death. The menu entry shows while the selection holds an APC and
     clears itself otherwise, never touching a cloak craft's stock slot 7.
+    The stamp runs from two call sites - the menu merge (only reached with
+    two or more selected units) and the pick computation after it at
+    0x004A2E46 (every selection size; added 2026-12-17, when a single
+    selected APC had shown no entry) - so one selected APC offers it too.
     The scan runs for every real team; the AI's own raiding stays with its
     planner. Log: `[RTS] hunt buildings: N APC(s) marked`, `[RTS] building
     hunt handle=0x... -> enemy structure 0x... dist=...`.
