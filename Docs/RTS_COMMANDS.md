@@ -338,6 +338,16 @@ Player and AI teams alike; every non-deployed unit may flee under fire
     All real teams, player and AI alike; units already attacking are left
     alone; 10 s re-order cooldown. Log:
     `[RTS] deployed howitzer engage handle=... target=... dist=...`.
+  - **Hunt resumes after resupply** (folded into `RtsHuntKeeper`, 2026-12-17,
+    user ask: "when they get more ammo and resupply ... return to hunt if hunt
+    was their last order"). The engine ends a Get Repair / Get Reload trip by
+    writing Stop (2), which the keeper used to read as the player parking the
+    unit, and the service tails (what 10/11) never count as idle - so an APC
+    sent for ammo stopped hunting for good. Marks now remember the service
+    sighting: the first Stop after a service trip resumes the hunt, and a
+    service tail lasting past the 10 s grace resumes too (grace is an
+    estimate - the pod flight takes seconds). The APC raid order gets the same
+    rule; `[RTS] hunt resumed ... (service=1)` marks the service resumes.
   - **Hunt Buildings** (`RtsHuntBuildings`, default ON; 2026-12-17, user ask:
     "add a hunt option for APC's to look for buildings in the map and the
     option should be 7 like the others"). The APC's unit menu carries one
