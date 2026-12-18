@@ -338,6 +338,21 @@ Player and AI teams alike; every non-deployed unit may flee under fire
     All real teams, player and AI alike; units already attacking are left
     alone; 10 s re-order cooldown. Log:
     `[RTS] deployed howitzer engage handle=... target=... dist=...`.
+  - **Hunt Buildings** (`RtsHuntBuildings`, default ON; 2026-12-17, user ask:
+    "add a hunt option for APC's to look for buildings in the map and the
+    option should be 7 like the others"). The APC's unit menu carries one
+    extra entry in the free slot 7 (labelled **Hunt Buildings**, stock mode
+    id 12 - no craft menu shows it and it opens no submenu). A pick marks
+    every selected APC; the 2 s scan then sends each marked APC to the
+    **nearest enemy base structure anywhere on the map** and attacks it.
+    When the structure dies the next pass sends it to the next one, so the
+    raid keeps rolling until an explicit stance clears it - the same release
+    rule as the hunt keeper (Stop/Follow/Formation/Patrol), plus deployment
+    or death. The menu entry shows while the selection holds an APC and
+    clears itself otherwise, never touching a cloak craft's stock slot 7.
+    The scan runs for every real team; the AI's own raiding stays with its
+    planner. Log: `[RTS] hunt buildings: N APC(s) marked`, `[RTS] building
+    hunt handle=0x... -> enemy structure 0x... dist=...`.
   - **Hunt keeper** (`RtsHuntKeeper`, default ON; 2026-12-16 night, user ask:
     "units sent to hunt must keep hunting - they attack and stop after the
     engagement"): a non-deployed armed unit observed on the targetless Hunt

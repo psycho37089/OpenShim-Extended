@@ -401,6 +401,8 @@ namespace BZROpenShim::Hooks
         bool g_AirborneEngageEnabled = false;
         bool g_HowitzerAutoFireEnabled = false;
         bool g_HuntKeeperEnabled = false;
+        bool g_HuntBuildingsEnabled = false;
+        std::atomic<bool> g_HuntBuildingsActive{ false };
         bool g_AmmoAlertEnabled = false;
         bool g_ScrapAlertEnabled = false;
         bool g_FollowEnabled = false;
@@ -944,6 +946,58 @@ namespace BZROpenShim::Hooks
 
         // ---- the command menu: merge, dispatch, Defend target ----------------
 
+        // Stamps (or clears) the Hunt Buildings entry in the panel's merged
+        // ModeList while the selection holds an APC. Runs from MergeHook, so
+        // the entry is present every render the stock fill would otherwise
+        // erase it.
+        volatile long g_HuntBuildingsMenuLogBudget = 8;
+        bool g_HuntBuildingsMenuShown = false;
+
+        void StampHuntBuildingsMenu(void* merged)
+        {
+            if (!g_HuntBuildingsActive.load(std::memory_order_acquire))
+                return;
+            if (reinterpret_cast<uintptr_t>(merged) != g_ControlPanelAddr + kMergedModeListOffset)
+                return;
+            uint32_t handles[Policy::kSelectCapacity];
+            const int count = ReadSelection(handles);
+            bool any = false;
+            for (int i = 0; i < count && !any; ++i)
+            {
+                void* const obj = SafeGetObj(handles[i]);
+                if (!obj)
+                    continue;
+                RttiNameBuffer name;
+                any = Policy::IsHuntBuildingsUnit(RttiName(obj, name));
+            }
+            int32_t modes[Policy::kModeSlots] = {};
+            uint32_t mask = 0;
+            __try
+            {
+                std::memcpy(modes, merged, sizeof(modes));
+                std::memcpy(&mask, static_cast<uint8_t*>(merged) + sizeof(modes), sizeof(mask));
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return;
+            }
+            const int32_t before = modes[Policy::kSlotHuntBuildings];
+            const uint32_t maskBefore = mask;
+            Policy::StampHuntBuildingsEntry(modes, mask, any);
+            if (modes[Policy::kSlotHuntBuildings] != before)
+                WriteBytes(reinterpret_cast<uintptr_t>(merged) + Policy::kSlotHuntBuildings * 4,
+                           &modes[Policy::kSlotHuntBuildings], sizeof(int32_t));
+            if (mask != maskBefore)
+                WriteBytes(reinterpret_cast<uintptr_t>(merged) + sizeof(modes), &mask, sizeof(mask));
+            if (any != g_HuntBuildingsMenuShown)
+            {
+                g_HuntBuildingsMenuShown = any;
+                if (InterlockedDecrement(&g_HuntBuildingsMenuLogBudget) >= 0)
+                    Log(L"[RTS] hunt buildings entry %hs (APCs in selection=%d)\n", any ? "shown" : "hidden",
+                        count);
+            }
+        }
+
         // Entered in place of `call ModeList::Intersect` at 0x004A2E33 (thiscall:
         // ecx = the merged list at ControlPanel +0x113C, one stack argument).
         void __fastcall MergeHook(void* merged, void*, const void* other)
@@ -953,6 +1007,7 @@ namespace BZROpenShim::Hooks
                 reinterpret_cast<uintptr_t>(merged) != g_ControlPanelAddr + kMergedModeListOffset)
             {
                 g_FnIntersect(merged, other);
+                StampHuntBuildingsMenu(merged);
                 return;
             }
             Policy::ModeList a;
@@ -961,10 +1016,12 @@ namespace BZROpenShim::Hooks
                 !ReadBytes(reinterpret_cast<uintptr_t>(other), &b, sizeof(b)))
             {
                 g_FnIntersect(merged, other);
+                StampHuntBuildingsMenu(merged);
                 return;
             }
             Policy::SmartIntersect(a, b, smart);
             WriteBytes(reinterpret_cast<uintptr_t>(merged), &a, sizeof(a));
+            StampHuntBuildingsMenu(merged);
         }
 
         struct PendingOrder
@@ -1002,6 +1059,11 @@ namespace BZROpenShim::Hooks
                 }
             }
         }
+
+        // forward declarations: the APC raid order (defined below ScanIdleAlerts)
+        bool BuildRaidMarked(uint32_t handle);
+        void BuildRaidMark(uint32_t handle, bool on);
+        void ScanHuntBuildings(size_t n, void* user, ULONGLONG now);
 
         // Entered in place of `call ControlPanel::DispatchMode` at 0x004A512A
         // (thiscall: ecx = panel, the chosen mode). A smart mode goes only to
@@ -1078,6 +1140,29 @@ namespace BZROpenShim::Hooks
                     NoteRtsOrderQueuePlainOrder(sentHandles, sentCount);
                 }
                 return true;
+            }
+            if (mode == Policy::kModeHuntBuildings)
+            {
+                // The APC raid order (menu option 7). Marks the selected APCs;
+                // the scan pass sends them to enemy structures on its next run.
+                int marked = 0;
+                uint32_t markedHandles[Policy::kSelectCapacity];
+                for (int i = 0; i < n; ++i)
+                {
+                    void* const obj = SafeGetObj(handles[i]);
+                    if (!obj || !SafeCanCommand(obj))
+                        continue;
+                    RttiNameBuffer name;
+                    if (!Policy::IsHuntBuildingsUnit(RttiName(obj, name)))
+                        continue;
+                    BuildRaidMark(handles[i], true);
+                    markedHandles[marked++] = handles[i];
+                }
+                PingMenuOrder(handles, n, before, haveBefore);
+                if (marked > 0)
+                    NoteRtsOrderQueuePlainOrder(markedHandles, marked);
+                LogBudgeted(L"[RTS] hunt buildings: %d APC(s) marked\n", marked);
+                return true; // consumed either way
             }
             const unsigned smart = g_SmartMask.load(std::memory_order_acquire);
             if (!Policy::IsSmartMode(mode, smart))
@@ -1926,6 +2011,19 @@ namespace BZROpenShim::Hooks
                     return stock;
                 }
             }
+            if (Policy::ShowHuntBuildingsLabel(mode))
+            {
+                try
+                {
+                    const char* const text =
+                        ShimText("openshim_ui:rts_hunt_buildings_label", "Hunt Buildings");
+                    return text && text[0] ? text : stock;
+                }
+                catch (...)
+                {
+                    return stock;
+                }
+            }
             if (mode == Policy::kModeGoToNav)
             {
                 if (!Policy::ShowBuildAtNavLabel(g_BuildNavActive.load(std::memory_order_acquire), mode,
@@ -2469,6 +2567,7 @@ namespace BZROpenShim::Hooks
         ResupplyCooldown g_AirborneCooldown;
         ResupplyCooldown g_HowitzerCooldown;
         ResupplyCooldown g_HuntResumeCooldown;
+        ResupplyCooldown g_BuildRaidCooldown;
         long g_ResupplyLogBudget = 0;
 
         // ---- resupply v2 helpers (2026-12-12) --------------------------------
@@ -3340,6 +3439,141 @@ namespace BZROpenShim::Hooks
             }
         }
 
+        // ---- Hunt Buildings (the APC raid order, menu option 7) -------------
+        constexpr ULONGLONG kBuildRaidCooldownMs = 4000;
+        uint32_t g_BuildRaidMarks[64] = {};
+        int g_BuildRaidCount = 0;
+        volatile long g_BuildRaidLogBudget = 64;
+
+        bool BuildRaidMarked(uint32_t handle)
+        {
+            for (int i = 0; i < g_BuildRaidCount; ++i)
+                if (g_BuildRaidMarks[i] == handle)
+                    return true;
+            return false;
+        }
+
+        void BuildRaidMark(uint32_t handle, bool on)
+        {
+            for (int i = 0; i < g_BuildRaidCount; ++i)
+            {
+                if (g_BuildRaidMarks[i] != handle)
+                    continue;
+                if (!on)
+                {
+                    std::memmove(&g_BuildRaidMarks[i], &g_BuildRaidMarks[i + 1],
+                                 sizeof(uint32_t) * static_cast<size_t>(g_BuildRaidCount - i - 1));
+                    --g_BuildRaidCount;
+                }
+                return;
+            }
+            if (!on)
+                return;
+            if (g_BuildRaidCount >= static_cast<int>(sizeof(g_BuildRaidMarks) / sizeof(g_BuildRaidMarks[0])))
+            {
+                std::memmove(&g_BuildRaidMarks[1], &g_BuildRaidMarks[0],
+                             sizeof(uint32_t) * static_cast<size_t>(g_BuildRaidCount - 1));
+                --g_BuildRaidCount;
+            }
+            g_BuildRaidMarks[g_BuildRaidCount++] = handle;
+        }
+
+        // Every marked APC that is idle looks for the nearest ENEMY base
+        // structure ANYWHERE on the map and takes an attack order on it; when
+        // the structure dies the next pass sends it to the next one. Explicit
+        // stances (Stop/Follow/Formation/Patrol) and deployment clear the mark,
+        // matching the hunt keeper. Real teams only, player and AI alike.
+        void ScanHuntBuildings(size_t n, void* user, ULONGLONG now)
+        {
+            for (int m = g_BuildRaidCount - 1; m >= 0; --m)
+            {
+                const uint32_t handle = g_BuildRaidMarks[m];
+                void* const obj = SafeGetObj(handle);
+                if (!obj)
+                {
+                    BuildRaidMark(handle, false);
+                    continue;
+                }
+                RttiNameBuffer name;
+                if (!Policy::IsHuntBuildingsUnit(RttiName(obj, name)) || !SafeCanCommand(obj))
+                {
+                    BuildRaidMark(handle, false);
+                    continue;
+                }
+                int32_t deployState = 0;
+                if (ReadInt(reinterpret_cast<uintptr_t>(obj) + kCraftDeployState, deployState) &&
+                    deployState == kDeployed)
+                {
+                    BuildRaidMark(handle, false); // a deployed craft holds its ground
+                    continue;
+                }
+                int currentWhat = 0;
+                if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + RtsPlacement::kCurrentRecordOffset +
+                                 RtsPlacement::kRecordWhatOffset,
+                             currentWhat))
+                    continue;
+                if (Policy::HuntKeepClears(currentWhat))
+                {
+                    BuildRaidMark(handle, false);
+                    continue;
+                }
+                if (!Policy::HuntKeepResumes(currentWhat))
+                    continue; // engaged or on the move: leave it
+                int pending = 0;
+                ReadInt(reinterpret_cast<uintptr_t>(obj) + RtsPlacement::kPendingRecordOffset +
+                            RtsPlacement::kRecordWhatOffset,
+                        pending);
+                if (!Policy::HuntKeepResumes(pending))
+                    continue; // a queued order is about to run
+                if (!g_BuildRaidCooldown.Ready(handle, now, kBuildRaidCooldownMs))
+                    continue;
+                float ux = 0.0f, uy = 0.0f, uz = 0.0f;
+                if (!SafeReadObjectPosition(obj, ux, uy, uz))
+                    continue;
+                int ownTeam = 0;
+                if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + kGameObjectActualTeamOffset, ownTeam))
+                    continue;
+                void* best = nullptr;
+                float bestSq = 0.0f;
+                float bestDist = 0.0f;
+                for (size_t i = 0; i < n; ++i)
+                {
+                    void* const other = g_ObjectScratch[i];
+                    if (!other || other == obj)
+                        continue;
+                    int team = 0;
+                    if (!ReadInt(reinterpret_cast<uintptr_t>(other) + kGameObjectActualTeamOffset, team) ||
+                        team < 1 || team == ownTeam)
+                        continue;
+                    const uintptr_t vtable =
+                        reinterpret_cast<uintptr_t>(ReadPtr(reinterpret_cast<uintptr_t>(other)));
+                    RttiNameBuffer otherName;
+                    if (!vtable ||
+                        !Policy::IsBaseStructure(VtableDerivesFrom(vtable, ".?AVBuilding@@"),
+                                                 RttiName(other, otherName)))
+                        continue;
+                    float ox = 0.0f, oy = 0.0f, oz = 0.0f;
+                    if (!SafeReadObjectPosition(other, ox, oy, oz))
+                        continue;
+                    const float dx = ox - ux, dy = oy - uy, dz = oz - uz;
+                    const float dSq = dx * dx + dy * dy + dz * dz;
+                    if (best && dSq >= bestSq)
+                        continue;
+                    best = other;
+                    bestSq = dSq;
+                    bestDist = dSq > 0.0f ? static_cast<float>(std::sqrt(static_cast<double>(dSq))) : 0.0f;
+                }
+                if (!best)
+                    continue; // no enemy structures left on the map: keep looking
+                if (!SafeSetCommandObj(obj, Policy::kCmdAttack, best))
+                    continue;
+                g_BuildRaidCooldown.Note(handle, now);
+                if (InterlockedDecrement(&g_BuildRaidLogBudget) >= 0)
+                    Log(L"[RTS] building hunt handle=0x%08X -> enemy structure 0x%08X dist=%.0f\n", handle,
+                        SafeGetHandle(best), bestDist);
+            }
+        }
+
         void ScanIdleAlerts()
         {
             const bool idleOn = g_IdleAlertActive.load(std::memory_order_acquire);
@@ -3349,7 +3583,9 @@ namespace BZROpenShim::Hooks
             const bool airborneOn = g_AirborneEngageActive.load(std::memory_order_acquire);
             const bool howitzerOn = g_HowitzerAutoFireActive.load(std::memory_order_acquire);
             const bool huntOn = g_HuntKeeperActive.load(std::memory_order_acquire);
-            if (!idleOn && !ammoOn && !scrapOn && !resupplyOn && !airborneOn && !howitzerOn && !huntOn)
+            const bool buildRaidOn = g_HuntBuildingsActive.load(std::memory_order_acquire);
+            if (!idleOn && !ammoOn && !scrapOn && !resupplyOn && !airborneOn && !howitzerOn && !huntOn &&
+                !buildRaidOn)
                 return;
             const ULONGLONG now = GetTickCount64();
             if (now - g_IdleLastScanMs < kIdleScanIntervalMs)
@@ -3360,7 +3596,7 @@ namespace BZROpenShim::Hooks
             void* const user = UserObject();
             if (scrapOn)
                 ScanScrapAlert(user, now);
-            if (!idleOn && !ammoOn && !resupplyOn && !airborneOn && !howitzerOn && !huntOn)
+            if (!idleOn && !ammoOn && !resupplyOn && !airborneOn && !howitzerOn && !huntOn && !buildRaidOn)
                 return;
             const size_t n = SnapshotObjects(g_ObjectScratch, kMaxObjects);
             if (n == 0)
@@ -3418,6 +3654,8 @@ namespace BZROpenShim::Hooks
                 ScanDeployedHowitzers(n, user, now);
             if (huntOn)
                 ScanHuntKeeper(n, user, now);
+            if (buildRaidOn)
+                ScanHuntBuildings(n, user, now);
         }
 
         // The console's own number-key consumer, entered in place of
@@ -4401,6 +4639,9 @@ namespace BZROpenShim::Hooks
         g_HowitzerAutoFireEnabled = ReadBoolOption("RtsHowitzerAutoFire", true);
         // Default ON: direct user ask (2026-12-16 night, hunt must persist).
         g_HuntKeeperEnabled = ReadBoolOption("RtsHuntKeeper", true);
+        // Default ON: direct user ask (2026-12-17: "add a hunt option for
+        // APC's to look for buildings in the map... option 7 like the others").
+        g_HuntBuildingsEnabled = ReadBoolOption("RtsHuntBuildings", true);
         std::string hold;
         g_HoldMode = Policy::kHoldOff;
         if (TryGetUserConfigString("Gameplay", "RtsHold", hold) && !hold.empty())
@@ -4410,7 +4651,7 @@ namespace BZROpenShim::Hooks
             Log(L"[RTS] Baseline RtsRemoteTarget=%hs RtsSmartCommandMenu=%hs RtsSmartRepairReload=%hs "
                 L"RtsAreaSelect=%hs RtsHold=%d RtsBuildAtNav=%hs RtsIdleUnitAlert=%hs RtsAmmoAlert=%hs "
                 L"RtsScrapFullAlert=%hs RtsAutoResupply=%d RtsFollowCamera=%hs RtsPersonOrders=%hs RtsGunTowerOrders=%hs "
-                L"RtsAirborneEngage=%hs RtsHowitzerAutoFire=%hs RtsHuntKeeper=%hs\n",
+                L"RtsAirborneEngage=%hs RtsHowitzerAutoFire=%hs RtsHuntKeeper=%hs RtsHuntBuildings=%hs\n",
                 g_TargetEnabled ? "yes" : "no", g_SmartMenuEnabled ? "yes" : "no", g_SmartRepairEnabled ? "yes" : "no",
                 g_AreaEnabled ? "yes" : "no", g_HoldMode, g_BuildNavEnabled ? "yes" : "no",
                 g_IdleAlertEnabled ? "yes" : "no", g_AmmoAlertEnabled ? "yes" : "no",
@@ -4418,7 +4659,7 @@ namespace BZROpenShim::Hooks
                 g_FollowEnabled ? "yes" : "no",
                 g_PersonOrdersEnabled ? "yes" : "no", g_GunTowerOrdersEnabled ? "yes" : "no",
                 g_AirborneEngageEnabled ? "yes" : "no", g_HowitzerAutoFireEnabled ? "yes" : "no",
-                g_HuntKeeperEnabled ? "yes" : "no");
+                g_HuntKeeperEnabled ? "yes" : "no", g_HuntBuildingsEnabled ? "yes" : "no");
         g_ConfigRead = true;
         RefreshRtsCommandsState();
     }
@@ -4537,6 +4778,8 @@ namespace BZROpenShim::Hooks
         g_HowitzerAutoFireActive.store(howitzerFire, std::memory_order_release);
         const bool huntKeep = g_HuntKeeperEnabled && g_SharedReady && g_AlertsReady && sp;
         g_HuntKeeperActive.store(huntKeep, std::memory_order_release);
+        const bool buildRaid = g_HuntBuildingsEnabled && g_SharedReady && g_AlertsReady && sp;
+        g_HuntBuildingsActive.store(buildRaid, std::memory_order_release);
         static volatile long s_airborneState = -1;
         const long airborneState = (g_AirborneEngageEnabled ? 1 : 0) | (sp ? 2 : 0) |
                                    ((g_SharedReady && g_AlertsReady) ? 4 : 0);

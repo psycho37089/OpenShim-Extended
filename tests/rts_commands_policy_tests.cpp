@@ -867,6 +867,39 @@ namespace
         Check(std::string(ScrapFullAlertSound('z')) == "avrecyvn.wav", "unknown nation: American scrap clip");
     }
 
+    void TestHuntBuildings()
+    {
+        using namespace BZROpenShim::RtsCommandsPolicy;
+        int32_t modes[kModeSlots] = {};
+        modes[0] = kModeGoTo;
+        modes[kSlotHuntBuildings] = 0x18; // a cloak craft's stock slot
+        uint32_t mask = 0;
+        StampHuntBuildingsEntry(modes, mask, true);
+        Check(modes[kSlotHuntBuildings] == kModeHuntBuildings, "the raid entry stamps slot 7");
+        Check((mask & (1u << kSlotHuntBuildings)) != 0, "the raid entry enables its slot");
+        Check(modes[0] == kModeGoTo, "stamping leaves other slots alone");
+        StampHuntBuildingsEntry(modes, mask, false);
+        Check(modes[kSlotHuntBuildings] == 0, "clearing removes the raid entry");
+        Check((mask & (1u << kSlotHuntBuildings)) == 0, "clearing disables the slot");
+
+        int32_t cloak[kModeSlots] = {};
+        cloak[kSlotHuntBuildings] = 0x18;
+        uint32_t cloakMask = 0;
+        StampHuntBuildingsEntry(cloak, cloakMask, false);
+        Check(cloak[kSlotHuntBuildings] == 0x18, "clearing never touches a cloak entry");
+
+        Check(IsHuntBuildingsUnit(".?AVAPC@@"), "the APC class takes the raid order");
+        Check(!IsHuntBuildingsUnit(".?AVWingman@@") && !IsHuntBuildingsUnit(".?AVWalker@@"),
+              "other combat craft do not");
+        Check(!IsHuntBuildingsUnit(nullptr), "null rtti is not an APC");
+        Check(ShowHuntBuildingsLabel(kModeHuntBuildings), "the raid mode carries its label");
+        Check(!ShowHuntBuildingsLabel(kModeAttack) && !ShowHuntBuildingsLabel(kModeHunt),
+              "stock modes keep their stock labels");
+        Check(kModeHuntBuildings != kModeHunt && kModeHuntBuildings != kModeAttack &&
+                  kModeHuntBuildings != kModeGoTo && kModeHuntBuildings != kModeGoToNav,
+              "the raid mode never collides with a stock mode in use");
+    }
+
     void TestBuildAtNav()
     {
         const uint32_t cls = 0x0A1B2C30u;
@@ -1181,6 +1214,7 @@ int main()
     TestScrapFullAlert();
     TestAutoResupply();
     TestResupplyRoute();
+    TestHuntBuildings();
     TestBuildAtNav();
     if (OpenShimTest::FailureCount() != 0)
     {

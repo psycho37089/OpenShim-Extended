@@ -791,6 +791,43 @@ namespace BZROpenShim
             return what == kCmdNone || what == 1;
         }
 
+        // ---- Hunt Buildings (the APC raid order, menu option 7) -------------
+        // Reuses stock mode id 12 (no craft menu shows it; ControlPanel::Render
+        // opens a submenu only for 10, 0xE and 0x11) and the free menu slot 7
+        // (the MRU class uses 7-9 on its own class only). The entry is offered
+        // while the selection holds an APC; the pick marks the APCs and the
+        // scan sends each to the nearest ENEMY base structure anywhere on the
+        // map, again and again, until an explicit stance clears the mark.
+        constexpr int kModeHuntBuildings = 12;
+        constexpr int kSlotHuntBuildings = 7;
+
+        inline bool IsHuntBuildingsUnit(const char* rttiName)
+        {
+            return rttiName != nullptr && std::strcmp(rttiName, ".?AVAPC@@") == 0;
+        }
+
+        // Shows/clears the entry in a stock ModeList (int32 modes[kModeSlots] +
+        // mask). Clearing removes only our own mode so a cloak craft's slot-7
+        // Cloak/Decloak is never disturbed.
+        inline void StampHuntBuildingsEntry(int32_t (&modes)[kModeSlots], uint32_t& enableMask, bool show)
+        {
+            if (show)
+            {
+                modes[kSlotHuntBuildings] = kModeHuntBuildings;
+                enableMask |= (1u << kSlotHuntBuildings);
+            }
+            else if (modes[kSlotHuntBuildings] == kModeHuntBuildings)
+            {
+                modes[kSlotHuntBuildings] = 0;
+                enableMask &= ~(1u << kSlotHuntBuildings);
+            }
+        }
+
+        inline bool ShowHuntBuildingsLabel(int mode)
+        {
+            return mode == kModeHuntBuildings;
+        }
+
         inline bool HuntKeepClears(int what)
         {
             switch (what)

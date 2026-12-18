@@ -3667,6 +3667,12 @@ RtsHowitzerAutoFire = 1
 ;
 ; Accepted: boolean. Default: ON.
 RtsHuntKeeper = 1
+; Hunt Buildings: the APC raid order. While an APC is selected the unit menu
+; carries one extra entry (the free slot 7, labelled Hunt Buildings); the pick
+; marks the APC and it keeps attacking the nearest ENEMY base structure
+; anywhere on the map until an explicit stance (Stop/Follow/Formation/Patrol)
+; clears it, the same release rule as the hunt keeper. Default ON.
+RtsHuntBuildings = 1
 
 ; Build at Nav. With a building picked on a selected Construction Rig, the
 ; unit menu's Go To Nav entry reads "Build at Nav"; picking a nav checks the
