@@ -157,6 +157,10 @@ namespace BZROpenShim::Hooks
         // only when the craft gate is NOT the reason this answered - the two
         // flags stay independent so either can be on alone.
         std::atomic<bool> g_BuildingsActive{ false };
+        // Parked (off-page) producers per single-slot class 1-4, refreshed by
+        // the producer slot sweep; the category row label reads it ("Factory
+        // +2" while two more sit parked). Game-thread only.
+        int g_ParkedProducerCount[5] = {};
         std::atomic<bool> g_MemberActive{ false };
         std::atomic<bool> g_SelectAllActive{ false };
         std::atomic<bool> g_LabelActive{ false };
@@ -846,10 +850,15 @@ namespace BZROpenShim::Hooks
                     if (!LiveObjectGate::IsArenaSlotLive(vtable, mainBase, sequence))
                         continue;
                     const int teamSlot = *reinterpret_cast<const int*>(slot + kObjTeamSlotOffset);
-                    if (teamSlot != -1)
-                        continue;
                     void* const obj = const_cast<uint8_t*>(slot);
                     const bool producerItem = AutoGroupPolicy::IsProducerCategoryItem(item);
+                    // Crafts park at -1; a producer's overflow is parked at -1
+                    // or at the slot-0 value the producer sweep hands it, so
+                    // the category key appends it either way (2026-12-17
+                    // evening: the key selected only the slotted producer
+                    // because this filter skipped the slot-0 ones).
+                    if (teamSlot != -1 && !(producerItem && teamSlot == 0))
+                        continue;
                     if (!IsPlayerTeam(obj) || !IsCraft(obj))
                         continue;
                     // Producers join the list even when the stock command
@@ -924,6 +933,37 @@ namespace BZROpenShim::Hooks
             if (!ReadInt(base + kSelectNumOffset, selectNum) || !ReadInt(base + kCurrentItemOffset, currentItem) ||
                 !ReadBytes(g_CmdMultiAddr, &multi, 1))
                 return stock;
+            // Producer rows enumerate their off-page copies: "Factory +2"
+            // while two more factories sit parked (page 2 / clickable). The
+            // 1 s producer sweep refreshes the counts.
+            if (AutoGroupPolicy::IsProducerCategoryItem(item) &&
+                g_BuildingsActive.load(std::memory_order_acquire))
+            {
+                const int producerSlot = AutoGroupPolicy::ProducerCategorySlot(item);
+                const int extras = (producerSlot >= 1 && producerSlot <= 4) ? g_ParkedProducerCount[producerSlot] : 0;
+                const int idx = item - AutoGroupPolicy::kProducerItemFirst;
+                static constexpr int kProducerLabelItems = 4;
+                static char s_producerSource[kProducerLabelItems][kLabelChars] = {};
+                static char s_producerText[kProducerLabelItems][kLabelChars] = {};
+                static int s_producerCount[kProducerLabelItems] = {};
+                if (idx < 0 || idx >= kProducerLabelItems || extras <= 0)
+                    return stock;
+                char source[kLabelChars] = {};
+                if (!ReadBytes(reinterpret_cast<uintptr_t>(stock), source, 1))
+                    return stock;
+                strncpy_s(source, stock, _TRUNCATE);
+                if (s_producerCount[idx] != extras || std::strcmp(source, s_producerSource[idx]) != 0 ||
+                    s_producerText[idx][0] == '\0')
+                {
+                    char piece[24] = {};
+                    sprintf_s(piece, " +%d", extras);
+                    strncpy_s(s_producerText[idx], source, _TRUNCATE);
+                    strncat_s(s_producerText[idx], piece, _TRUNCATE);
+                    std::memcpy(s_producerSource[idx], source, sizeof(source));
+                    s_producerCount[idx] = extras;
+                }
+                return s_producerText[idx];
+            }
             if (!Policy::ShouldRelabelCategory(true, multi != 0, selectNum, currentItem, item) || item >= kRelabelItems)
                 return stock;
             char source[kLabelChars] = {};
@@ -1381,6 +1421,7 @@ namespace BZROpenShim::Hooks
             return;
         int fixedCount = 0;
         void* firstParked[5] = {};
+        int parkedSaw[5] = {};
         __try
         {
             for (size_t i = 0; i < kGameObjectArenaSlotCapacity; ++i)
@@ -1409,8 +1450,12 @@ namespace BZROpenShim::Hooks
                 // The first parked producer of each single-slot class feeds
                 // the self-heal below; the rest keep the slot-0 re-park so
                 // the click and reticle paths keep reaching them.
-                if (lo == hi && lo >= 1 && lo <= 4 && firstParked[lo] == nullptr)
-                    firstParked[lo] = obj;
+                if (lo == hi && lo >= 1 && lo <= 4)
+                {
+                    if (firstParked[lo] == nullptr)
+                        firstParked[lo] = obj;
+                    ++parkedSaw[lo];
+                }
                 if (slotNow == -1)
                 {
                     *reinterpret_cast<int*>(const_cast<uint8_t*>(slot + kObjTeamSlotOffset)) = 0;
@@ -1460,6 +1505,7 @@ namespace BZROpenShim::Hooks
                     *reinterpret_cast<int*>(reinterpret_cast<uint8_t*>(parked) + kObjTeamSlotOffset) = producerSlot;
                     ++promoted;
                     firstParked[producerSlot] = nullptr;
+                    --parkedSaw[producerSlot];
                 }
             }
             __except (EXCEPTION_EXECUTE_HANDLER)
@@ -1469,6 +1515,8 @@ namespace BZROpenShim::Hooks
         if (promoted > 0)
             LogBudgeted(L"[OVERFLOW] producer self-heal: %d producer slot(s) taken over by a parked producer\n",
                         promoted);
+        for (int producerCountSlot = 1; producerCountSlot <= 4; ++producerCountSlot)
+            g_ParkedProducerCount[producerCountSlot] = parkedSaw[producerCountSlot];
     }
 
     // Frame/game thread (beside TickGroupStrip): attaches the member list's
