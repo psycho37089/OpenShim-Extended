@@ -942,25 +942,35 @@ namespace BZROpenShim::Hooks
                 const int producerSlot = AutoGroupPolicy::ProducerCategorySlot(item);
                 const int extras = (producerSlot >= 1 && producerSlot <= 4) ? g_ParkedProducerCount[producerSlot] : 0;
                 const int idx = item - AutoGroupPolicy::kProducerItemFirst;
+                // Page 2 with a cycled copy counts "Factory 1/2"; page 1 with
+                // copies parked counts "Factory +2". Both refresh live.
+                int copyOrdinal = 0;
+                int copyTotal = 0;
+                const bool pageCopy = UnitPageSwap::ProducerPageCopyInfo(producerSlot, copyOrdinal, copyTotal);
+                char piece[24] = {};
+                if (pageCopy)
+                    sprintf_s(piece, " %d/%d", copyOrdinal, copyTotal);
+                else if (extras > 0)
+                    sprintf_s(piece, " +%d", extras);
+                else
+                    return stock;
                 static constexpr int kProducerLabelItems = 4;
                 static char s_producerSource[kProducerLabelItems][kLabelChars] = {};
                 static char s_producerText[kProducerLabelItems][kLabelChars] = {};
-                static int s_producerCount[kProducerLabelItems] = {};
-                if (idx < 0 || idx >= kProducerLabelItems || extras <= 0)
+                static char s_producerPiece[kProducerLabelItems][24] = {};
+                if (idx < 0 || idx >= kProducerLabelItems)
                     return stock;
                 char source[kLabelChars] = {};
                 if (!ReadBytes(reinterpret_cast<uintptr_t>(stock), source, 1))
                     return stock;
                 strncpy_s(source, stock, _TRUNCATE);
-                if (s_producerCount[idx] != extras || std::strcmp(source, s_producerSource[idx]) != 0 ||
+                if (std::strcmp(piece, s_producerPiece[idx]) != 0 || std::strcmp(source, s_producerSource[idx]) != 0 ||
                     s_producerText[idx][0] == '\0')
                 {
-                    char piece[24] = {};
-                    sprintf_s(piece, " +%d", extras);
                     strncpy_s(s_producerText[idx], source, _TRUNCATE);
                     strncat_s(s_producerText[idx], piece, _TRUNCATE);
                     std::memcpy(s_producerSource[idx], source, sizeof(source));
-                    s_producerCount[idx] = extras;
+                    strncpy_s(s_producerPiece[idx], piece, _TRUNCATE);
                 }
                 return s_producerText[idx];
             }

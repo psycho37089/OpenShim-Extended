@@ -37,4 +37,10 @@ namespace BZROpenShim::UnitPageSwap
     /// The ALT row's label while it holds no command ("Change Page"),
     /// localized. The pointer is stable for the frame; copy if kept.
     const char* AltRowLabelText();
+
+    /// While page 2 shows a cycled producer copy, reports its 1-based index
+    /// among the parked copies and the copy count (the category row labels it
+    /// "Factory 1/2"). False when page 2 is not up for that single-slot
+    /// producer class (1 = Recycler .. 4 = Constructor).
+    bool ProducerPageCopyInfo(int producerSlot, int& ordinal, int& total);
 }

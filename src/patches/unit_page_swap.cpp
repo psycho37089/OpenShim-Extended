@@ -132,6 +132,11 @@ namespace BZROpenShim::UnitPageSwap
         // Producer categories cycle: each page-1 -> page-2 toggle shows the
         // next off-page producer of that category.
         int g_cursor[kCategoryCount] = {};
+        // What page 2 currently shows for each producer category: the 0-based
+        // candidate index and the candidate count at the last swap, so the
+        // category row label can say "Factory 1/2".
+        int g_producerShownOrdinal[kCategoryCount] = {};
+        int g_producerCandidateCount[kCategoryCount] = {};
         void* g_team = nullptr;
 
         HWND g_window = nullptr;
@@ -299,6 +304,8 @@ namespace BZROpenShim::UnitPageSwap
             {
                 first = g_cursor[category] % candidateCount;
                 g_cursor[category] = (first + 1) % candidateCount;
+                g_producerShownOrdinal[category] = first;
+                g_producerCandidateCount[category] = candidateCount;
             }
             const int span = Span(range);
 
@@ -348,6 +355,8 @@ namespace BZROpenShim::UnitPageSwap
         SwapResult SwapToPage1(int category, void* team, const Range& range)
         {
             SwapResult result;
+            g_producerShownOrdinal[category] = 0;
+            g_producerCandidateCount[category] = 0;
             const int span = Span(range);
             const uintptr_t teamAddr = reinterpret_cast<uintptr_t>(team);
             for (int k = 0; k < span; ++k)
@@ -390,6 +399,8 @@ namespace BZROpenShim::UnitPageSwap
             {
                 g_swapped[c] = false;
                 g_cursor[c] = 0;
+                g_producerShownOrdinal[c] = 0;
+                g_producerCandidateCount[c] = 0;
                 for (int k = 0; k < kSlotsPerRange; ++k)
                     g_parked[c][k] = nullptr;
             }
@@ -759,6 +770,22 @@ namespace BZROpenShim::UnitPageSwap
     void Request()
     {
         g_pending.store(true, std::memory_order_release);
+    }
+
+    bool ProducerPageCopyInfo(int producerSlot, int& ordinal, int& total)
+    {
+        ordinal = 0;
+        total = 0;
+        if (producerSlot < 1 || producerSlot > 4)
+            return false;
+        const int category = producerSlot + 2; // kRanges: recycler(3)..constructor(6)
+        if (category >= kCategoryCount)
+            return false;
+        if (!g_page2 || !g_swapped[category] || g_producerCandidateCount[category] <= 0)
+            return false;
+        ordinal = g_producerShownOrdinal[category] + 1;
+        total = g_producerCandidateCount[category];
+        return true;
     }
 
     bool PageKeyArmed()
