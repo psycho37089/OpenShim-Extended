@@ -4266,7 +4266,7 @@ namespace BZROpenShim::Hooks
             {
                 const HookEngine::EngineRow rows[] = {
                     { "ControlPanelUnitMenuPickCall", &g_MergePickRowAddr },
-                    { "Carrier::GetSelected", &g_GetSelectedAddr },
+                    { "CarrierGetSelected", &g_GetSelectedAddr },
                 };
                 if (HookEngine::BindEngineRows("RTS hunt buildings pick", rows))
                 {

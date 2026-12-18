@@ -4277,6 +4277,12 @@
       "identity": "ControlPanel::Render 0x004A08E0, the pick computation both branches of the unit-menu merge fall into: `call 0x00417F90` (Carrier::GetSelected of the merged list at +0x113C; returns the list's active slot at +0x30) at +0xC = 0x004A2E46, then ModeList::GetMode of that slot into ControlPanel +0x1170. The merge loop only issues the Intersect call (0x004A2E33) for the 2nd..nth selected unit, so a single selected unit never runs it and this site is the merge's common tail; the RTS Hunt Buildings stamp redirects it so its slot-7 entry is present for one selected APC too. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the reference image dump and a live process 2026-12-17."
     },
     {
+      "name": "CarrierGetSelected",
+      "address": "0x00417F90",
+      "expected": "55 8B EC 51 89 4D FC 8B 45 FC 8B 40 30 8B E5 5D",
+      "identity": "Carrier::GetSelected - the ModeList active-slot getter ([this+0x30]) that ControlPanel::Render's pick computation calls on the merged list (see ControlPanelUnitMenuPickCall). engine_addresses twin of the resolves row Carrier::GetSelected, which keeps the caller/census identity; registered in this section because HookEngine::BindEngineRows reads only engine_addresses. Exact GOG Redux 2.2.301 (SHA256 8D71F56C...3377413), bytes read from the reference image dump and a live process 2026-12-17."
+    },
+    {
       "name": "ControlPanelDispatchMode",
       "address": "0x004A7140",
       "expected": "55 8B EC 83 EC 14 89 4D F0 C6 45 FF 01 C7 45 F8",
