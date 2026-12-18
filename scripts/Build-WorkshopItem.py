@@ -165,7 +165,7 @@ DESCRIPTION_TEXT = r"""[b]OpenShim — extended caps, regeneration, and an AI th
 
 The OpenShim engine patch suite (build 1.1.0.113, upstream v1.0.0.90 base) with the full local feature set on top; every switch lives on the [b]Options → OpenShim Features[/b] page.
 
-[b]New in 1.1.0.111[/b]
+[b]New in 1.1.0.113[/b]
 [list]
 [*][b]Extra Factories, Armories and Constructors[/b] — build past the four producer slots; pick the extras with the Factory/Armory/Constructor category key or the ALT page, and each runs its own build menu.
 [*][b]Place anywhere[/b] — the preview goes green and builds on ground the game used to refuse with red.
@@ -173,10 +173,10 @@ The OpenShim engine patch suite (build 1.1.0.113, upstream v1.0.0.90 base) with 
 [*][b]Falling enemies get shot at[/b] — armed units engage falling pilots and paratroopers on their own.
 [*][b]Howitzers fire by themselves[/b] — a deployed howitzer shells enemies in range, enemy artillery first.
 [*][b]Hunting units keep hunting[/b] — after a fight or an ammo/repair trip they return to the hunt instead of standing around.
-[*][b]Smarter resupply[/b] — units collect the landed repair and ammo pods around them (120 m look-around) before calling new ones, and calm movers get serviced too.
+[*][b]Smarter resupply[/b] — units collect the landed repair and ammo pods around them (120 m) before calling new ones, and calm movers get serviced too.
 [*][b]Satellite box-drag across pages[/b] — dragging a box in the satellite view selects units beyond the visible page.
 [*][b]A load guard[/b] — names runaway spawners in the log before they can melt the frame.
-[*][b]Hunt Buildings for APCs[/b] — an APC's menu carries a 7th order: it hunts enemy base structures anywhere on the map, one after another, until stopped.
+[*][b]Hunt Buildings for APCs[/b] — an APC's menu carries a 7th order (also with a single APC selected, fixed in this build): it hunts enemy base structures anywhere on the map, one after another, until stopped.
 [*][b]Turrets stay put[/b] — deployed guns no longer chase falling pilots off their ground.
 [/list]
 
