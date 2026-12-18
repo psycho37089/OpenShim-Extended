@@ -792,13 +792,17 @@ namespace BZROpenShim
         }
 
         // ---- Hunt Buildings (the APC raid order, menu option 7) -------------
-        // Reuses stock mode id 12 (no craft menu shows it; ControlPanel::Render
-        // opens a submenu only for 10, 0xE and 0x11) and the free menu slot 7
-        // (the MRU class uses 7-9 on its own class only). The entry is offered
-        // while the selection holds an APC; the pick marks the APCs and the
-        // scan sends each to the nearest ENEMY base structure anywhere on the
-        // map, again and again, until an explicit stance clears the mark.
-        constexpr int kModeHuntBuildings = 12;
+        // Reuses stock mode id 0xB ("Go To Geyser": scavenger-only, so an APC
+        // menu never carries it; ControlPanel::Render opens a submenu only for
+        // 10, 0xE and 0x11) and the free menu slot 7 (the MRU class uses 7-9
+        // on its own class only). Mode 12 was tried first and the 2026-12-17
+        // crash dump showed the slot draw jumping into .rdata - 12 is not a
+        // vetted mode id; 0xB is (the MRU class reuses it in production).
+        // The entry is offered while the selection holds an APC; the pick
+        // marks the APCs and the scan sends each to the nearest ENEMY base
+        // structure anywhere on the map, again and again, until an explicit
+        // stance clears the mark.
+        constexpr int kModeHuntBuildings = 0xB;
         constexpr int kSlotHuntBuildings = 7;
 
         inline bool IsHuntBuildingsUnit(const char* rttiName)

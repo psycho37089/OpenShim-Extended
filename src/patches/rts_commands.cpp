@@ -1061,6 +1061,7 @@ namespace BZROpenShim::Hooks
         }
 
         // forward declarations: the APC raid order (defined below ScanIdleAlerts)
+        bool SelectionHasHuntBuildingsUnit();
         bool BuildRaidMarked(uint32_t handle);
         void BuildRaidMark(uint32_t handle, bool on);
         void ScanHuntBuildings(size_t n, void* user, ULONGLONG now);
@@ -1141,7 +1142,7 @@ namespace BZROpenShim::Hooks
                 }
                 return true;
             }
-            if (mode == Policy::kModeHuntBuildings)
+            if (mode == Policy::kModeHuntBuildings && SelectionHasHuntBuildingsUnit())
             {
                 // The APC raid order (menu option 7). Marks the selected APCs;
                 // the scan pass sends them to enemy structures on its next run.
@@ -1286,6 +1287,22 @@ namespace BZROpenShim::Hooks
 
         // An MRU unit in the selection (mru_class.cpp); its slots 7-9 hold
         // the reused ids ModeLabelDecide relabels.
+        bool SelectionHasHuntBuildingsUnit()
+        {
+            uint32_t handles[Policy::kSelectCapacity];
+            const int n = ReadSelection(handles);
+            for (int i = 0; i < n; ++i)
+            {
+                void* const obj = SafeGetObj(handles[i]);
+                if (!obj)
+                    continue;
+                RttiNameBuffer name;
+                if (Policy::IsHuntBuildingsUnit(RttiName(obj, name)))
+                    return true;
+            }
+            return false;
+        }
+
         bool SelectionHasMruMenu()
         {
             uint32_t handles[Policy::kSelectCapacity];
@@ -2011,7 +2028,7 @@ namespace BZROpenShim::Hooks
                     return stock;
                 }
             }
-            if (Policy::ShowHuntBuildingsLabel(mode))
+            if (Policy::ShowHuntBuildingsLabel(mode) && SelectionHasHuntBuildingsUnit())
             {
                 try
                 {

@@ -352,7 +352,11 @@ Player and AI teams alike; every non-deployed unit may flee under fire
     "add a hunt option for APC's to look for buildings in the map and the
     option should be 7 like the others"). The APC's unit menu carries one
     extra entry in the free slot 7 (labelled **Hunt Buildings**, stock mode
-    id 12 - no craft menu shows it and it opens no submenu). A pick marks
+    id 0xB "Go To Geyser" - scavenger-only, so no APC menu carries it, and
+    it opens no submenu; the shim relabels it while an APC is selected).
+    Mode 12 was tried first and the 2026-12-17 crash dump shows the slot draw
+    executing .rdata (a mode-id table overrun), so the entry moved to the
+    vetted 0xB the MRU class already reuses. A pick marks
     every selected APC; the 2 s scan then sends each marked APC to the
     **nearest enemy base structure anywhere on the map** and attacks it.
     When the structure dies the next pass sends it to the next one, so the
