@@ -1380,6 +1380,7 @@ namespace BZROpenShim::Hooks
         if (arena == 0 || mainBase == 0)
             return;
         int fixedCount = 0;
+        void* firstParked[5] = {};
         __try
         {
             for (size_t i = 0; i < kGameObjectArenaSlotCapacity; ++i)
@@ -1393,7 +1394,8 @@ namespace BZROpenShim::Hooks
                 void* const obj = const_cast<uint8_t*>(slot);
                 if (!IsPlayerTeam(obj) || !IsCraft(obj))
                     continue;
-                if (*reinterpret_cast<const int*>(slot + kObjTeamSlotOffset) != -1)
+                const int slotNow = *reinterpret_cast<const int*>(slot + kObjTeamSlotOffset);
+                if (slotNow != -1 && slotNow != 0)
                     continue;
                 const void* cls = *reinterpret_cast<const void* const*>(slot + kGameObjectClassOffset);
                 if (cls == nullptr)
@@ -1404,8 +1406,16 @@ namespace BZROpenShim::Hooks
                     *reinterpret_cast<const int*>(static_cast<const uint8_t*>(cls) + kClassMinSlotOffset + 4);
                 if (!Policy::IsProducerCategory(lo, hi))
                     continue;
-                *reinterpret_cast<int*>(const_cast<uint8_t*>(slot + kObjTeamSlotOffset)) = 0;
-                ++fixedCount;
+                // The first parked producer of each single-slot class feeds
+                // the self-heal below; the rest keep the slot-0 re-park so
+                // the click and reticle paths keep reaching them.
+                if (lo == hi && lo >= 1 && lo <= 4 && firstParked[lo] == nullptr)
+                    firstParked[lo] = obj;
+                if (slotNow == -1)
+                {
+                    *reinterpret_cast<int*>(const_cast<uint8_t*>(slot + kObjTeamSlotOffset)) = 0;
+                    ++fixedCount;
+                }
             }
         }
         __except (EXCEPTION_EXECUTE_HANDLER)
@@ -1414,6 +1424,51 @@ namespace BZROpenShim::Hooks
         if (fixedCount > 0)
             LogBudgeted(L"[OVERFLOW] producer slot sweep: %d slotless producer(s) now selectable (slot 0)\n",
                         fixedCount);
+
+        // Self-heal: an empty producer slot is taken over by a parked producer
+        // of the same class, so the category key and every slot-addressed path
+        // work again the moment the previous holder dies (user, 2026-12-17:
+        // "when the 1st ... gets destroyed from the first page i want the
+        // others to populate the first"). A page-2 swap holds the entry while
+        // it shows a candidate, so this never fights unit_page_swap.
+        int promoted = 0;
+        void* const userTeam = SafeUserTeam();
+        if (userTeam != nullptr)
+        {
+            const uintptr_t teamAddr = reinterpret_cast<uintptr_t>(userTeam);
+            __try
+            {
+                void** const slotTable = reinterpret_cast<void**>(teamAddr);
+                for (int producerSlot = 1; producerSlot <= 4; ++producerSlot)
+                {
+                    void* entry = nullptr;
+                    if (!ReadBytes(teamAddr + static_cast<uintptr_t>(producerSlot) * sizeof(void*), &entry,
+                                   sizeof(entry)))
+                        continue;
+                    if (entry != nullptr)
+                    {
+                        const uintptr_t entryVtable = *reinterpret_cast<const uintptr_t*>(entry);
+                        const uint32_t entrySequence = *reinterpret_cast<const uint32_t*>(
+                            reinterpret_cast<const uint8_t*>(entry) + LiveObjectGate::kGameObjectSequenceOffset);
+                        if (LiveObjectGate::IsArenaSlotLive(entryVtable, mainBase, entrySequence))
+                            continue; // occupied: leave it alone
+                    }
+                    void* const parked = firstParked[producerSlot];
+                    if (parked == nullptr)
+                        continue;
+                    slotTable[producerSlot] = parked;
+                    *reinterpret_cast<int*>(reinterpret_cast<uint8_t*>(parked) + kObjTeamSlotOffset) = producerSlot;
+                    ++promoted;
+                    firstParked[producerSlot] = nullptr;
+                }
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+            }
+        }
+        if (promoted > 0)
+            LogBudgeted(L"[OVERFLOW] producer self-heal: %d producer slot(s) taken over by a parked producer\n",
+                        promoted);
     }
 
     // Frame/game thread (beside TickGroupStrip): attaches the member list's
