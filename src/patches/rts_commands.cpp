@@ -3052,6 +3052,16 @@ namespace BZROpenShim::Hooks
                     continue;
                 if (!Policy::AmmoTracksFamily(family))
                     continue;
+                // A DEPLOYED craft never gets the order (user, 2026-12-17:
+                // "turrets i placed move and get destroyed because they moved
+                // position"): an attack order makes the engine pack the turret
+                // up the moment its target leaves reach, and it drives off its
+                // ground into the open. Its own deployed gun already engages
+                // anything inside its range, so skipping costs nothing.
+                int32_t deployState = 0;
+                if (ReadInt(reinterpret_cast<uintptr_t>(obj) + kCraftDeployState, deployState) &&
+                    deployState == kDeployed)
+                    continue;
                 if (!g_AirborneCooldown.Ready(handle, now, kAirborneEngageCooldownMs))
                     continue;
                 float ux = 0.0f;
