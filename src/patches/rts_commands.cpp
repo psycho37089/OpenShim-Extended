@@ -3822,7 +3822,11 @@ namespace BZROpenShim::Hooks
         // instead, deterministically before the ladder, and only on the ROOT
         // console (menuMode == 0) with the root panel and nothing selected:
         // the exact state where stock's ladder merely opens the submenu list
-        // and selects nothing. The stock body then runs unchanged.
+        // and selects nothing. The stock body then runs unchanged. The mirror
+        // listens on all nine items (mode_select[0..8]): crafts 0..2 and the
+        // producers 4..7 (recycler/factory/armory/constructor - user 2026-12-17:
+        // the producer keys must reach the off-page copies too); items 3 and 8
+        // fall through and no-op inside SelectCategoryFromSatellite.
         void __fastcall DrawMenuBarHook(void* self, void* /*edx*/)
         {
             if (self != nullptr && g_ControlPanelAddr != 0 &&
@@ -3833,14 +3837,14 @@ namespace BZROpenShim::Hooks
                 {
                     int currentItem = -2;
                     int selectNum = -1;
-                    uint8_t keys[3] = {};
+                    uint8_t keys[9] = {};
                     if (ReadInt(g_ControlPanelAddr + kCurrentItemOffset, currentItem) && currentItem == -1 &&
                         ReadInt(g_ControlPanelAddr + kSelectNumOffset, selectNum) && selectNum == 0 &&
                         g_CmdInputsBaseAddr != 0 &&
                         ReadBytes(g_CmdInputsBaseAddr + kModeSelectOffset, keys, sizeof(keys)))
                     {
-                        static uint8_t s_prev[3] = {};
-                        for (int i = 0; i < 3; ++i)
+                        static uint8_t s_prev[9] = {};
+                        for (int i = 0; i < 9; ++i)
                         {
                             if (keys[i] != 0 && s_prev[i] == 0 && SelectCategoryFromSatellite(i))
                             {

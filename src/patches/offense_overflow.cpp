@@ -829,6 +829,8 @@ namespace BZROpenShim::Hooks
         // key selects them too, in all three craft categories.
         void AppendOverflowCategory(void* panel, int item)
         {
+            LogBudgeted(L"[OVERFLOW][dbg] append item=%d producer=%d\n", item,
+                        AutoGroupPolicy::IsProducerCategoryItem(item) ? 1 : 0);
             const uintptr_t arena = EngineGlobals::GameObjectArena();
             const uintptr_t mainBase = GetMainModuleBase();
             if (arena == 0 || mainBase == 0)
@@ -883,6 +885,7 @@ namespace BZROpenShim::Hooks
 
         void __fastcall SelectTypeHook(void* panel, void*, int item)
         {
+            LogBudgeted(L"[OVERFLOW][dbg] SelectTypeHook item=%d panel=%p\n", item, panel);
             g_FnSelectType(panel, item);
             if (reinterpret_cast<uintptr_t>(panel) != g_ControlPanelAddr)
                 return;
