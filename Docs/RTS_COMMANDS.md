@@ -376,6 +376,15 @@ Player and AI teams alike; every non-deployed unit may flee under fire
     The scan runs for every real team; the AI's own hunting stays with its
     planner. Log: `[RTS] hunt: N APC(s) marked`, `[RTS] hunt handle=0x... ->
     enemy 0x... dist=...`.
+  - **Pilot behavior** (`RtsPilotOrders`, default ON; 2026-12-20, user ask: "pilots
+    ... keep attacking and if they cant find a target to return to base ... return
+    when they run out of ammo"): every free pilot (dropped from an APC or just
+    idle) takes the nearest hostile inside 150 m; with nothing in reach, or once its
+    rifle is dry, it walks back to the team's base building - recycler first, then
+    factory or armory - and stands by within 40 m of it. 6 s per-pilot re-order
+    cooldown; every team, player included. Both radii are estimates (stock has no
+    such mechanic). Logs `[RTS] pilot engage` / `[RTS] pilot return`.
+
   - **Hunt keeper** (`RtsHuntKeeper`, default ON; 2026-12-16 night, user ask:
     "units sent to hunt must keep hunting - they attack and stop after the
     engagement"): a non-deployed armed unit observed on the targetless Hunt

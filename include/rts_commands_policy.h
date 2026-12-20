@@ -789,6 +789,28 @@ namespace BZROpenShim
         inline constexpr double kAirborneEngageRangeSq = 150.0 * 150.0;
         inline constexpr double kAirborneMinHeight = 4.0;
 
+        // ---- Pilot behavior (user ask, 2026-12-20) ---------------------------
+        // A pilot that dropped from an APC - and any other pilot without a
+        // standing attack order - keeps engaging hostiles; with nothing in
+        // reach, or with a dry rifle, it walks back to base instead of
+        // standing in the field. Pure decision, tested in
+        // tests/rts_commands_policy_tests.cpp.
+        enum class PilotAction
+        {
+            None,
+            Attack,
+            ReturnToBase,
+        };
+
+        inline PilotAction PilotDecide(bool dry, bool targetInReach, bool atBase)
+        {
+            if (!dry && targetInReach)
+                return PilotAction::Attack;
+            if (!atBase)
+                return PilotAction::ReturnToBase;
+            return PilotAction::None;
+        }
+
         // Hunt keeper (user ask, 2026-12-16 night: units sent to hunt must
         // KEEP hunting - they attack and then stop; hunt should resume after
         // an engagement, repairs or ammo, non-deployed units only). A unit

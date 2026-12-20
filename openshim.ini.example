@@ -3675,6 +3675,13 @@ RtsHuntKeeper = 1
 ; the same release rule as the hunt keeper. Default ON.
 RtsHuntBuildings = 1
 
+; Pilot behavior. Pilots that drop from an APC - and any other pilot without
+; a standing attack order - keep engaging the nearest hostile in reach. With
+; nothing to fight, or with a dry rifle, the pilot walks back to its team's
+; base building (recycler first, then factory, armory) instead of standing in
+; the field. Applies to every team. Default ON.
+RtsPilotOrders = 1
+
 ; Build at Nav. With a building picked on a selected Construction Rig, the
 ; unit menu's Go To Nav entry reads "Build at Nav"; picking a nav checks the
 ; spot with the rig's own placement test (slope, overlap, power for guns

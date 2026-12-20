@@ -1220,6 +1220,22 @@ namespace
         Check(!ShouldResumeOrder(3, 0, false, 0), "nothing to resume without a saved targeted order");
     }
 
+    void TestPilotBehavior()
+    {
+        using Action = PilotAction;
+        // Armed with a target in reach: attack, whatever the base distance.
+        Check(PilotDecide(false, true, false) == Action::Attack, "armed pilot with a target attacks");
+        Check(PilotDecide(false, true, true) == Action::Attack, "a target beats standing at base");
+        // Nothing to fight: walk home (no pilot stands idle in the field).
+        Check(PilotDecide(false, false, false) == Action::ReturnToBase, "no target sends the pilot home");
+        // Dry: home even with a target in reach (the user's ammo rule).
+        Check(PilotDecide(true, true, false) == Action::ReturnToBase, "a dry pilot returns even with a target");
+        Check(PilotDecide(true, false, false) == Action::ReturnToBase, "a dry pilot with nothing to fight returns");
+        // Home already: stand by - never re-order in place every pass.
+        Check(PilotDecide(false, false, true) == Action::None, "no target at base: standby");
+        Check(PilotDecide(true, false, true) == Action::None, "dry at base: standby");
+    }
+
 int main()
 {
     TestStockIntersectMatchesEngine();
@@ -1243,6 +1259,7 @@ int main()
     TestHuntServiceResume();
     TestHuntBuildings();
     TestBuildAtNav();
+    TestPilotBehavior();
     if (OpenShimTest::FailureCount() != 0)
     {
         std::fprintf(stderr, "rts_commands_policy_tests: %d check(s) failed\n", OpenShimTest::FailureCount());

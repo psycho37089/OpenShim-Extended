@@ -263,6 +263,14 @@ namespace BZROpenShim::Hooks
         // scan's person scratch bound.
         constexpr ULONGLONG kAirborneEngageCooldownMs = 5000;
         constexpr int kAirborneMaxPersons = 128;
+        // Pilot behavior (user, 2026-12-20): per-pilot re-order cooldown and
+        // the reach/arrival radii. Both radii are ESTIMATES - stock has no
+        // such mechanic; engagement range mirrors the airborne scan's 150 m
+        // estimate, the arrival radius is where a pilot counts as home (the
+        // recycler area collects pilots).
+        constexpr ULONGLONG kPilotOrderCooldownMs = 6000;
+        constexpr double kPilotEngageRangeSq = 150.0 * 150.0;
+        constexpr double kPilotBaseRadiusSq = 40.0 * 40.0;
         // Deployed-howitzer auto-fire: re-order cooldown (the gun's own
         // shotDelay gates the volleys).
         // Kept short: the gun's own shotDelay (ghartill 5.0 s) is the real
@@ -391,6 +399,7 @@ namespace BZROpenShim::Hooks
         FnFloorQuery g_FnFloorQuery = nullptr;
         FnIsAlly g_FnIsAlly = nullptr;
         volatile long g_AirborneEngageLogBudget = 64;
+        volatile long g_PilotLogBudget = 64;
         FnThisVoid g_FnPersonUpdateModeList = nullptr;
         FnThisVoid g_FnDrawMenuBar = nullptr; // PathDisplay::DrawMenuBar (thiscall void)
         FnCanCommand g_FnTowerCanCommand = nullptr;           // stock TurretCraft slot 14, 0x004DBC80
@@ -407,6 +416,7 @@ namespace BZROpenShim::Hooks
         bool g_BuildNavEnabled = false;
         bool g_IdleAlertEnabled = false;
         bool g_AirborneEngageEnabled = false;
+        bool g_PilotOrdersEnabled = false;
         bool g_HowitzerAutoFireEnabled = false;
         bool g_HuntKeeperEnabled = false;
         bool g_HuntBuildingsEnabled = false;
@@ -454,6 +464,7 @@ namespace BZROpenShim::Hooks
         std::atomic<bool> g_IdleKeyActive{ false };
         std::atomic<bool> g_IdleAlertActive{ false };
         std::atomic<bool> g_AirborneEngageActive{ false };
+        std::atomic<bool> g_PilotOrdersActive{ false };
         std::atomic<bool> g_HowitzerAutoFireActive{ false };
         std::atomic<bool> g_HuntKeeperActive{ false };
         std::atomic<bool> g_AmmoAlertActive{ false };
@@ -2607,6 +2618,7 @@ namespace BZROpenShim::Hooks
         };
         ResupplyCooldown g_ResupplyCooldown;
         ResupplyCooldown g_AirborneCooldown;
+        ResupplyCooldown g_PilotCooldown;
         ResupplyCooldown g_HowitzerCooldown;
         ResupplyCooldown g_HuntResumeCooldown;
         ResupplyCooldown g_BuildRaidCooldown;
@@ -3127,6 +3139,161 @@ namespace BZROpenShim::Hooks
             }
         }
 
+        // Pilot behavior (user ask, 2026-12-20): "change the behavior of
+        // pilots to keep attacking and if they cant find a target to return
+        // to base when they drop from an apc. any other pilots should be the
+        // same behavior. pilots should return when they run out of ammo."
+        // Every pilot without a standing attack order gets the nearest
+        // hostile in reach; with nothing to fight, or a dry rifle, it walks
+        // back to its team's base building (recycler first, then factory,
+        // armory). Parity: every real team, the player's included.
+        void ScanPilotBehavior(size_t n, void* user, ULONGLONG now)
+        {
+            if (g_FnIsAlly == nullptr)
+                return;
+            struct PilotBase
+            {
+                void* obj;
+                float x;
+                float y;
+                float z;
+                bool recy;
+            };
+            PilotBase bases[32] = {};
+            bool baseSeen[32] = {};
+            for (size_t i = 0; i < n; ++i)
+            {
+                void* const obj = g_ObjectScratch[i];
+                if (!obj)
+                    continue;
+                char label[24] = {};
+                if (!TryGetCraftClassLabel(obj, label, sizeof(label)))
+                    continue;
+                const bool recy = std::strcmp(label, "recycler") == 0;
+                if (!recy && std::strcmp(label, "factory") != 0 && std::strcmp(label, "armory") != 0)
+                    continue;
+                int team = 0;
+                float x = 0.0f;
+                float y = 0.0f;
+                float z = 0.0f;
+                if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + kGameObjectActualTeamOffset, team) ||
+                    team < 1 || team >= 32 || !SafeReadObjectPosition(obj, x, y, z))
+                    continue;
+                // One base slot per team; a recycler always wins the slot.
+                if (!baseSeen[team] || (recy && !bases[team].recy))
+                {
+                    bases[team] = PilotBase{ obj, x, y, z, recy };
+                    baseSeen[team] = true;
+                }
+            }
+            for (size_t i = 0; i < n; ++i)
+            {
+                void* const obj = g_ObjectScratch[i];
+                if (!obj || obj == user)
+                    continue;
+                char label[24] = {};
+                if (!TryGetCraftClassLabel(obj, label, sizeof(label)) || std::strcmp(label, "person") != 0)
+                    continue;
+                int team = 0;
+                if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + kGameObjectActualTeamOffset, team) ||
+                    team < 1 || team >= 32)
+                    continue;
+                // Cargo is not commandable; only free pilots get orders.
+                if (!SafeCanCommand(obj))
+                    continue;
+                const uint32_t handle = SafeGetHandle(obj);
+                if (handle == 0)
+                    continue;
+                int currentWhat = 0;
+                if (ReadInt(reinterpret_cast<uintptr_t>(obj) + RtsPlacement::kCurrentRecordOffset +
+                                RtsPlacement::kRecordWhatOffset,
+                            currentWhat) &&
+                    currentWhat == Policy::kCmdAttack)
+                    continue; // already fighting: keep attacking
+                if (!g_PilotCooldown.Ready(handle, now, kPilotOrderCooldownMs))
+                    continue;
+                float x = 0.0f;
+                float y = 0.0f;
+                float z = 0.0f;
+                if (!SafeReadObjectPosition(obj, x, y, z))
+                    continue;
+                bool dry = false;
+                int ammo = 0;
+                int maxAmmo = 0;
+                if (SafeGetValue(g_FnGetAmmo, obj, ammo) && SafeGetValue(g_FnMaxAmmo, obj, maxAmmo) &&
+                    maxAmmo > 0)
+                    dry = ammo <= 0 || Policy::AmmoLow(ammo, maxAmmo);
+                void* best = nullptr;
+                double bestD2 = -1.0;
+                for (size_t j = 0; j < n; ++j)
+                {
+                    void* const other = g_ObjectScratch[j];
+                    if (!other || other == obj)
+                        continue;
+                    float ox = 0.0f;
+                    float oy = 0.0f;
+                    float oz = 0.0f;
+                    if (!SafeReadObjectPosition(other, ox, oy, oz))
+                        continue;
+                    const double dx = static_cast<double>(ox) - static_cast<double>(x);
+                    const double dy = static_cast<double>(oy) - static_cast<double>(y);
+                    const double dz = static_cast<double>(oz) - static_cast<double>(z);
+                    const double d2 = dx * dx + dy * dy + dz * dz;
+                    if (d2 > kPilotEngageRangeSq)
+                        continue;
+                    bool ally = true;
+                    __try
+                    {
+                        ally = g_FnIsAlly(obj, other) != 0;
+                    }
+                    __except (EXCEPTION_EXECUTE_HANDLER)
+                    {
+                        continue;
+                    }
+                    if (ally)
+                        continue;
+                    if (best == nullptr || d2 < bestD2)
+                    {
+                        best = other;
+                        bestD2 = d2;
+                    }
+                }
+                bool atBase = false;
+                if (baseSeen[team])
+                {
+                    const PilotBase& b = bases[team];
+                    const double dx = static_cast<double>(b.x) - static_cast<double>(x);
+                    const double dy = static_cast<double>(b.y) - static_cast<double>(y);
+                    const double dz = static_cast<double>(b.z) - static_cast<double>(z);
+                    atBase = dx * dx + dy * dy + dz * dz <= kPilotBaseRadiusSq;
+                }
+                const Policy::PilotAction action = Policy::PilotDecide(dry, best != nullptr, atBase);
+                if (action == Policy::PilotAction::Attack)
+                {
+                    if (!SafeSetCommandObj(obj, Policy::kCmdAttack, best))
+                        continue;
+                    g_PilotCooldown.Note(handle, now);
+                    if (InterlockedDecrement(&g_PilotLogBudget) >= 0)
+                        Log(L"[RTS] pilot engage handle=0x%08X target=0x%08X d=%.0f team=%d\n", handle,
+                            SafeGetHandle(best), std::sqrt(bestD2 < 0.0 ? 0.0 : bestD2), team);
+                }
+                else if (action == Policy::PilotAction::ReturnToBase && baseSeen[team])
+                {
+                    // The base building itself as the target; same record
+                    // shape as an attack order with what=kCmdGo (a plain
+                    // move-to-object, like clicking a friendly building).
+                    void* const home = bases[team].obj;
+                    if (home == nullptr || !SafeSetCommandObj(obj, Policy::kCmdGo, home))
+                        continue;
+                    g_PilotCooldown.Note(handle, now);
+                    if (InterlockedDecrement(&g_PilotLogBudget) >= 0)
+                        Log(L"[RTS] pilot return base=0x%08X reason=%hs team=%d\n", SafeGetHandle(home),
+                            dry ? "dry" : "no target", team);
+                }
+            }
+        }
+
+        // Every kIdleScanIntervalMs, while any of the idle, ammo-out or
         // Every kIdleScanIntervalMs, while any of the idle, ammo-out or
         // scrap-full alerts is on: one object snapshot per pass tracks each
         // own unit's idle state (Policy::IdleTracker, kIdleAlertSound on an
@@ -3735,6 +3902,7 @@ namespace BZROpenShim::Hooks
             const bool howitzerOn = g_HowitzerAutoFireActive.load(std::memory_order_acquire);
             const bool huntOn = g_HuntKeeperActive.load(std::memory_order_acquire);
             const bool buildRaidOn = g_HuntBuildingsActive.load(std::memory_order_acquire);
+            const bool pilotOn = g_PilotOrdersActive.load(std::memory_order_acquire);
             if (!idleOn && !ammoOn && !scrapOn && !resupplyOn && !airborneOn && !howitzerOn && !huntOn &&
                 !buildRaidOn)
                 return;
@@ -3747,7 +3915,8 @@ namespace BZROpenShim::Hooks
             void* const user = UserObject();
             if (scrapOn)
                 ScanScrapAlert(user, now);
-            if (!idleOn && !ammoOn && !resupplyOn && !airborneOn && !howitzerOn && !huntOn && !buildRaidOn)
+            if (!idleOn && !ammoOn && !resupplyOn && !airborneOn && !howitzerOn && !huntOn && !buildRaidOn &&
+                !pilotOn)
                 return;
             const size_t n = SnapshotObjects(g_ObjectScratch, kMaxObjects);
             if (n == 0)
@@ -3807,6 +3976,8 @@ namespace BZROpenShim::Hooks
                 ScanHuntKeeper(n, user, now);
             if (buildRaidOn)
                 ScanHuntBuildings(n, user, now);
+            if (pilotOn)
+                ScanPilotBehavior(n, user, now);
         }
 
         // The console's own number-key consumer, entered in place of
@@ -4815,6 +4986,10 @@ namespace BZROpenShim::Hooks
         // Default ON: the user asked for this fix directly (2026-12-16); set
         // [Gameplay] RtsAirborneEngage = 0 to turn it off.
         g_AirborneEngageEnabled = ReadBoolOption("RtsAirborneEngage", true);
+        // Default ON: direct user ask (2026-12-20): pilots that drop from an
+        // APC keep attacking; with no target, or a dry rifle, they walk back
+        // to the base (recycler first) instead of standing in the field.
+        g_PilotOrdersEnabled = ReadBoolOption("RtsPilotOrders", true);
         // Default ON too: same direct user ask (2026-12-16 night).
         g_HowitzerAutoFireEnabled = ReadBoolOption("RtsHowitzerAutoFire", true);
         // Default ON: direct user ask (2026-12-16 night, hunt must persist).
@@ -4831,7 +5006,8 @@ namespace BZROpenShim::Hooks
             Log(L"[RTS] Baseline RtsRemoteTarget=%hs RtsSmartCommandMenu=%hs RtsSmartRepairReload=%hs "
                 L"RtsAreaSelect=%hs RtsHold=%d RtsBuildAtNav=%hs RtsIdleUnitAlert=%hs RtsAmmoAlert=%hs "
                 L"RtsScrapFullAlert=%hs RtsAutoResupply=%d RtsFollowCamera=%hs RtsPersonOrders=%hs RtsGunTowerOrders=%hs "
-                L"RtsAirborneEngage=%hs RtsHowitzerAutoFire=%hs RtsHuntKeeper=%hs RtsHuntBuildings=%hs\n",
+                L"RtsAirborneEngage=%hs RtsHowitzerAutoFire=%hs RtsPilotOrders=%hs "
+                L"RtsHuntKeeper=%hs RtsHuntBuildings=%hs\n",
                 g_TargetEnabled ? "yes" : "no", g_SmartMenuEnabled ? "yes" : "no", g_SmartRepairEnabled ? "yes" : "no",
                 g_AreaEnabled ? "yes" : "no", g_HoldMode, g_BuildNavEnabled ? "yes" : "no",
                 g_IdleAlertEnabled ? "yes" : "no", g_AmmoAlertEnabled ? "yes" : "no",
@@ -4839,6 +5015,7 @@ namespace BZROpenShim::Hooks
                 g_FollowEnabled ? "yes" : "no",
                 g_PersonOrdersEnabled ? "yes" : "no", g_GunTowerOrdersEnabled ? "yes" : "no",
                 g_AirborneEngageEnabled ? "yes" : "no", g_HowitzerAutoFireEnabled ? "yes" : "no",
+                g_PilotOrdersEnabled ? "yes" : "no",
                 g_HuntKeeperEnabled ? "yes" : "no", g_HuntBuildingsEnabled ? "yes" : "no");
         g_ConfigRead = true;
         RefreshRtsCommandsState();
@@ -4959,6 +5136,8 @@ namespace BZROpenShim::Hooks
         g_HowitzerAutoFireActive.store(howitzerFire, std::memory_order_release);
         const bool huntKeep = g_HuntKeeperEnabled && g_SharedReady && g_AlertsReady && sp;
         g_HuntKeeperActive.store(huntKeep, std::memory_order_release);
+        const bool pilotOrders = g_PilotOrdersEnabled && g_SharedReady && g_AlertsReady && sp;
+        g_PilotOrdersActive.store(pilotOrders, std::memory_order_release);
         const bool buildRaid = g_HuntBuildingsEnabled && g_SharedReady && g_AlertsReady && sp;
         g_HuntBuildingsActive.store(buildRaid, std::memory_order_release);
         static volatile long s_airborneState = -1;
