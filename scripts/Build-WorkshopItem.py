@@ -163,9 +163,9 @@ with open(P("OPENSHIM_PIN.txt"), "w", newline="\r\n") as f:
 
 DESCRIPTION_TEXT = r"""[b]OpenShim — extended caps, regeneration, and an AI that builds big.[/b]
 
-The OpenShim engine patch suite (build 1.1.0.119, upstream v1.0.0.90 base) with the full local feature set on top; every switch lives on the [b]Options → OpenShim Features[/b] page.
+The OpenShim engine patch suite (build 1.1.0.119, upstream v1.0.0.90 base) every switch lives on the [b]Options → OpenShim Features[/b] page.
 
-[b]New in 1.1.0.117[/b]
+[b]New in 1.1.0.119[/b]
 [list]
 [*][b]Extra Factories, Armories and Constructors[/b] — build past the four producer slots; the category rows count the parked spares ([b]+3[/b]) and the ALT page says which copy is shown ([b]1/3[/b]). Each runs its own build menu, and a spare takes the slot over if the built one dies.
 [*][b]Place anywhere[/b] — the preview goes green and builds on ground the game used to refuse with red.
@@ -174,6 +174,8 @@ The OpenShim engine patch suite (build 1.1.0.119, upstream v1.0.0.90 base) with 
 [*][b]Howitzers fire by themselves[/b] — a deployed howitzer shells enemies in range, enemy artillery first.
 [*][b]Hunting units keep hunting[/b] — after a fight or an ammo/repair trip they return to the hunt instead of standing around.
 [*][b]Smarter resupply[/b] — units collect the landed repair and ammo pods around them (120 m) before calling new ones, and calm movers get serviced too.
+[*][b]Producers in the satellite view[/b] — the Factory, Armory and Constructor category keys select the off-page copies too.
+[*][b]Pilots keep fighting[/b] — a pilot that drops from an APC (or any other pilot without orders) keeps attacking what is in reach; with nothing to fight, or a dry rifle, it walks back to base. Every team.
 [*][b]Satellite box-drag across pages[/b] — dragging a box in the satellite view selects units beyond the visible page.
 [*][b]A load guard[/b] — names runaway spawners in the log before they can melt the frame.
 [*][b]Hunt for APCs[/b] — an APC's menu carries a 7th order: it hunts enemy buildings and units anywhere on the map, one after another, and returns to the hunt after repairs.
@@ -185,7 +187,7 @@ The OpenShim engine patch suite (build 1.1.0.119, upstream v1.0.0.90 base) with 
 [*][b]Structures past 10 per family[/b] — the 11th of any structure builds and works like the first ten.
 [*][b]Units past 10 per category[/b] — an ALT "page 2" of the unit selector with a PAGE 2/2 badge, so the 11th tank is as manageable as the first.
 [*][b]Point and select across pages[/b] — pressing SPACE while pointing at a unit selects it on either unit page.
-[*][b]Auto resupply[/b] — depleted units automatically get Get Repair / Get Reload, so Armory pods fly to units that run dry or get shot up; units under fire fall back to the nearest service instead. Player and AI alike (RTS Commands page).
+[*][b]Auto resupply[/b] — depleted units automatically get Get Repair / Get Reload; units under fire fall back to the nearest service. Player and AI alike (RTS Commands page).
 [*][b]Dry minelayers reload[/b] — a minelayer that runs out of mines is sent for a reload instead of walking its lay pattern empty.
 [*][b]Direct3D11 across the whole shell[/b] — the shell and Database preview render on D3D11 with the Enhanced profile instead of black-screening.
 [*][b]The AI builds its own service base[/b] — its skirmish plans put up an armory, a hangar and a supply depot, so the AI's units repair, reload and retreat like yours.
@@ -194,9 +196,9 @@ The OpenShim engine patch suite (build 1.1.0.119, upstream v1.0.0.90 base) with 
 [*][b]Scrap regeneration[/b] — every geyser a recycler, factory or armory of yours stands on trickles scrap in, up to the cap. More geysers in use, faster scrap.
 [*][b]Speed dials[/b] for both regen systems (5–60 s), plus the "in use" radius for geysers.
 [*][b]AI plan scaling (x1–x5)[/b] — the AI's own construction plan scales too, so the enemy wants past ten like you do.
-[*][b]Unlimited minelayer mines[/b] — a lay-mines run keeps spiralling outward instead of stopping at 15 placement positions and re-laying over the first mines (Gameplay page).
+[*][b]Unlimited minelayer mines[/b] — a lay-mines run keeps spiralling outward instead of stopping at 15 placement positions (Gameplay page).
 [*][b]AI on its feet again[/b] — an AI whose scrap bank sits full can no longer deadlock its planner; credit is restored from the scrap it owns (Gameplay page).
-[*][b]Persistent mine fields[/b] — mines no longer self-destruct after the stock 300-second lifetime, so a laid field stays until it is triggered or cleared, and survives save/load (Gameplay page).
+[*][b]Persistent mine fields[/b] — mines no longer self-destruct after the stock 300-second lifetime, so a laid field stays until triggered or cleared, and survives save/load (Gameplay page).
 [/list]
 
 The caps, regeneration and AI scaling are [b]single-player[/b] features; multiplayer stays stock.
@@ -228,7 +230,7 @@ The caps, regeneration and AI scaling are [b]single-player[/b] features; multipl
 [/list]
 
 [b]Made by AI[/b]
-This build was made by AI: the feature work on top of OpenShim — the extended caps with the ALT page 2, regeneration, AI and minelayer options — and the packaging of this Workshop item were designed and built by an AI agent (Hermes Agent by Nous Research) working with the uploader.
+This build was made by AI: the feature work on top of OpenShim and the packaging of this Workshop item were designed and built by an AI agent (Hermes Agent by Nous Research) working with the uploader.
 
 [b]Resources and credits[/b]
 [list]
