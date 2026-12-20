@@ -165,9 +165,9 @@ DESCRIPTION_TEXT = r"""[b]OpenShim — extended caps, regeneration, and an AI th
 
 The OpenShim engine patch suite (build 1.1.0.124, upstream v1.0.0.90 base); every switch lives on the [b]Options → OpenShim Features[/b] page.
 
-[b]New in 1.1.0.119[/b]
+[b]New in 1.1.0.124[/b]
 [list]
-[*][b]Extra Factories, Armories and Constructors[/b] — build past the four producer slots; the category rows count the parked spares ([b]+3[/b]) and the ALT page says which copy is shown ([b]1/3[/b]). A spare takes the slot over if the built one dies.
+[*][b]Extra Factories, Armories and Constructors[/b] — build past the four producer slots; the category rows count the copies ([b]1/3[/b]) and ALT steps through them ([b]2/3[/b], [b]3/3[/b]). A spare takes the slot over if the built one dies.
 [*][b]Place anywhere[/b] — the preview goes green and builds on ground the game used to refuse with red.
 [*][b]Power means power[/b] — power-needing buildings show yellow and refuse when a spot is outside every plant's range, and plant coverage is 1.5× stock.
 [*][b]Falling enemies get shot at[/b] — armed units engage falling pilots and paratroopers on their own.
@@ -175,7 +175,8 @@ The OpenShim engine patch suite (build 1.1.0.124, upstream v1.0.0.90 base); ever
 [*][b]Hunting units keep hunting[/b] — after a fight or an ammo/repair trip they return to the hunt instead of standing around.
 [*][b]Smarter resupply[/b] — units collect the landed repair and ammo pods around them (120 m) before calling new ones, and calm movers get serviced too.
 [*][b]Producers in the satellite view[/b] — the Factory, Armory and Constructor category keys select the off-page copies too.
-[*][b]Pilots keep fighting[/b] — a pilot that drops from an APC (or any other pilot without orders) keeps attacking what is in reach; with nothing to fight, or a dry rifle, it walks back to base.
+[*][b]Producer menu cycling[/b] — with one producer selected, ALT jumps to the next producer of its class and shows its menu.
+[*][b]Pilots keep fighting[/b] — a pilot that drops from an APC (or any other pilot without orders) keeps attacking what is in reach; with nothing to fight, or a dry rifle, it walks back to base. Pilots also ignore scrap piles and landed repair and ammo pods.
 [*][b]Satellite box-drag across pages[/b] — dragging a box in the satellite view selects units beyond the visible page.
 [*][b]A load guard[/b] — names runaway spawners in the log before they can melt the frame.
 [*][b]Hunt for APCs[/b] — an APC's menu carries a 7th order: it hunts enemy buildings and units anywhere on the map, one after another, and returns to the hunt after repairs.
