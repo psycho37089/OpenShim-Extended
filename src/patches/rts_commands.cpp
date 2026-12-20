@@ -3139,6 +3139,41 @@ namespace BZROpenShim::Hooks
             }
         }
 
+        // True for world junk that must never be an engagement target: scrap
+        // piles and landed repair/ammo pods. Labels come from the shipped ODFs
+        // (npscr*/sscr_1 = "scrap", aprepa/sprepa = "repairkit", *pammo =
+        // "ammopack"). The craft-label helper answers for craft-classed
+        // objects; scrap and pod objects are not craft-classed, so the direct
+        // class pointer (+0xF8) -> label pointer (class +0x18) is the fallback.
+        bool IsWorldJunkTarget(void* obj)
+        {
+            char label[24] = {};
+            bool have = TryGetCraftClassLabel(obj, label, sizeof(label));
+            if (!have)
+            {
+                int cls = 0;
+                int labelPtr = 0;
+                if (ReadInt(reinterpret_cast<uintptr_t>(obj) + kGameObjectClassOffset, cls) && cls != 0 &&
+                    ReadInt(static_cast<uintptr_t>(static_cast<uint32_t>(cls)) + 0x18, labelPtr) &&
+                    labelPtr != 0)
+                {
+                    int len = 0;
+                    char buf[24] = {};
+                    // 12 bytes: the longest junk label is "repairkit" + NUL.
+                    // A shorter read keeps the touch inside the string's own
+                    // allocation instead of possibly crossing a page.
+                    if (ReadBytes(static_cast<uintptr_t>(static_cast<uint32_t>(labelPtr)), buf, 12) &&
+                        (len = static_cast<int>(std::strlen(buf))) > 0 && len < static_cast<int>(sizeof(buf)))
+                    {
+                        std::memcpy(label, buf, static_cast<size_t>(len) + 1);
+                        have = true;
+                    }
+                }
+            }
+            return have && (std::strcmp(label, "scrap") == 0 || std::strcmp(label, "repairkit") == 0 ||
+                            std::strcmp(label, "ammopack") == 0);
+        }
+
         // Pilot behavior (user ask, 2026-12-20): "change the behavior of
         // pilots to keep attacking and if they cant find a target to return
         // to base when they drop from an apc. any other pilots should be the
@@ -3239,6 +3274,11 @@ namespace BZROpenShim::Hooks
                     int otherTeam = 0;
                     if (!ReadInt(reinterpret_cast<uintptr_t>(other) + kGameObjectActualTeamOffset, otherTeam) ||
                         otherTeam < 1)
+                        continue;
+                    // World junk stays out even when it carries a team (scrap
+                    // piles, landed repair/ammo pods - live 2026-12-19: "the
+                    // pilots are shooting at scrap").
+                    if (IsWorldJunkTarget(other))
                         continue;
                     float ox = 0.0f;
                     float oy = 0.0f;
