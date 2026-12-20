@@ -3230,6 +3230,16 @@ namespace BZROpenShim::Hooks
                     void* const other = g_ObjectScratch[j];
                     if (!other || other == obj)
                         continue;
+                    // Neutral world objects (scrap piles, debris) are not
+                    // targets: a team-0 "not-an-ally" out-ranked real enemies
+                    // when it stood nearer (user, live 2026-12-19: "the pilots
+                    // are aiming and shooting at scrap instead of enemies").
+                    // The deployed-howitzer scan gates its targets the same way;
+                    // plenty of scrap lives within the 150 m reach.
+                    int otherTeam = 0;
+                    if (!ReadInt(reinterpret_cast<uintptr_t>(other) + kGameObjectActualTeamOffset, otherTeam) ||
+                        otherTeam < 1)
+                        continue;
                     float ox = 0.0f;
                     float oy = 0.0f;
                     float oz = 0.0f;
