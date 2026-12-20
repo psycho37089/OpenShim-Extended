@@ -163,7 +163,7 @@ with open(P("OPENSHIM_PIN.txt"), "w", newline="\r\n") as f:
 
 DESCRIPTION_TEXT = r"""[b]OpenShim — extended caps, regeneration, and an AI that builds big.[/b]
 
-The OpenShim engine patch suite (build 1.1.0.119, upstream v1.0.0.90 base) every switch lives on the [b]Options → OpenShim Features[/b] page.
+The OpenShim engine patch suite (build 1.1.0.119, upstream v1.0.0.90 base); every switch lives on the [b]Options → OpenShim Features[/b] page.
 
 [b]New in 1.1.0.119[/b]
 [list]
