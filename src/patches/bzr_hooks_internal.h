@@ -1575,6 +1575,12 @@ namespace BZROpenShim
         // [Gameplay] ExtendedBuildingCap active (enabled, installed, single
         // player). unit_page_swap pages the producer categories only while it is.
         bool OffenseOverflowBuildingCapActive();
+        // Producer menu Alt cycling (2026-12-20): with a single producer
+        // selected, moves the selection to the next producer of the same class
+        // (slotted or parked) so its build menu shows. True = the Alt press was
+        // consumed (a producer was selected; nothing to cycle still consumes).
+        // Exported to unit_page_swap.cpp, which owns the plain-Alt key.
+        bool OffenseOverflowAdvanceProducerSelection();
         // The keyed group (0-6) whose member list is open, -1 none.
         int OffenseOverflowMemberGroup();
 

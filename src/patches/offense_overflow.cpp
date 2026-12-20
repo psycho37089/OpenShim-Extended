@@ -1221,6 +1221,105 @@ namespace BZROpenShim::Hooks
         return BuildGateDecide(team, minSlot, maxSlot, cls);
     }
 
+    // Producer menu cycling (user ask, 2026-12-20): "when i am in the
+    // build menu i press ALT then it changes to the next factory and it
+    // shows its menu." With exactly one producer selected, the plain-Alt
+    // key moves the selection to the next producer of the same class -
+    // slotted or parked, arena order - and the panel shows that one's
+    // build menu. Returns true when the press was consumed (a lone
+    // producer selected; with no second producer nothing moves but the
+    // press is still consumed - "if any"). False when the selection is
+    // not a lone producer; the caller (unit_page_swap, the Alt key owner)
+    // then runs its normal page toggle.
+    bool OffenseOverflowAdvanceProducerSelection()
+    {
+        const uintptr_t panel = g_ControlPanelAddr;
+        if (panel == 0 || g_FnSelectNone == nullptr || g_FnSetSelected == nullptr)
+            return false;
+        int count = 0;
+        uint32_t handle = 0;
+        if (!ReadInt(panel + kSelectNumOffset, count) || count != 1 ||
+            !ReadBytes(panel + kSelectListOffset, &handle, sizeof(handle)) || handle == 0)
+            return false;
+        void* const current = SafeGetObj(handle);
+        if (current == nullptr || !IsPlayerTeam(current) || !IsCraft(current))
+            return false;
+        const uintptr_t cls = SafeGetClass(current);
+        int minSlot = -1;
+        int maxSlot = -1;
+        if (cls == 0 || !ReadInt(cls + kClassMinSlotOffset, minSlot) ||
+            !ReadInt(cls + kClassMaxSlotOffset, maxSlot))
+            return false;
+        // Producers are the range classes 1..4 (recycler, factory, armory,
+        // constructor) - one slot each.
+        if (minSlot != maxSlot || minSlot < 1 || minSlot > 4)
+            return false;
+
+        const uintptr_t arena = EngineGlobals::GameObjectArena();
+        const uintptr_t mainBase = GetMainModuleBase();
+        if (arena == 0 || mainBase == 0)
+            return false;
+        void* candidates[16] = {};
+        int candidateCount = 0;
+        __try
+        {
+            for (size_t i = 0; i < kGameObjectArenaSlotCapacity && candidateCount < 16; ++i)
+            {
+                const uint8_t* slot = reinterpret_cast<const uint8_t*>(arena + i * kArenaSlotStride);
+                const uintptr_t vtable = *reinterpret_cast<const uintptr_t*>(slot);
+                const uint32_t sequence =
+                    *reinterpret_cast<const uint32_t*>(slot + LiveObjectGate::kGameObjectSequenceOffset);
+                if (!LiveObjectGate::IsArenaSlotLive(vtable, mainBase, sequence))
+                    continue;
+                void* const obj = const_cast<uint8_t*>(slot);
+                const uintptr_t objCls = SafeGetClass(obj);
+                int objMin = -1;
+                int objMax = -1;
+                if (objCls == 0 || !ReadInt(objCls + kClassMinSlotOffset, objMin) ||
+                    !ReadInt(objCls + kClassMaxSlotOffset, objMax))
+                    continue;
+                if (objMin != minSlot || objMax != maxSlot)
+                    continue;
+                if (!IsPlayerTeam(obj) || !IsCraft(obj))
+                    continue;
+                candidates[candidateCount++] = obj;
+            }
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            return false;
+        }
+        if (candidateCount < 2)
+            return true;
+        int idx = -1;
+        for (int i = 0; i < candidateCount; ++i)
+        {
+            if (candidates[i] == current)
+            {
+                idx = i;
+                break;
+            }
+        }
+        if (idx < 0)
+            return false;
+        void* const next = candidates[(idx + 1) % candidateCount];
+        if (next == current)
+            return true;
+        if (!SafeSelectNone(reinterpret_cast<void*>(panel)))
+            return false;
+        if (!SafeSetSelected(next))
+            return false;
+        const uint32_t nextHandle = SafeGetHandle(next);
+        const int one = 1;
+        if (nextHandle != 0 &&
+            (!WriteBytes(panel + kSelectListOffset, &nextHandle, sizeof(nextHandle)) ||
+             !WriteBytes(panel + kSelectNumOffset, &one, sizeof(one))))
+            return false;
+        LogBudgeted(L"[OVERFLOW] producer advance: slot %d %d of %d -> next (handle=0x%08X)\n",
+                    minSlot, idx + 1, candidateCount, nextHandle);
+        return true;
+    }
+
     // Exported to auto_group_new_units.cpp and group_strip.cpp.
     bool OffenseOverflowExtendsAutoGroup()
     {

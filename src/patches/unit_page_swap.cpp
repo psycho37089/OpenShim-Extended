@@ -126,6 +126,9 @@ namespace BZROpenShim::UnitPageSwap
         uintptr_t g_imageEnd = 0;
 
         std::atomic<bool> g_pending{ false };
+        // Plain-Alt sets this instead; the tick tries the producer advance
+        // first and falls back to the page toggle (user, 2026-12-20).
+        std::atomic<bool> g_pendingAdvance{ false };
         bool g_page2 = false;
         bool g_swapped[kCategoryCount] = {};
         void* g_parked[kCategoryCount][kSlotsPerRange] = {};
@@ -665,7 +668,7 @@ namespace BZROpenShim::UnitPageSwap
                 if (!autorepeat && !ctrl && !shift && !win)
                 {
                     if (keyDown)
-                        Request();
+                        g_pendingAdvance.store(true, std::memory_order_release);
                     return 0; // plain Alt is the page key: never reaches the game
                 }
             }
@@ -821,6 +824,18 @@ namespace BZROpenShim::UnitPageSwap
         EnsureInstalled();
         if (g_window == nullptr)
             return;
+        if (g_pendingAdvance.exchange(false, std::memory_order_acq_rel))
+        {
+            // With a lone producer selected, plain Alt advances the selection
+            // to the next producer of its class (its build menu follows).
+            // Otherwise the press stays the unit-page toggle (user 2026-12-20
+            // ask: "in the build menu i press ALT then it changes to the next
+            // factory and it shows its menu").
+            if (!Hooks::OffenseOverflowBuildingCapActive() ||
+                !Hooks::OffenseOverflowAdvanceProducerSelection())
+                ApplyToggle();
+            return;
+        }
         if (!g_pending.exchange(false, std::memory_order_acq_rel))
             return;
         ApplyToggle();
