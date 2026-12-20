@@ -786,8 +786,11 @@ namespace BZROpenShim::UnitPageSwap
             return false;
         if (!g_page2 || !g_swapped[category] || g_producerCandidateCount[category] <= 0)
             return false;
-        ordinal = g_producerShownOrdinal[category] + 1;
-        total = g_producerCandidateCount[category];
+        // Counts read across the whole class, the slotted one included (user,
+        // 2026-12-20: rows read "1/3", Alt "2/2 2/3 etc"). Copy 1 is the
+        // slotted unit; parked candidate k is copy k + 2; total = parked + 1.
+        ordinal = g_producerShownOrdinal[category] + 2;
+        total = g_producerCandidateCount[category] + 1;
         return true;
     }
 

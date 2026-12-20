@@ -937,17 +937,17 @@ namespace BZROpenShim::Hooks
             if (!ReadInt(base + kSelectNumOffset, selectNum) || !ReadInt(base + kCurrentItemOffset, currentItem) ||
                 !ReadBytes(g_CmdMultiAddr, &multi, 1))
                 return stock;
-            // Producer rows enumerate their off-page copies: "Factory +2"
-            // while two more factories sit parked (page 2 / clickable). The
-            // 1 s producer sweep refreshes the counts.
+            // Producer rows count the class' copies: "Factory 1/3" while two
+            // more sit parked; Alt cycles the shown copy ("2/3", "3/3").
+            // The 1 s producer sweep refreshes the counts.
             if (AutoGroupPolicy::IsProducerCategoryItem(item) &&
                 g_BuildingsActive.load(std::memory_order_acquire))
             {
                 const int producerSlot = AutoGroupPolicy::ProducerCategorySlot(item);
                 const int extras = (producerSlot >= 1 && producerSlot <= 4) ? g_ParkedProducerCount[producerSlot] : 0;
                 const int idx = item - AutoGroupPolicy::kProducerItemFirst;
-                // Page 2 with a cycled copy counts "Factory 1/2"; page 1 with
-                // copies parked counts "Factory +2". Both refresh live.
+                // Page 1 counts the slotted copy "Factory 1/3"; page 2 counts
+                // the cycled parked copy "2/3", "3/3". Both refresh live.
                 int copyOrdinal = 0;
                 int copyTotal = 0;
                 const bool pageCopy = UnitPageSwap::ProducerPageCopyInfo(producerSlot, copyOrdinal, copyTotal);
@@ -955,7 +955,7 @@ namespace BZROpenShim::Hooks
                 if (pageCopy)
                     sprintf_s(piece, " %d/%d", copyOrdinal, copyTotal);
                 else if (extras > 0)
-                    sprintf_s(piece, " +%d", extras);
+                    sprintf_s(piece, " 1/%d", extras + 1);
                 else
                     return stock;
                 static constexpr int kProducerLabelItems = 4;
