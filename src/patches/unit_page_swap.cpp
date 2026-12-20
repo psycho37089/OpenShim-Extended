@@ -634,6 +634,26 @@ namespace BZROpenShim::UnitPageSwap
             }
             else
             {
+                // Producers cycle monotonically through their copies before
+                // the page returns to 1 (user, 2026-12-20: "pressing alt it
+                // always goes back to 1 then the one that goes next" - the
+                // wanted cycle is 1/4, 2/4, 3/4, 4/4, then wrap to 1/4). While
+                // any producer still has a copy to show, the press restores
+                // page 1 and steps straight back to page 2 with the cursors
+                // advanced - only the full wrap leaves page 1 up.
+                bool producerPending = false;
+                for (int c = 0; c < kCategoryCount; ++c)
+                {
+                    if (!g_swapped[c] || !IsProducerRange(kRanges[c]))
+                        continue;
+                    if (g_producerCandidateCount[c] > 0 &&
+                        g_producerShownOrdinal[c] + 1 < g_producerCandidateCount[c])
+                    {
+                        producerPending = true;
+                        break;
+                    }
+                }
+
                 int restored = 0;
                 for (int c = 0; c < kCategoryCount; ++c)
                 {
@@ -644,6 +664,60 @@ namespace BZROpenShim::UnitPageSwap
                     g_swapped[c] = false;
                 }
                 g_page2 = false;
+
+                if (producerPending)
+                {
+                    // Step back onto page 2: SwapToPage2 advances every
+                    // producer cursor by one, so the rows read "3/4", "4/4"
+                    // and so on without the 1/N interleave.
+                    int parked = 0;
+                    int shown = 0;
+                    bool any = false;
+                    char detail[96] = {};
+                    for (int c = 0; c < kCategoryCount; ++c)
+                    {
+                        if (g_swapped[c])
+                            continue;
+                        if (IsProducerRange(kRanges[c]) && !producerPages)
+                            continue;
+                        const SwapResult s = SwapToPage2(c, team, kRanges[c]);
+                        parked += s.parked;
+                        shown += s.shown;
+                        if (s.shown > 0)
+                        {
+                            g_swapped[c] = true;
+                            any = true;
+                            char piece[24] = {};
+                            sprintf_s(piece, " %s=%d/%d", kRanges[c].name, s.shown, s.parked);
+                            strcat_s(detail, piece);
+                        }
+                    }
+                    if (any)
+                    {
+                        g_page2 = true;
+                        if (g_logBudget > 0)
+                        {
+                            --g_logBudget;
+                            LogShimA(LogLevel::Info, kComponent,
+                                     "[UNITPAGE] page 2 shown: %d unit(s) listed, %d parked (%s)", shown, parked,
+                                     detail[0] == ' ' ? detail + 1 : detail);
+                        }
+                        return;
+                    }
+                    // nothing left to show: fall through to the page 1 log
+                }
+                else
+                {
+                    // Full wrap: the next page-2 entry starts at the first
+                    // parked copy again ("2/N").
+                    for (int c = 0; c < kCategoryCount; ++c)
+                    {
+                        if (!IsProducerRange(kRanges[c]))
+                            continue;
+                        g_cursor[c] = 0;
+                        g_producerShownOrdinal[c] = 0;
+                    }
+                }
                 if (g_logBudget > 0)
                 {
                     --g_logBudget;
