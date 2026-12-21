@@ -348,6 +348,24 @@ Player and AI teams alike; every non-deployed unit may flee under fire
     service tail lasting past the 10 s grace resumes too (grace is an
     estimate - the pod flight takes seconds). The APC raid order gets the same
     rule; `[RTS] hunt resumed ... (service=1)` marks the service resumes.
+  - **Stuck hunters re-send themselves** (`RtsHuntKeeper`, 2026-12-21, user:
+    "units get stuck and give up and be idle - I have to issue the command
+    again"). Two rules. (a) A blocked hunt that the engine ends with its own
+    Stop is no longer read as the player parking the unit: the command menu
+    dispatch and the DEFEND broadcast stamp a time on every real player
+    pick, and a Stop with no dispatch within 5 s before it
+    (`Policy::kHuntPlayerParkWindowMs`, an ESTIMATE of dispatch-to-scan
+    latency) resumes the hunt; a Stop right after a pick still parks it
+    for good. Follow / formation / patrol always clear - the engine never
+    writes those. (b) A hunter whose record still says Hunt (what 20) but
+    that has neither moved nor fired for 8 s (`Policy::kHuntStuckWindowMs`,
+    an estimate; motion comes from the shared per-unit `UnitTrack` the
+    resupply pass refreshes, firing from ammo changes) gets the Hunt order
+    re-sent - the player's manual re-issue, automated; the window restarts
+    on each re-send, so it repeats at most once per 8 s (log
+    `[RTS] hunt re-sent (stuck)`). The APC raid scan reads the same Stop
+    rule and additionally falls through to re-send an attack while stuck on
+    a blocked target so the unit re-paths.
   - **Hunt** (`RtsHuntBuildings`, default ON; 2026-12-17, user ask: "add a
     hunt option for APC's to look for buildings in the map and the option
     should be 7 like the others"; reworked the same evening - label is now

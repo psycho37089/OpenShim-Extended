@@ -419,6 +419,10 @@ namespace BZROpenShim::Hooks
         bool g_PilotOrdersEnabled = false;
         bool g_HowitzerAutoFireEnabled = false;
         bool g_HuntKeeperEnabled = false;
+        // Last player command dispatch (command-menu / DEFEND picks). Lets the
+        // hunt keeper tell the player's Stop from the engine ending a blocked
+        // hunt with one (2026-12-21).
+        ULONGLONG g_PlayerCmdMs = 0;
         bool g_HuntBuildingsEnabled = false;
         std::atomic<bool> g_HuntBuildingsActive{ false };
         bool g_AmmoAlertEnabled = false;
@@ -1111,6 +1115,7 @@ namespace BZROpenShim::Hooks
         {
             if (reinterpret_cast<uintptr_t>(panel) != g_ControlPanelAddr)
                 return g_FnDispatch(panel, mode);
+            g_PlayerCmdMs = GetTickCount64(); // a real pick: stamp it
             uint32_t handles[Policy::kSelectCapacity];
             const int n = ReadSelection(handles);
             PendingOrder before[Policy::kSelectCapacity];
@@ -1243,6 +1248,7 @@ namespace BZROpenShim::Hooks
         // 0x004A3688, the Defend submenu's target pick (always CMD_DEFEND).
         void __fastcall BroadcastHook(void* panel, void*, int what, void* target)
         {
+            g_PlayerCmdMs = GetTickCount64(); // player dispatch stamp (DEFEND pick)
             const unsigned smart = g_SmartMask.load(std::memory_order_acquire);
             if ((smart & Policy::kSmartCommandMenu) == 0 || what != Policy::kCmdDefend ||
                 reinterpret_cast<uintptr_t>(panel) != g_ControlPanelAddr)
@@ -2730,6 +2736,8 @@ namespace BZROpenShim::Hooks
             float lastX;
             float lastZ;
             ULONGLONG lastMoveMs;
+            int lastAmmo;       // ammo at the previous scan; a change = firing / pod pickup
+            ULONGLONG lastFireMs;
             ULONGLONG underFireUntilMs;
             ULONGLONG drySinceMs;
             int savedWhat;      // the targeted order an override pulled us off
@@ -2831,6 +2839,12 @@ namespace BZROpenShim::Hooks
             const bool havePos = SafeReadObjectPosition(obj, px, py, pz);
 
             UnitTrack& track = UnitTrackFor(handle);
+            if (track.lastAmmo != ammo)
+            {
+                if (track.lastAmmo != 0) // not the first sample
+                    track.lastFireMs = now;
+                track.lastAmmo = ammo;
+            }
             if (track.lastMoveMs == 0 && havePos)
             {
                 track.lastX = px;
@@ -3703,6 +3717,24 @@ namespace BZROpenShim::Hooks
                     {
                         mark->serviceSeen = false; // hunting again: trip over
                         mark->serviceMs = 0;
+                        // Unproductive-hunter watch (user 2026-12-21: a
+                        // blocked hunter gives up in place and sits on the
+                        // Hunt record; the player re-issues by hand - do it
+                        // automatically). Motion/firing come from the shared
+                        // UnitTrack, refreshed each scan.
+                        const UnitTrack& track = UnitTrackFor(handle);
+                        if (track.lastMoveMs != 0 &&
+                            Policy::HuntStuckEligible(track.lastMoveMs, track.lastFireMs, now) &&
+                            g_HuntResumeCooldown.Ready(handle, now, kHuntResumeCooldownMs))
+                        {
+                            if (SafeSetCommand(obj, Policy::kWhatHunt))
+                            {
+                                g_HuntResumeCooldown.Note(handle, now);
+                                UnitTrackFor(handle).lastMoveMs = now; // next window starts here
+                                if (InterlockedDecrement(&g_HuntResumeLogBudget) >= 0)
+                                    Log(L"[RTS] hunt re-sent (stuck) handle=0x%08X\n", handle);
+                            }
+                        }
                     }
                     continue;
                 }
@@ -3719,14 +3751,26 @@ namespace BZROpenShim::Hooks
                 }
                 else if (Policy::HuntKeepClears(currentWhat))
                 {
-                    // A Stop after a service trip is the engine ending the
-                    // service, not the player parking the unit: resume hunt.
+                    // A Stop after a service trip, or a Stop the player did
+                    // not order (the engine ending a blocked hunt), is not
+                    // the player parking the unit: resume the hunt. Follow /
+                    // formation / patrol always clear - the engine never
+                    // writes those on its own.
                     bool hunting = false;
                     bool serviceSeen = false;
                     if (HuntMarkFor(handle, &hunting) && hunting)
                         if (const HuntMark* const mark = HuntMarkEntry(handle))
                             serviceSeen = mark->serviceSeen;
-                    if (!(currentWhat == RtsPlacement::kCmdStop && serviceSeen))
+                    if (currentWhat == RtsPlacement::kCmdStop)
+                    {
+                        const bool playerPark = Policy::HuntStopIsPlayerPark(g_PlayerCmdMs, now);
+                        if (!(serviceSeen || !playerPark))
+                        {
+                            HuntMarkSet(handle, false);
+                            continue;
+                        }
+                    }
+                    else
                     {
                         HuntMarkSet(handle, false);
                         continue;
@@ -3871,7 +3915,18 @@ namespace BZROpenShim::Hooks
                 {
                     const BuildRaidMarkEntry* const mark = BuildRaidMarkEntryFor(handle);
                     const bool serviceSeen = mark != nullptr && mark->serviceSeen;
-                    if (!(currentWhat == RtsPlacement::kCmdStop && serviceSeen))
+                    if (currentWhat == RtsPlacement::kCmdStop)
+                    {
+                        // An engine-ended block is not the player parking it
+                        // (same rule as the hunt keeper, 2026-12-21).
+                        const bool playerPark = Policy::HuntStopIsPlayerPark(g_PlayerCmdMs, now);
+                        if (!(serviceSeen || !playerPark))
+                        {
+                            BuildRaidMark(handle, false);
+                            continue;
+                        }
+                    }
+                    else
                     {
                         BuildRaidMark(handle, false);
                         continue;
@@ -3879,7 +3934,15 @@ namespace BZROpenShim::Hooks
                 }
                 else if (!Policy::HuntKeepResumes(currentWhat))
                 {
-                    continue; // engaged or on the move: leave it
+                    // Engaged (or on the move): leave it - unless the APC has
+                    // been stuck on a blocked target (no motion, no shots for
+                    // the window): then fall through and re-send the attack
+                    // so it re-paths (user 2026-12-21).
+                    const UnitTrack& track = UnitTrackFor(handle);
+                    const bool stuck = track.lastMoveMs != 0 &&
+                                       Policy::HuntStuckEligible(track.lastMoveMs, track.lastFireMs, now);
+                    if (currentWhat != Policy::kCmdAttack || !stuck)
+                        continue;
                 }
                 int pending = 0;
                 ReadInt(reinterpret_cast<uintptr_t>(obj) + RtsPlacement::kPendingRecordOffset +

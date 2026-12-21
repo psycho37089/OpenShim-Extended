@@ -1218,6 +1218,24 @@ namespace
         Check(ShouldResumeOrder(4, 0x1234, false, 0), "resumes once serviced and idle");
         Check(ShouldResumeOrder(4, 0x1234, false, 11), "resumes past the service state's tail");
         Check(!ShouldResumeOrder(3, 0, false, 0), "nothing to resume without a saved targeted order");
+
+        // Stuck/killed-hunt robustness (2026-12-21): player-park vs engine
+        // give-up (a dispatch stamp inside the window = the player), and the
+        // unproductive hunter (still on what 20, neither moving nor firing).
+        Check(!HuntStopIsPlayerPark(0, 9999999), "no dispatch ever: an engine stop, not a park");
+        Check(HuntStopIsPlayerPark(10000, 10000 + kHuntPlayerParkWindowMs),
+              "a stop right after a dispatch is the player parking it");
+        Check(HuntStopIsPlayerPark(10000, 11000), "well inside the window counts");
+        Check(!HuntStopIsPlayerPark(10000, 10000 + kHuntPlayerParkWindowMs + 1),
+              "a stop later than the window is the engine giving up");
+        Check(!HuntStopIsPlayerPark(50000, 40000), "a stamp in the future never counts");
+        Check(!HuntStuckEligible(0, 0, 999999), "no motion sample yet: never stuck");
+        Check(!HuntStuckEligible(1000, 0, 1000 + kHuntStuckWindowMs - 1), "still inside the window: leave it");
+        Check(HuntStuckEligible(1000, 0, 1000 + kHuntStuckWindowMs), "still and quiet for the window: re-send");
+        Check(!HuntStuckEligible(1000, 5000, 5000 + kHuntStuckWindowMs - 1),
+              "a recent shot vetoes the stuck call even when stationary");
+        Check(HuntStuckEligible(1000, 900, 1000 + kHuntStuckWindowMs + 500),
+              "old motion and old shots: eligible");
     }
 
     void TestPilotBehavior()

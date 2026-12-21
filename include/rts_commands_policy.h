@@ -824,6 +824,32 @@ namespace BZROpenShim
             return what == kCmdNone || what == 1;
         }
 
+        // Hunt-keeper robustness (user, 2026-12-21: "units sent to hunt get
+        // stuck and give up and be idle - I have to issue the command
+        // again"). Two additions, both pure:
+        // (a) The engine ends a blocked hunt by writing Stop, which in the
+        //     record is indistinguishable from the player parking the unit.
+        //     The player-command stamp tells them apart: a command dispatch
+        //     within the window before the Stop means the player did it;
+        //     otherwise the engine gave up and the hunt resumes.
+        inline constexpr uint64_t kHuntPlayerParkWindowMs = 5000; // ESTIMATE: dispatch-to-scan latency
+        inline bool HuntStopIsPlayerPark(uint64_t lastPlayerCmdMs, uint64_t now)
+        {
+            return lastPlayerCmdMs != 0 && now >= lastPlayerCmdMs &&
+                   now - lastPlayerCmdMs <= kHuntPlayerParkWindowMs;
+        }
+
+        // (b) A hunter whose record still says Hunt (20) but that has neither
+        //     moved nor fired for the window is stuck on a blocked path; the
+        //     keeper re-sends the Hunt order (the player's manual re-issue),
+        //     letting the engine re-pick and re-path.
+        inline constexpr uint64_t kHuntStuckWindowMs = 8000; // ESTIMATE: long enough to clear traffic jams
+        inline bool HuntStuckEligible(uint64_t lastMoveMs, uint64_t lastFireMs, uint64_t now)
+        {
+            return lastMoveMs != 0 && now >= lastMoveMs + kHuntStuckWindowMs &&
+                   now >= lastFireMs + kHuntStuckWindowMs;
+        }
+
         // ---- Hunt (the APC attack order, menu option 7) ---------------------
         // Reuses stock mode id 0xB ("Go To Geyser": scavenger-only, so an APC
         // menu never carries it; ControlPanel::Render opens a submenu only for
