@@ -332,6 +332,22 @@ requests.
 Like the file-I/O provider, this is OpenShim-bootstrap plumbing and is **not**
 part of the BZLoader plugin ABI.
 
+`[Graphics] Renderer = Vulkan` (1.1.0.125) extends the same seam instead of
+adding a second mechanism. The game still boots its DirectX 11 path; the API
+calls are served by the DXVK pair (`d3d11.dll` + `dxgi.dll` beside the exe,
+shipped parked as `*.dxvk-off`). Activation is a file rename, safe to do here
+because `RenderSystem_Direct3D11.dll` is the only module that imports
+`d3d11`/`dxgi` and Ogre loads that plugin well after this read -- so the flip
+takes effect for the same boot. A first menu-driven enable drops
+`openshim\vulkan.managed`; a later non-Vulkan choice parks the pair again only
+while that marker exists, so a hand-installed DXVK is never touched. Missing
+files log a warning and boot on system Direct3D. The whole reconcile is gated
+by `[Startup] BackendTransport` like the rest of the transport. Runtime note:
+the Steam in-game overlay must be off for this game while Vulkan is on -- the
+overlay's Vulkan layer crashes the game within seconds (all crashes recovered
+the moment the overlay was disabled; see the crash-dump correlation in the
+1.1.0.125 build notes).
+
 The call-site proof moved intact and should stay that way: the return-address
 gate, the six-byte post-SteamStub validation, the `Ogre.cfg` argument check,
 the one-shot latch and the SEH fail-to-stock behaviour are all load-bearing.
