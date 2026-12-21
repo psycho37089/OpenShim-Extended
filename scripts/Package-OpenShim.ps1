@@ -125,6 +125,19 @@ New-Item -ItemType Directory -Force -Path $renderTarget | Out-Null
 Copy-Item -Path (Join-Path $renderSourceDir '*') -Destination $renderTarget -Force
 $resourcesVersion = (Get-Content -Raw -LiteralPath (Join-Path $renderTarget 'resources.version')).Trim()
 
+# DXVK pair, shipped PARKED beside the exe: the [Graphics] Renderer = Vulkan
+# choice renames these active at boot, so a plain install keeps running stock
+# Direct3D until the row is picked. The zlib license travels with them.
+foreach ($name in @('d3d11.dll.dxvk-off', 'dxgi.dll.dxvk-off')) {
+    $dxvkSource = Join-Path $repoRoot ('resources\dxvk\' + $name)
+    if (-not (Test-Path -LiteralPath $dxvkSource)) {
+        throw "Missing DXVK resource: $dxvkSource"
+    }
+    Copy-Item -LiteralPath $dxvkSource -Destination (Join-Path $stage $name) -Force
+}
+Copy-Item -LiteralPath (Join-Path $repoRoot 'resources\dxvk\DXVK-LICENSE.txt') `
+    -Destination (Join-Path $stage 'openshim\DXVK-LICENSE.txt') -Force
+
 # UI tiles the native Settings/Keybind pages assemble at runtime.
 $uiTarget = Join-Path $stage 'openshim\ui'
 New-Item -ItemType Directory -Force -Path $uiTarget | Out-Null
@@ -189,6 +202,9 @@ INSTALL
          openshim\openshim.ini          (only if you have no tuned copy)
          openshim\renderer\enhanced\*
          openshim\ui\*
+         d3d11.dll.dxvk-off / dxgi.dll.dxvk-off   Vulkan (DXVK) pair, parked;
+                                enable via Options > OpenShim Features >
+                                Graphics > Renderer = Vulkan (restart)
   3. Launch the game normally. The shim loads through winmm.dll ->
      bzloader.dll -> plugins\openshim.dll.
 

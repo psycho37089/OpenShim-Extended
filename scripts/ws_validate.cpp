@@ -116,6 +116,10 @@ int main(int argc, char** argv)
     CheckFile(item, m.playerConfig.source, m.playerConfig.sha256, m.playerConfig.size, "playerConfig");
     CheckFile(item, m.assetManifest.source, m.assetManifest.sha256, m.assetManifest.size, "assetManifest");
     CheckFile(item, m.helper.source, m.helper.sha256, m.helper.size, "helper");
+    if (m.dxvkD3d11.size != 0)
+        CheckFile(item, m.dxvkD3d11.source, m.dxvkD3d11.sha256, m.dxvkD3d11.size, "dxvkD3d11");
+    if (m.dxvkDxgi.size != 0)
+        CheckFile(item, m.dxvkDxgi.source, m.dxvkDxgi.sha256, m.dxvkDxgi.size, "dxvkDxgi");
 
     std::printf("asset files:\n");
     size_t assetFailures = 0;

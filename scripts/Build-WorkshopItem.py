@@ -55,6 +55,12 @@ copy(f"{GAME}/winmm.dll", f"{ITEM}/winmm.dll")
 copy(f"{GAME}/bzloader.dll", f"{ITEM}/bzloader.dll")
 copy(f"{GAME}/plugins/openshim.dll", f"{ITEM}/openshim.dll")
 copy(f"{CRITEM}/bzfile_replace_helper.exe", f"{ITEM}/bzfile_replace_helper.exe")
+# DXVK pair: shipped PARKED (the [Graphics] Renderer = Vulkan choice flips
+# these to d3d11.dll / dxgi.dll at boot). Copied from the repo's canonical
+# resources so the build never depends on a machine-local DXVK install.
+copy(f"{REPO}/resources/dxvk/d3d11.dll.dxvk-off", f"{ITEM}/d3d11.dll.dxvk-off")
+copy(f"{REPO}/resources/dxvk/dxgi.dll.dxvk-off", f"{ITEM}/dxgi.dll.dxvk-off")
+copy(f"{REPO}/resources/dxvk/DXVK-LICENSE.txt", f"{ITEM}/DXVK-LICENSE.txt")
 copy(f"{CRITEM}/bzfile.dll", f"{ITEM}/bzfile.dll")
 copy(f"{CRITEM}/bzfile.txt", f"{ITEM}/bzfile.txt")
 
@@ -113,6 +119,8 @@ payloads = {
     "assetManifest":     (P("OpenShimAssets.ini.payload"),      r"openshim\\OpenShimAssets.ini", None, False),
     "earlyAddresses":    (P("openshim_early_addresses.ini.payload"), r"openshim\\early_addresses.ini", None, False),
     "helper":            (P("bzfile_replace_helper.exe"),       None,                   None, False),
+    "dxvkD3d11":         (P("d3d11.dll.dxvk-off"),               "d3d11.dll.dxvk-off",   None, False),
+    "dxvkDxgi":          (P("dxgi.dll.dxvk-off"),                "dxgi.dll.dxvk-off",    None, False),
 }
 
 lines = []

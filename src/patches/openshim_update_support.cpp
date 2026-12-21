@@ -39,9 +39,23 @@ namespace BZROpenShim
             { configSource, gameRoot / "openshim" / "openshim.ini", &manifest.playerConfig, true,
               gameRoot / "openshim.ini" },
             { assetSource, gameRoot / "openshim" / "OpenShimAssets.ini", &manifest.assetManifest, false, {} },
+            // The DXVK pair (1.1.0.125+), installed PARKED only: the active
+            // name counts as installed too (legacy), so a hand-placed or
+            // menu-activated pair is never overwritten. preserve=true keeps an
+            // existing parked file as the user left it.
+            { itemDirectory / "d3d11.dll.dxvk-off", gameRoot / "d3d11.dll.dxvk-off",
+              &manifest.dxvkD3d11, true, gameRoot / "d3d11.dll" },
+            { itemDirectory / "dxgi.dll.dxvk-off", gameRoot / "dxgi.dll.dxvk-off",
+              &manifest.dxvkDxgi, true, gameRoot / "dxgi.dll" },
         };
         for (const auto& file : files)
         {
+            // The DXVK pair is optional: a package that predates it leaves
+            // the metadata empty and the entry is skipped (unit fixtures that
+            // never model the pair stay supported the same way).
+            if ((file.metadata == &manifest.dxvkD3d11 || file.metadata == &manifest.dxvkDxgi) &&
+                file.metadata->source.empty())
+                continue;
             std::error_code ec;
             bool exists = std::filesystem::exists(file.destination, ec);
             if (!ec && !exists && !file.legacy.empty())

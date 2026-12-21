@@ -178,6 +178,31 @@ namespace BZROpenShim
             error = "manifest is missing a required field or payload";
             return false;
         }
+        // Optional DXVK pair (1.1.0.125+): both entries or neither. Older
+        // packages simply do not attest them.
+        const bool haveDxvkD3d11 = ReadPayload(text, "dxvkD3d11", manifest.dxvkD3d11);
+        const bool haveDxvkDxgi = ReadPayload(text, "dxvkDxgi", manifest.dxvkDxgi);
+        if (haveDxvkD3d11 != haveDxvkDxgi)
+        {
+            error = "manifest attests only one of the DXVK pair";
+            return false;
+        }
+        if (haveDxvkD3d11)
+        {
+            if (manifest.dxvkD3d11.source != "d3d11.dll.dxvk-off" ||
+                manifest.dxvkD3d11.destination != "d3d11.dll.dxvk-off" ||
+                manifest.dxvkDxgi.source != "dxgi.dll.dxvk-off" ||
+                manifest.dxvkDxgi.destination != "dxgi.dll.dxvk-off" ||
+                manifest.dxvkD3d11.size == 0 || manifest.dxvkDxgi.size == 0 ||
+                !IsSha256(Lower(manifest.dxvkD3d11.sha256)) ||
+                !IsSha256(Lower(manifest.dxvkDxgi.sha256)))
+            {
+                error = "DXVK payload metadata is invalid";
+                return false;
+            }
+            manifest.dxvkD3d11.sha256 = Lower(manifest.dxvkD3d11.sha256);
+            manifest.dxvkDxgi.sha256 = Lower(manifest.dxvkDxgi.sha256);
+        }
         if (!ReadTool(text, "helper", manifest.helper))
         {
             // Packages built before the helper was attested parse fine

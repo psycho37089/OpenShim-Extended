@@ -35,6 +35,12 @@ namespace BZROpenShim
         // It is not installed anywhere, so only source, sha256 and size are
         // attested; destination stays empty.
         OpenShimUpdatePayloadManifest helper;
+        // Optional since 1.1.0.125: the parked DXVK pair that the
+        // [Graphics] Renderer = Vulkan choice activates. Older packages do not
+        // attest them; the deployer skips absent entries and installs the pair
+        // parked (never active) so a hand-installed DXVK is left alone.
+        OpenShimUpdatePayloadManifest dxvkD3d11;
+        OpenShimUpdatePayloadManifest dxvkDxgi;
     };
 
     // Parses the generated OpenShimManifest.lua data-only format. This is not

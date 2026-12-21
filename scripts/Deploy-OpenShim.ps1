@@ -185,6 +185,32 @@ if (Test-Path -LiteralPath $assetManifestSource) {
     Write-Host "asset manifest not found at $assetManifestSource -- skipping (DLL-only deploy)"
 }
 
+# The DXVK pair for [Graphics] Renderer = Vulkan, shipped PARKED beside the
+# exe. Placed only when neither the active nor the parked file exists, so a
+# hand-installed or menu-activated pair is never touched by a redeploy.
+$dxvkSourceDir = Join-Path $repoRoot 'resources\dxvk'
+if (Test-Path -LiteralPath $dxvkSourceDir) {
+    foreach ($pair in @(@('d3d11.dll.dxvk-off', 'd3d11.dll'), @('dxgi.dll.dxvk-off', 'dxgi.dll'))) {
+        $parkedName = $pair[0]; $activeName = $pair[1]
+        $dstParked = Join-Path $GameDir $parkedName
+        $dstActive = Join-Path $GameDir $activeName
+        if ((Test-Path -LiteralPath $dstParked) -or (Test-Path -LiteralPath $dstActive)) {
+            Write-Host "DXVK: $activeName already present (active or parked) -- leaving it alone"
+            continue
+        }
+        Copy-Item -LiteralPath (Join-Path $dxvkSourceDir $parkedName) -Destination $dstParked -Force
+        Write-Host "DXVK: $parkedName installed (parked; enable via Options > OpenShim Features > Graphics > Renderer)"
+    }
+    $licenseSrc = Join-Path $dxvkSourceDir 'DXVK-LICENSE.txt'
+    $licenseDst = Join-Path $GameDir 'openshim\DXVK-LICENSE.txt'
+    if (Test-Path -LiteralPath $licenseSrc) {
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $licenseDst) | Out-Null
+        Copy-Item -LiteralPath $licenseSrc -Destination $licenseDst -Force
+    }
+} else {
+    Write-Host "resources\dxvk not found -- skipping the DXVK pair"
+}
+
 # The native Settings/Keybind pages assemble these passive tiles at runtime:
 # one flat fill per surface, in colours sampled from the stock UI art. Keep
 # them with the DLL so a clean install cannot silently fall back to
