@@ -152,8 +152,8 @@ static const char* const kShimSettingsBindsUiAltKeys[] = { "CustomBindingUi" };
 // [LocalDamage] Enabled is the older spelling; "Enabled" is also AutoSave's canonical key,
 // and row keys must be unique, so the row writes HullScorch.
 static const char* const kShimSettingsHullScorchAltKeys[] = { "Enabled" };
-static const char* const kShimSettingsRendererValues[] = { "Auto", "DX11", "DX9" };
-static const char* const kShimSettingsRendererLabels[] = { "Auto", "DirectX 11", "DirectX 9" };
+static const char* const kShimSettingsRendererValues[] = { "Auto", "DX11", "DX9", "Vulkan" };
+static const char* const kShimSettingsRendererLabels[] = { "Auto", "DirectX 11", "DirectX 9", "Vulkan (DXVK)" };
 static const char* const kShimSettingsRenderProfileValues[] = { "Retro", "Redux", "Enhanced" };
 static const char* const kShimSettingsFovValues[] = { "0", "60", "70", "80", "90", "100", "110", "120" };
 static const char* const kShimSettingsFovLabels[] = { "Stock (80)", "60", "70", "80", "90", "100", "110", "120" };
@@ -418,9 +418,9 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
     // is the only in-game control. Auto writes nothing and keeps whatever
     // Ogre.cfg last held. Inert if [Startup] BackendTransport = 0.
     { "Renderer", "Graphics", "Renderer", nullptr, 0,
-      kShimSettingsRendererValues, kShimSettingsRendererLabels, 3, 0,
+      kShimSettingsRendererValues, kShimSettingsRendererLabels, 4, 0,
       ShimSettingApplyGroup::RestartRequired,
-      "Graphics API the game starts on. Auto keeps the game's last choice. The Enhanced profile and the DX11 rows need DirectX 11. Restart required." },
+      "Graphics API the game starts on. Auto keeps the game's last choice. The Enhanced profile and the DX11 rows need DirectX 11. Vulkan (DXVK) runs DirectX 11 through the DXVK translation layer - it needs the DXVK files in the game folder (shipped as *.dxvk-off) and the Steam in-game overlay switched OFF for this game. Restart required." },
     { "Render Profile", "Graphics", "RenderProfile", nullptr, 0,
       kShimSettingsRenderProfileValues, kShimSettingsRenderProfileValues, 3, 2,
       ShimSettingApplyGroup::RenderProfile,

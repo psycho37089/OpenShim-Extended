@@ -79,6 +79,10 @@ namespace BZROpenShim::RenderProfiles
         // the published result rather than recomputing what happened.
         SRWLOCK s_stateLock = SRWLOCK_INIT;
         RendererBackend s_requestedBackend = RendererBackend::Auto;
+        // [Graphics] Renderer = Vulkan: keep the DirectX 11 path but serve it
+        // from the DXVK pair (d3d11.dll/dxgi.dll beside the exe). Set while
+        // parsing, consumed by ReconcileDxvkFiles in the same read.
+        bool s_rendererTokenVulkan = false;
         BackendSelection::BootRequest s_bootRequest {};
         bool s_backendTransportEnabled = true;
         bool s_transportWrittenThisBoot = false;
@@ -156,9 +160,21 @@ namespace BZROpenShim::RenderProfiles
                 out = RendererBackend::DX11;
                 return true;
             }
+            if (EqualsNoCase(text, "vulkan") || EqualsNoCase(text, "dxvk"))
+            {
+                // The game still runs its DirectX 11 path; the API calls are
+                // served by DXVK's d3d11.dll instead of the system one.
+                out = RendererBackend::DX11;
+                s_rendererTokenVulkan = true;
+                return true;
+            }
             return false;
         }
 
+
+        // Defined below the backend helpers; forward-declared for the
+        // config load that consumes it.
+        void ReconcileDxvkFiles(bool enable);
 
         // Only the two keys the startup decision needs. The plugin parses the
         // rest of the renderer configuration for itself; duplicating the full
@@ -166,6 +182,7 @@ namespace BZROpenShim::RenderProfiles
         void LoadConfigLocked()
         {
             std::string value;
+            s_rendererTokenVulkan = false;
             if (TryGetUserConfigString("Graphics", "Renderer", value))
             {
                 RendererBackend parsed;
@@ -182,6 +199,85 @@ namespace BZROpenShim::RenderProfiles
             {
                 s_backendTransportEnabled =
                     BackendSelection::ParseTransportEnabled(TrimAsciiCopy(value));
+            }
+            // [Graphics] Renderer = Vulkan is a file-level choice: reconcile
+            // the DXVK pair here, where only this module can still touch it --
+            // RenderSystem_Direct3D11.dll is the only module that imports
+            // d3d11/dxgi, and Ogre loads that plugin well after this read --
+            // and only while the startup transport is not switched off.
+            if (s_backendTransportEnabled)
+            {
+                ReconcileDxvkFiles(s_rendererTokenVulkan);
+            }
+        }
+
+        // [Graphics] Renderer = Vulkan runs the game's DirectX 11 path through
+        // DXVK: the d3d11.dll + dxgi.dll pair sitting beside the exe as
+        // *.dxvk-off. Enable renames them active; a later non-Vulkan choice
+        // parks them again, but only when openshim\vulkan.managed exists --
+        // written on the menu-driven enable, so a hand-installed DXVK pair
+        // (no marker) is never touched. Missing files are logged, not fatal:
+        // the boot then runs on system Direct3D.
+        void ReconcileDxvkFiles(bool enable)
+        {
+            const std::filesystem::path root = GetMainModuleDirectory();
+            if (root.empty())
+            {
+                return;
+            }
+            const std::filesystem::path marker = root / "openshim" / "vulkan.managed";
+            std::error_code ec;
+            const bool managed = std::filesystem::exists(marker, ec);
+            if (!enable && !managed)
+            {
+                return;
+            }
+            const char* const kPair[2] = { "d3d11.dll", "dxgi.dll" };
+            for (const char* name : kPair)
+            {
+                const std::filesystem::path activeFile = root / name;
+                const std::filesystem::path parkedFile = root / (std::string(name) + ".dxvk-off");
+                const bool activeHere = std::filesystem::exists(activeFile, ec);
+                const bool parkedHere = std::filesystem::exists(parkedFile, ec);
+                if (enable)
+                {
+                    if (!activeHere && parkedHere)
+                    {
+                        std::filesystem::rename(parkedFile, activeFile, ec);
+                        LogShimA(ec ? LogLevel::Warn : LogLevel::Info, kLogTag, "vulkan: %s %s", name,
+                                 ec ? "activation failed" : "activated (DXVK)");
+                    }
+                    else if (!activeHere && !parkedHere)
+                    {
+                        LogShimA(LogLevel::Warn, kLogTag,
+                                 "vulkan: %s not found (DXVK files missing from the game folder)", name);
+                    }
+                }
+                else if (activeHere && !parkedHere)
+                {
+                    std::filesystem::rename(activeFile, parkedFile, ec);
+                    LogShimA(ec ? LogLevel::Warn : LogLevel::Info, kLogTag, "vulkan: %s %s", name,
+                             ec ? "park failed" : "parked (system Direct3D restored next boot)");
+                }
+            }
+            if (enable)
+            {
+                std::filesystem::create_directories(marker.parent_path(), ec);
+                const HANDLE f = CreateFileA(marker.string().c_str(), GENERIC_WRITE, 0, nullptr,
+                                             CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+                if (f != INVALID_HANDLE_VALUE)
+                {
+                    const char note[] =
+                        "OpenShim owns the DXVK pair (d3d11.dll/dxgi.dll) while [Graphics] Renderer = Vulkan.\n"
+                        "Delete this file to let OpenShim stop managing the files.\n";
+                    DWORD wrote = 0;
+                    WriteFile(f, note, sizeof(note) - 1, &wrote, nullptr);
+                    CloseHandle(f);
+                }
+            }
+            else
+            {
+                DeleteFileA(marker.string().c_str());
             }
         }
 
