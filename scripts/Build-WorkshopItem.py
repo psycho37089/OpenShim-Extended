@@ -173,41 +173,39 @@ DESCRIPTION_TEXT = r"""[b]OpenShim — extended caps, regeneration, and an AI th
 
 The OpenShim engine patch suite (build 1.1.0.126, upstream v1.0.0.90 base); every switch lives on the [b]Options → OpenShim Features[/b] page.
 
-[b]New in 1.1.0.124[/b]
+[b]New in 1.1.0.126[/b]
 [list]
 [*][b]Extra Factories, Armories and Constructors[/b] — build past the four producer slots; the category rows count the copies ([b]1/3[/b]) and ALT steps through them ([b]2/3[/b], [b]3/3[/b]). A spare takes the slot over if the built one dies.
+[*][b]Vulkan (DXVK) rendering[/b] — an opt-in [b]Renderer[/b] option (Options → OpenShim → Video) runs the DX11 renderer through DXVK/Vulkan; the DXVK files are included. Experimental: shell menus are less stable (missions are fine); switch back in the same menu (restart required).
 [*][b]Place anywhere[/b] — the preview goes green and builds on ground the game used to refuse with red.
-[*][b]Power means power[/b] — power-needing buildings show yellow and refuse when a spot is outside every plant's range, and plant coverage is 1.5× stock.
+[*][b]Power means power[/b] — power-needing buildings refuse a spot outside every plant's range, and plant coverage is 1.5× stock.
 [*][b]Falling enemies get shot at[/b] — armed units engage falling pilots and paratroopers on their own.
 [*][b]Howitzers fire by themselves[/b] — a deployed howitzer shells enemies in range, enemy artillery first.
-[*][b]Hunting units keep hunting[/b] — after a fight or an ammo/repair trip they return to the hunt instead of standing around.
-[*][b]Smarter resupply[/b] — units collect the landed repair and ammo pods around them (120 m) before calling new ones, and calm movers get serviced too.
-[*][b]Producers in the satellite view[/b] — the Factory, Armory and Constructor category keys select the off-page copies too.
-[*][b]Producer menu cycling[/b] — with one producer selected, ALT jumps to the next producer of its class and shows its menu.
-[*][b]Pilots keep fighting[/b] — a pilot that drops from an APC (or any other pilot without orders) keeps attacking what is in reach; with nothing to fight, or a dry rifle, it walks back to base. Pilots also ignore scrap piles and landed repair and ammo pods.
-[*][b]Satellite box-drag across pages[/b] — dragging a box in the satellite view selects units beyond the visible page.
-[*][b]A load guard[/b] — names runaway spawners in the log before they can melt the frame.
-[*][b]Hunt for APCs[/b] — an APC's menu carries a 7th order: it hunts enemy buildings and units anywhere on the map, one after another, and returns to the hunt after repairs.
+[*][b]Hunting units keep hunting[/b] — after a fight, an ammo/repair trip, or a blocked path they return to the hunt instead of standing around.
+[*][b]Smarter resupply[/b] — units collect landed repair/ammo pods near them (120 m) before calling new ones; calm movers get serviced too.
+[*][b]Producers everywhere[/b] — the Factory, Armory and Constructor category keys select the off-page copies too, and with one producer selected ALT jumps to the next producer of its class and shows its menu.
+[*][b]Pilots keep fighting[/b] — a pilot (dropped from an APC or otherwise idle) keeps attacking what is in reach; with nothing to fight, or a dry rifle, it walks back to base. Pilots ignore scrap piles and landed repair/ammo pods.
+[*][b]Satellite box-drag across pages[/b] — a dragged box in the satellite view selects units beyond the visible page.
+[*][b]A load guard[/b] — names runaway spawners in the log before they melt the frame.
+[*][b]Hunt for APCs[/b] — an APC's menu carries a 7th order: it hunts enemy buildings and units anywhere on the map, one after another, resuming after repairs.
 [*][b]Turrets stay put[/b] — deployed guns no longer chase falling pilots off their ground.
 [/list]
 
 [b]What this adds[/b]
 [list]
 [*][b]Structures past 10 per family[/b] — the 11th of any structure builds and works like the first ten.
-[*][b]Units past 10 per category[/b] — an ALT "page 2" of the unit selector with a PAGE 2/2 badge, so the 11th tank is as manageable as the first.
-[*][b]Point and select across pages[/b] — pressing SPACE while pointing at a unit selects it on either unit page.
-[*][b]Auto resupply[/b] — depleted units automatically get Get Repair / Get Reload; units under fire fall back to the nearest service (RTS Commands page).
-[*][b]Dry minelayers reload[/b] — a minelayer that runs out of mines is sent for a reload instead of walking its lay pattern empty.
-[*][b]Direct3D11 across the whole shell[/b] — the shell and Database preview render on D3D11 with the Enhanced profile instead of black-screening.
-[*][b]The AI builds its own service base[/b] — its skirmish plans put up an armory, a hangar and a supply depot, so the AI's units repair, reload and retreat like yours.
-[*][b]An AI that budgets[/b] — it saves scrap for the unit it needs, holds off spare scavengers while its army grows, switches to defense when enemies come near, answers raids, and builds gun towers of its own.
+[*][b]Units past 10 per category[/b] — an ALT "page 2" of the unit selector (PAGE 2/2 badge) keeps the 11th tank as manageable as the first; SPACE point-and-select works on either page.
+[*][b]Auto resupply[/b] — depleted units get Get Repair / Get Reload automatically; units under fire fall back to the nearest service (RTS Commands page).
+[*][b]Dry minelayers reload[/b] — a minelayer out of mines is sent for a reload instead of walking its pattern empty.
+[*][b]Direct3D11 across the whole shell[/b] — the shell and Database preview render on D3D11 with the Enhanced profile.
+[*][b]The AI builds its own service base[/b] — its skirmish plans raise an armory, a hangar and a supply depot, so its units repair, reload and retreat like yours.
+[*][b]An AI that budgets[/b] — it saves scrap for the unit it needs, holds off spare scavengers while its army grows, switches to defense under threat, answers raids, and builds its own gun towers.
 [*][b]Pilot regeneration[/b] — barracks add pilots over time, up to the team limit. More barracks, faster pilots.
-[*][b]Scrap regeneration[/b] — every geyser a recycler, factory or armory of yours stands on trickles scrap in, up to the cap. More geysers in use, faster scrap.
-[*][b]Speed dials[/b] for both regen systems (5–60 s), plus the "in use" radius for geysers.
+[*][b]Scrap regeneration[/b] — every geyser a recycler, factory or armory of yours stands on trickles scrap in, up to the cap. More geysers in use, faster scrap; speed dials (5–60 s) and the "in use" radius on the Gameplay page.
 [*][b]AI plan scaling (x1–x5)[/b] — the AI's own construction plan scales too, so the enemy wants past ten like you do.
-[*][b]Unlimited minelayer mines[/b] — a lay-mines run keeps spiralling outward instead of stopping at 15 placement positions (Gameplay page).
-[*][b]AI on its feet again[/b] — an AI whose scrap bank sits full can no longer deadlock its planner; credit is restored from the scrap it owns (Gameplay page).
-[*][b]Persistent mine fields[/b] — mines no longer self-destruct after the stock 300-second lifetime, so a laid field stays until triggered or cleared, and survives save/load (Gameplay page).
+[*][b]Unlimited minelayer mines[/b] — a lay-mines run keeps spiralling outward instead of stopping at 15 positions (Gameplay page).
+[*][b]AI on its feet again[/b] — an AI whose scrap bank sat full could deadlock its planner; it is restored from the scrap it owns (Gameplay page).
+[*][b]Persistent mine fields[/b] — mines no longer self-destruct after 300 seconds; a laid field stays until triggered or cleared and survives save/load (Gameplay page).
 [/list]
 
 The caps, regeneration and AI scaling are [b]single-player[/b] features; multiplayer stays stock.
@@ -215,21 +213,20 @@ The caps, regeneration and AI scaling are [b]single-player[/b] features; multipl
 [b]Requirements[/b]
 [list]
 [*]Battlezone 98 Redux 2.2.301 (Steam)
-[*][b]OpenShim installed once[/b] — a Workshop item cannot install the loader itself (Windows only loads winmm.dll from the game folder). See Install; after that this item keeps the build updated automatically.
+[*][b]OpenShim installed once[/b] — a Workshop item cannot install the loader itself (Windows only loads winmm.dll from the game folder); after that this item keeps the build updated automatically.
 [*]x86 Visual C++ 2015–2022 Redistributable (the 32-bit one, even on 64-bit Windows — without it the game closes right after Play and writes no log)
 [/list]
 
 [b]Install[/b]
 [list]
 [*]This item cannot install itself: Windows only loads winmm.dll from the game folder, Install OpenShim once - the install package from [url=https://github.com/psycho37089/OpenShim-Extended/releases/latest]github.com/psycho37089/OpenShim-Extended/releases[/url] - then subscribe here.
-[*]Do [b]not[/b] tick this item in the in-game Mods menu. It is the shim and its support files, not a content mod; with OpenShim installed it is picked up automatically. Enabling it without OpenShim crashes the game.
-[*]The features are switches on [b]Options → OpenShim Features[/b]. If it doesn't take (no logs\openshim.log), copy winmm.dll, bzloader.dll, bzfile_replace_helper.exe and plugins\openshim.dll from this item onto the game folder, then launch again.
+[*]Do [b]not[/b] tick this item in the in-game Mods menu — it is the shim itself, not a content mod, and with OpenShim installed it is picked up automatically. Enabling it without OpenShim crashes the game.
+[*]Features are switches on [b]Options → OpenShim Features[/b]. If it doesn't take (no logs\openshim.log), copy winmm.dll, bzloader.dll, bzfile_replace_helper.exe and plugins\openshim.dll onto the game folder, then relaunch.
 [/list]
 
 [b]Notes[/b]
 [list]
-[*]Settings live in openshim\openshim.ini; the Options page edits them live.
-[*]Runs alongside Campaign Reimagined — its updater sees this build as newer and leaves it alone.
+[*]Runs alongside Campaign Reimagined (its updater leaves this build alone); settings live in openshim\openshim.ini and the Options page edits them live.
 [*]Existing saves load fine.
 [/list]
 
@@ -244,14 +241,14 @@ This build was made by AI: the feature work on top of OpenShim and the packaging
 [b]Resources and credits[/b]
 [list]
 [*][b]OpenShim[/b] — the engine patch suite this build extends: winmm.dll, bzloader.dll, openshim.dll, the patch data and the base feature set. By [b]GrizzlyOne95[/b] and the BZR Open Shim contributors — github.com/GrizzlyOne95/Battlezone98Redux_Shim — MIT licensed.
-[*][b]Enhanced renderer resources[/b] (openshim\renderer, 118 files: shaders, terrain and environment textures, paint masks) and [b]custom interface resources[/b] (OpenShimPayload\ui, 29 files: UI art and the Odyssey video) — part of OpenShim, same authors, same license.
-[*][b]bzfile.dll[/b] and [b]bzfile_replace_helper.exe[/b] — the file-replacement helper from [b]GrizzlyOne95's[/b] Battlezone modding tooling (it also ships with Campaign Reimagined). MIT licensed.
+[*][b]Enhanced renderer resources[/b] (openshim\renderer, 118 files: shaders, terrain/environment textures, paint masks) and [b]custom interface resources[/b] (OpenShimPayload\ui, 29 files: UI art and the Odyssey video) — part of OpenShim, same authors, same license.
+[*][b]bzfile.dll[/b] and [b]bzfile_replace_helper.exe[/b] — the file-replacement helper from [b]GrizzlyOne95's[/b] Battlezone modding tooling (also ships with Campaign Reimagined). MIT licensed.
 [*][b]Battlezone Modding Toolbox[/b] — by [b]GrizzlyOne95[/b] — github.com/GrizzlyOne95/Battlezone_Modding_Toolbox — used to build, validate and publish this item. MIT licensed.
 [*][b]Battlezone[/b] (1998) © Activision; [b]Battlezone 98 Redux[/b] © Rebellion — unofficial fan work, not affiliated with either.
 [/list]
 
 [b]Use it for anything[/b]
-Every file in this item can be used by anyone, free of charge, including in other projects and mods — copy, modify or ship your own version, no permission needed. Credit to the authors is appreciated.
+Every file in this item can be used by anyone, free of charge, including in other projects and mods — copy, modify or ship your own version, no permission needed. Credit appreciated.
 
 Unofficial fan project, not affiliated with Rebellion. Built on OpenShim (github.com/GrizzlyOne95/Battlezone98Redux_Shim).
 """
