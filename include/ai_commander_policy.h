@@ -168,6 +168,27 @@ namespace BZROpenShim
             return floors;
         }
 
+        // Income emergency (2026-12-22; live Very Hard evidence: a raided AI
+        // burned its whole trickle on plan-amplified turret wants - turr
+        // 9/35, army 0/15 - while its scavengers sat at 0-3/10 and its
+        // income died; the player out-grew it 249->336 objects vs 36->15).
+        // While the income engine itself is broken - scavengers under half
+        // the plan want and less scrap than a fighting reserve - the
+        // amplified defense/offense wants collapse to plan values so every
+        // drip can serve scavenger replacements. Turrets do not save a base
+        // whose income is dead. Recovery releases the amplification on the
+        // next scan once half the scavengers are back or scrap is healthy.
+        // Both values are ESTIMATES - no stock countervalue exists.
+        inline constexpr float kEmergencyScavFrac = 0.5f;
+        inline constexpr int kEmergencyScrapFloor = 40;
+        inline bool EconomyEmergency(const TeamState& s)
+        {
+            return s.scavengersWanted > 0 &&
+                   static_cast<float>(s.scavengers) <
+                       static_cast<float>(s.scavengersWanted) * kEmergencyScavFrac &&
+                   s.scrap < kEmergencyScrapFloor;
+        }
+
         // The M1 levers, in order of certainty:
         //  - scavengers below the plan's economy want while scrap is low: the
         //    economy is below its own plan - push economy up to replace losses
@@ -222,6 +243,16 @@ namespace BZROpenShim
                 f.defense = lossFloors.defense;
             if (f.offense < lossFloors.offense)
                 f.offense = lossFloors.offense;
+
+            // Income emergency: collapse the amplified (and loss-floored)
+            // defense/offense wants to plan values while the economy itself
+            // is broken (see EconomyEmergency). Hysteresis smooths the
+            // entry/exit like any other factor move.
+            if (EconomyEmergency(s))
+            {
+                f.defense = 1.0f;
+                f.offense = 1.0f;
+            }
 
             return f;
         }

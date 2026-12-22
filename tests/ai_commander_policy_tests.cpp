@@ -68,6 +68,33 @@ namespace
         CHECK(Near(f.economy, 1.0f + missing * (p.economyCap - 1.0f)));
     }
 
+    void TestIncomeEmergencyPrioritizesScavengers()
+    {
+        // Very Hard, raided and broke with the scavenger fleet dead: the
+        // amplified turret/army wants must collapse so the trickle rebuilds
+        // income first (live 2026-12-21 evidence).
+        TeamState s = Healthy();
+        const DifficultyProfile p = ProfileFor(4);
+        s.scavengers = 0;           // scavengersWanted = 7
+        s.scrap = 12;               // broke: under the 40 floor
+        s.contactsNearBase = 4;     // under attack
+        s.contactsAgeMs = 0;
+        s.army = 0;
+        s.buildingsLostRecent = 2;  // fresh losses would otherwise hold defense up
+        const NeedFactors f = ComputeNeedFactors(s, p);
+        CHECK(f.economy > 1.4f);            // income at its cap
+        CHECK(Near(f.defense, 1.0f));       // turret wants back to plan
+        CHECK(Near(f.offense, 1.0f));       // army wants back to plan
+        // Half the fleet recovered, or a healthy bank, releases the amps.
+        s.scavengers = 4;           // 4 >= 7*0.5
+        const NeedFactors recovered = ComputeNeedFactors(s, p);
+        CHECK(recovered.defense > 1.0f);
+        s.scavengers = 0;
+        s.scrap = 400;
+        const NeedFactors rich = ComputeNeedFactors(s, p);
+        CHECK(rich.defense > 1.0f && rich.offense > 1.0f);
+    }
+
     void TestThreatRaisesDefense()
     {
         TeamState s = Healthy();
@@ -306,6 +333,7 @@ int main()
     TestMissingScavengersRaiseEconomy();
     TestThreatRaisesDefense();
     TestArmyInvestment();
+    TestIncomeEmergencyPrioritizesScavengers();
     TestCapsHold();
     TestLossResponse();
     TestHysteresis();

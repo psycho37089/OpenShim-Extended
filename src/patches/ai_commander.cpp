@@ -458,7 +458,7 @@ namespace BZROpenShim
 
                 if (logThisScan)
                 {
-                    Log(L"[AICOMM] team %u (%hs): scrap %d pilots %d/%d scav %d/%d turr %d/%d army %d/%d contacts %d age %us -> econ %.2f def %.2f off %.2f (bank %d thr %d bldg %d cnst %d)\n",
+                    Log(L"[AICOMM] team %u (%hs): scrap %d pilots %d/%d scav %d/%d turr %d/%d army %d/%d contacts %d age %us -> econ %.2f def %.2f off %.2f (bank %d thr %d bldg %d cnst %d)%hs\n",
                         team,
                         DifficultyLabel(difficulty),
                         st.scrap,
@@ -478,7 +478,8 @@ namespace BZROpenShim
                         rt.bank.saving ? 1 : 0,
                         rt.bank.threatened ? 1 : 0,
                         st.buildings,
-                        scan.constructors);
+                        scan.constructors,
+                        EconomyEmergency(st) ? " INCOME-EMERGENCY" : "");
                 }
             }
 
