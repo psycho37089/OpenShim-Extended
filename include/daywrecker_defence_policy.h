@@ -114,7 +114,7 @@ namespace BZROpenShim
         struct UnitView
         {
             bool isCraft = false;
-            bool isPlayer = false;   // the local player's own craft
+            bool isDrivenCraft = false;  // the craft the local player is driving
             bool hasWeapon = false;  // [craft+0x1A0] != 0
             bool enemy = false;      // GameObject::EnemyP(unit, bomb)
             bool isCargo = false;
@@ -149,14 +149,14 @@ namespace BZROpenShim
         inline bool ShouldTargetBomb(const UnitView& u, uint32_t bomb, int assignedToBomb, bool cooldownReady,
                                      bool optionOn, bool singlePlayer)
         {
-            return Active(optionOn, singlePlayer) && bomb != 0 && u.isCraft && !u.isPlayer && u.hasWeapon &&
+            return Active(optionOn, singlePlayer) && bomb != 0 && u.isCraft && !u.isDrivenCraft && u.hasWeapon &&
                    u.enemy && !u.isCargo && IsInterruptible(u) && !TargetsBomb(u, bomb) &&
                    assignedToBomb < kMaxUnitsPerBomb && cooldownReady;
         }
 
-        // An AI unit, armed or not (stock evasion has no weapon test), that
-        // has detected the bomb and is not attacking or aiming at it. The
-        // player's craft is never touched.
+        // A unit, armed or not (stock evasion has no weapon test), that has
+        // detected the bomb and is not attacking or aiming at it. The craft
+        // the player drives is filtered at the call site.
         inline bool ShouldEvade(bool isBomb, bool enemy, bool unitIsPlayer, bool targetsThisBomb, bool detected,
                                 bool optionOn, bool singlePlayer)
         {

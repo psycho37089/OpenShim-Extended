@@ -418,11 +418,11 @@ namespace BZROpenShim
                 static void* objects[kMaxObjects];
                 const size_t n = SnapshotObjects(objects, kMaxObjects);
                 void* const player = TryGetHeadlightPlayerObject();
-                // Player-team craft are never ordered: their orders are the
-                // player's (Defend, Follow) and an ATTACK would replace them.
-                uint32_t playerTeam = 0;
-                const bool havePlayerTeam =
-                    player && ReadU32(player, kGameObjectActualTeamOffset, playerTeam) && playerTeam > 0;
+                // Only the craft the local player is DRIVING is never
+                // ordered. Player-team AI units are ordered like any other
+                // idle or defending unit (2026-12-22: the original team-wide
+                // skip left the player's units standing while a wrecker fell
+                // on them - live report; the AI side always worked).
                 const bool sp = SinglePlayerNow();
                 const float now = NowSeconds();
                 ScanCounts c;
@@ -446,16 +446,13 @@ namespace BZROpenShim
                     ++c.detected;
                     Policy::UnitView u;
                     u.isCraft = true;
-                    uint32_t unitTeam = 0;
-                    u.isPlayer = unit == player || (havePlayerTeam &&
-                                                    ReadU32(unit, kGameObjectActualTeamOffset, unitTeam) &&
-                                                    unitTeam == playerTeam);
+                    u.isDrivenCraft = unit == player;
                     u.hasWeapon = ReadPtr(unit, kCraftWeaponOffset) != nullptr;
                     u.enemy = SafeEnemyP(unit, bomb);
                     uint32_t cargo = 0;
                     u.isCargo = ReadU32(unit, kIsCargoOffset, cargo) && (cargo & 0xFF) != 0;
                     ReadOrders(unit, u);
-                    if (u.isPlayer || !u.enemy)
+                    if (u.isDrivenCraft || !u.enemy)
                         continue;
                     const uint32_t unitHandle = HandleOf(unit);
                     const bool ready = g_Cooldowns.Ready(unitHandle, now, Policy::kUnitCooldown);

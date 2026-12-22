@@ -839,8 +839,9 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
     { "Daywrecker Defence", "SinglePlayer", "DaywreckerDefence", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::RestartRequired,
-      "Units can be ordered to ATTACK an incoming enemy Daywrecker or Comet, and nearby units "
-      "dodge it the way stock AI dodges ordnance. Single player only. Restart required." },
+      "Idle or defending units of every team are sent to ATTACK an incoming enemy Daywrecker "
+      "or Comet, and nearby units dodge it the way stock AI dodges ordnance; the craft you "
+      "drive is never touched. Single player only. Restart required." },
     { "Depot Multi-Service", "SinglePlayer", "DepotMultiUnitService", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::GlobalImprovement,

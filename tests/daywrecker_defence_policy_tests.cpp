@@ -100,8 +100,11 @@ namespace
         v.hasWeapon = false;
         Check(!ShouldTargetBomb(v, bomb, 0, true, true, true), "unarmed: no (evades instead)");
         v = u;
-        v.isPlayer = true;
-        Check(!ShouldTargetBomb(v, bomb, 0, true, true, true), "player craft: never");
+        v.isDrivenCraft = true;
+        Check(!ShouldTargetBomb(v, bomb, 0, true, true, true), "driven craft: never");
+        v.isDrivenCraft = false;
+        Check(ShouldTargetBomb(v, bomb, 0, true, true, true),
+              "any team's idle unit, player's AI units included: target");
         v = u;
         v.isCraft = false;
         Check(!ShouldTargetBomb(v, bomb, 0, true, true, true), "not a craft: no");
