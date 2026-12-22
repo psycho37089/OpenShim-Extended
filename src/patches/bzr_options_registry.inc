@@ -842,6 +842,12 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "Idle or defending units of every team are sent to ATTACK an incoming enemy Daywrecker "
       "or Comet, and nearby units dodge it the way stock AI dodges ordnance; the craft you "
       "drive is never touched. Single player only. Restart required." },
+    { "Armory Spread", "SinglePlayer", "ArmorySpread", nullptr, 0,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      ShimSettingApplyGroup::RestartRequired,
+      "Get Repair / Get Reload pod calls go to the nearest armory of the unit's team instead of "
+      "the team's original armory, so every armory replenishes. Player and AI teams alike. "
+      "Single player only. Restart required." },
     { "Depot Multi-Service", "SinglePlayer", "DepotMultiUnitService", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
       ShimSettingApplyGroup::GlobalImprovement,
@@ -1612,7 +1618,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "AllowNeutralAttackOrders", "0" }, { "ProducerRallyPoints", "0" }, { "AutoGroupNewUnits", "0" }, { "ExtendedUnitCap", "0" }, { "ExtendedBuildingCap", "0" }, { "AIPlanScale", "1" }, { "PilotRegen", "0" }, { "ScrapRegen", "0" }, { "PilotRegenSeconds", "10" }, { "ScrapRegenSeconds", "10" }, { "ScrapRegenGeyserRadius", "60" }, { "GroupMemberMenu", "0" }, { "GroupStrip", "0" }, { "Bz2ControlScheme", "0" }, { "RtsCommandPings", "0" }, { "RtsRadarPings", "0" }, { "RtsArtilleryRange", "0" }, { "RtsWeaponRange", "0" }, { "RtsRadarRange", "0" }, { "RtsMineRange", "0" }, { "SatelliteAllUnitRanges", "0" }, { "RtsRemoteTarget", "0" }, { "RtsSmartCommandMenu", "0" }, { "RtsSmartRepairReload", "0" }, { "RtsAutoResupply", "0" }, { "RtsAreaSelect", "0" }, { "RtsHold", "0" }, { "RtsQuickCommands", "0" }, { "RtsPersonOrders", "0" }, { "RtsGunTowerOrders", "0" }, { "RtsFollowCamera", "0" }, { "RtsBuildAtNav", "0" }, { "RtsBuildGhost", "0" }, { "RtsPendingBuildGhost", "0" }, { "RtsPowerRange", "0" }, { "RtsStrictPowerPlacement", "0" }, { "RtsWaypointLines", "0" }, { "RtsProducerBadges", "0" }, { "RtsIdleUnitAlert", "0" }, { "RtsAmmoAlert", "0" }, { "RtsScrapFullAlert", "0" }, { "RtsAttackMarks", "0" }, { "RtsOrderQueue", "0" }, { "RtsAttackMove", "0" }, { "SquadFormations", "0" }, { "SquadCombatAi", "0" }, { "SquadFocusFire", "0" }, { "ScavengerThreatAvoidance", "0" }, { "SmartStuckRecovery", "0" }, { "RtsBuildQueue", "0" }, { "UnitLoadouts", "0" }, { "Turbo", "0" }, { "NoDamageSlowdown", "0" }, { "UnlimitedMinelayerMines", "0" }, { "PersistentMines", "0" }, { "GameSpeed", "1.0" }, { "ScreenSpaceAO", "0" }, { "ScreenSpaceAOStrength", "1.0" }, { "ScreenSpaceAODirect", "0.3" }, { "CinematicLook", "0" }, { "CinematicLookStrength", "1.0" }, { "CinematicSharpen", "0.35" }, { "HdrPipeline", "0" }, { "HdrBloomStrength", "0.35" }, { "HeadlightBrightness", "1.00" },
     { "OtherHeadlights", "0" }, { "HeadlightColor", "Stock" }, { "HeadlightBeam", "Stock" },
     { "HeadlightReach", "0" },
-    { "PilotFlashlight", "0" }, { "RunInBackground", "0" }, { "VehicleGeometryContact", "0" }, { "MeshAccurateHits", "0" }, { "MeshAccurateImpacts", "0" }, { "TurretAttackOrders", "0" }, { "DaywreckerDefence", "0" },
+    { "PilotFlashlight", "0" }, { "RunInBackground", "0" }, { "VehicleGeometryContact", "0" }, { "MeshAccurateHits", "0" }, { "MeshAccurateImpacts", "0" }, { "TurretAttackOrders", "0" }, { "DaywreckerDefence", "0" }, { "ArmorySpread", "0" },
     { "RoutePreference", "Stock" }, { "UdpPort", "0" }, { "GovernorTuning", "Stock" },
     { "RemoteSmoothingMs", "0" }, { "MapListLetterJump", "0" }, { "MissionListWheelScroll", "0" }, { "ControllerUi", "0" }, { "ScrapShadowDistance", "0" }, { "ScrapGlow", "1" },
     { "ScrapDrawDistance", "0" },

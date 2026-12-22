@@ -65,6 +65,7 @@
 #include "p2p_reliable_send_fix.h"
 #include "precise_timestep.h"
 #include "armory_repair_pick.h"
+#include "armory_spread.h"
 #include "satellite_terrain_style.h"
 #include "remote_object_smoothing.h"
 #include "mouse_every_frame.h"
@@ -442,6 +443,9 @@ static unsigned __stdcall PatchThreadProc(void*)
     PATCH_STAGE(BZROpenShim::InitializePreciseTimestep());
     // Guest RKIT repair pick of allied damaged buildings (always on, fail closed).
     PATCH_STAGE(BZROpenShim::InitializeArmoryRepairPick());
+    // Pod orders go to the nearest armory of the unit's team ([SinglePlayer]
+    // ArmorySpread, default off, fail closed).
+    PATCH_STAGE(BZROpenShim::InitializeArmorySpread());
     // Satellite terrain look ([Display] SatelliteTerrainStyle, default stock;
     // installs only when asked, fail closed).
     PATCH_STAGE(BZROpenShim::SatelliteTerrain::Initialize());

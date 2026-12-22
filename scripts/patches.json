@@ -945,6 +945,46 @@
       "identity": "FUN_00472da0 armory target validator, RKIT branch: cur(FUN_0046fbd0 +0x204) < max(FUN_004624f0 +0x208) returns 10; GetCurHealth Lua (FUN_005ccf10) reads the same field; GetHealth reads +0x200 (FUN_0046d040 on obj+0x18). Pattern is a unique match on GOG Redux 2.2.301 starting at 0x004730F0: `mov ecx,[ebp+8]; call FUN_0046fbd0; fstp [ebp-0x1C]; ... call FUN_004624F0; comiss; jbe; mov eax,0xA`. Target of that call: float __fastcall-compatible getter FUN_0046FBD0 (ecx = object, returns *(float*)(obj+0x204)); RedirectCallTarget verifies the call still targets it."
     },
     {
+      "name": "ArmorySpread::PodCallA",
+      "pattern": "8B 55 FC 8B 42 34 50 6A 0A 8B 4D F8 E8 ?? ?? ?? ?? 8B 4D FC 8B 51 34",
+      "offset": 12,
+      "mode": "address",
+      "fallback": "0x005FAFC4",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "UnitProcess::ChangesState CMD_GET_REPAIR branch: the E8 call to GameObject::SetCommand 0x004DBD60 that sends the pod order to the team's armory slot (Team::GetSlot(team,3)). (1.5 00469853 lines 72-98 the same shape.) ArmorySpread retargets this call to the nearest armory of the unit's team behind [SinglePlayer] ArmorySpread."
+    },
+    {
+      "name": "ArmorySpread::PodCallB",
+      "pattern": "8B 55 FC 8B 42 34 50 6A 0B 8B 4D F4 E8 ?? ?? ?? ?? 8B 4D FC 8B 51 34",
+      "offset": 12,
+      "mode": "address",
+      "fallback": "0x005FB099",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "UnitProcess::ChangesState CMD_GET_RELOAD branch: the E8 call to GameObject::SetCommand 0x004DBD60 for the reload pod order (same shape as PodCallA with push 0x0B). ArmorySpread retargets it."
+    },
+    {
+      "name": "ArmorySpread::PodCallC",
+      "pattern": "8B 4D F0 8B 51 34 52 6A 0A 8B 4D E8 E8 ?? ?? ?? ??",
+      "offset": 12,
+      "mode": "address",
+      "fallback": "0x005FC224",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "Second unit-process copy (tug/other): the E8 call to GameObject::SetCommand 0x004DBD60 for a CMD_GET_REPAIR pod order (push 0x0A; the GetSlot-null check precedes at +0x1D). ArmorySpread retargets it."
+    },
+    {
+      "name": "ArmorySpread::PodCallD",
+      "pattern": "8B 4D F0 8B 51 34 52 6A 0B 8B 4D E8 E8 ?? ?? ?? ??",
+      "offset": 12,
+      "mode": "address",
+      "fallback": "0x005FC7C6",
+      "prefer": "scan",
+      "require_unique": true,
+      "identity": "Second unit-process copy: the E8 call to GameObject::SetCommand 0x004DBD60 for a CMD_GET_RELOAD pod order (push 0x0B). ArmorySpread retargets it."
+    },
+    {
       "name": "StreamingOggSound::CtorFillCall",
       "pattern": "6A 00 BA 04 00 00 00 6B C2 00 8B 4D F0 8B 51 04 8B 04 02 50 8B 4D F0 E8 ?? ?? ?? ?? C7 45 FC FF FF FF FF",
       "offset": 23,

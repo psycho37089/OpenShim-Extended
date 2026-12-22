@@ -1464,3 +1464,7 @@ openshim_add_test(startup_preflight_policy_tests STD 17 SOURCES startup_prefligh
 openshim_add_test(ui_controller_policy_tests STD 17 SOURCES ui_controller_policy_tests.cpp)
 openshim_add_test(tro_parity_tests STD 17 SOURCES tro_parity_tests.cpp)
 openshim_add_test(benchmark_mode_tests STD 17 SOURCES benchmark_mode_tests.cpp)
+add_executable(armory_spread_policy_tests armory_spread_policy_tests.cpp)
+target_include_directories(armory_spread_policy_tests PRIVATE ../include)
+target_compile_features(armory_spread_policy_tests PRIVATE cxx_std_17)
+add_test(NAME armory_spread_policy_tests COMMAND armory_spread_policy_tests)
