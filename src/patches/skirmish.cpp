@@ -125,6 +125,9 @@ namespace BZROpenShim
                 // slots; a slot needs a free spawn point (the map's pspwn_1
                 // count: player + first AI + one per slot).
                 enum class Ai2 { Off, Ally, Enemy };
+                // 1.1.0.155: [Skirmish] Ai1: the first AI's relation - enemy
+                // (default) or ally (with the player, for watching it build).
+                Ai2 ai1 = Ai2::Enemy;
                 static constexpr int kExtraAiSlots = 3;
                 struct ExtraAi
                 {
@@ -285,6 +288,11 @@ namespace BZROpenShim
                     return (d >= 0 && d <= 4) ? d : -1;
                 };
                 g_Config.aiDifficulty = difficulty("AiDifficulty");
+                {
+                    char ai1[16] = {};
+                    ReadString(ini.c_str(), "Ai1", "enemy", ai1);
+                    g_Config.ai1 = _stricmp(ai1, "ally") == 0 ? Config::Ai2::Ally : Config::Ai2::Enemy;
+                }
                 static const char* const kModeKeys[Config::kExtraAiSlots] = { "Ai2", "Ai3", "Ai4" };
                 static const char* const kTeamKeys[Config::kExtraAiSlots] = { "Ai2Team", "Ai3Team", "Ai4Team" };
                 static const char* const kRecKeys[Config::kExtraAiSlots] = { "Ai2Recycler", "Ai3Recycler", "Ai4Recycler" };
@@ -1053,11 +1061,14 @@ namespace BZROpenShim
             bool ApplyAlliances()
             {
                 bool ok = true;
+                if (g_Config.ai1 == Config::Ai2::Ally)
+                    ok = SafeAlly(kPlayerTeam, g_Config.aiTeam) && ok;
                 for (int s = 0; s < Config::kExtraAiSlots; ++s)
                 {
                     if (g_Config.extra[s].mode == Config::Ai2::Ally)
                         ok = SafeAlly(kPlayerTeam, g_Config.extra[s].team) && ok;
-                    else if (g_Config.extra[s].mode == Config::Ai2::Enemy)
+                    else if (g_Config.extra[s].mode == Config::Ai2::Enemy &&
+                             g_Config.ai1 != Config::Ai2::Ally)  // an allied first AI is no ally of an enemy extra
                         ok = SafeAlly(g_Config.aiTeam, g_Config.extra[s].team) && ok;
                 }
                 return ok;
@@ -1271,6 +1282,9 @@ namespace BZROpenShim
                              static_cast<unsigned>(extraIdx[s]), g_ExtraActive[s] ? "ok" : "FAILED", allyOk ? "set" : "NOT set",
                              AiStartScrap(difficulty), extraScrapOk ? "ok" : "FAILED");
                 }
+                // 1.1.0.155: the first AI's alliance too (ally or the default
+                // enemy); idempotent with the per-slot calls above.
+                ApplyAlliances();
                 // After the Recyclers: scrap is clamped to the team's max
                 // scrap, which the Recycler's scrapHold raises (RE note 0b Q4).
                 const bool scrapOk = SafeSetScrap(kPlayerTeam, g_Config.startScrap) &&
@@ -1562,8 +1576,10 @@ namespace BZROpenShim
                 bool anyExtraEnemy = false;
                 for (int s = 0; s < Config::kExtraAiSlots; ++s)
                     anyExtraEnemy = anyExtraEnemy || (g_ExtraActive[s] && ExtraEnemy(s));
+                const char* ai1Label =
+                    g_Config.ai1 == Config::Ai2::Ally ? "Allied AI" : (anyExtraEnemy ? "Enemy AI" : "AI");
                 n += sprintf_s(text + n, sizeof(text) - n, "%s: %s, %s, %s. Units and buildings left: %d (peak %d)\r\n",
-                               anyExtraEnemy ? "Enemy AI" : "AI", ai ? ai : g_Config.aiRecycler, AiModeLabel(),
+                               ai1Label, ai ? ai : g_Config.aiRecycler, AiModeLabel(),
                                DifficultyLabel(g_Config.aiDifficulty), aiLeft, g_PeakAi);
                 for (int s = 0; s < Config::kExtraAiSlots; ++s)
                 {
@@ -1658,7 +1674,7 @@ namespace BZROpenShim
                     return;
                 // A second enemy counts toward the win; an allied AI does not
                 // count either way (losing your own producers loses).
-                int enemyProducers = aiProducers;
+                int enemyProducers = g_Config.ai1 == Config::Ai2::Ally ? 0 : aiProducers;
                 for (int s = 0; s < Config::kExtraAiSlots; ++s)
                     if (g_ExtraActive[s] && ExtraEnemy(s))
                         enemyProducers += extraProducers[s];

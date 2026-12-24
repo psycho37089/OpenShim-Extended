@@ -175,6 +175,7 @@ namespace BZROpenShim
             enum Row
             {
                 RowPlayer,
+                RowAiRel,
                 RowAi,
                 RowAiDiff,
                 RowMode,
@@ -220,6 +221,7 @@ namespace BZROpenShim
                 int player = 0;
                 int ai = 1;
                 int aiDiff = 0;
+                int ai1 = 2;  // 1.1.0.155: first AI relation - 1 ally, 2 enemy (kAi2Keys values)
                 int ai2 = 0;
                 int ai2Faction = 2;
                 int ai2Diff = 0;
@@ -503,6 +505,7 @@ namespace BZROpenShim
                     return (d >= 0 && d <= 4 && v.find_first_not_of("0123456789") == std::string::npos) ? d + 1 : 0;
                 };
                 s.aiDiff = diffOf(IniString("AiDifficulty"));
+                s.ai1 = _stricmp(IniString("Ai1").c_str(), "ally") == 0 ? 1 : 2;
                 s.ai2Diff = diffOf(IniString("Ai2Difficulty"));
                 const std::string ai2 = IniString("Ai2");
                 for (int i = 0; i < kAi2Count; ++i)
@@ -617,6 +620,9 @@ namespace BZROpenShim
                 {
                 case RowMap: return g_Maps[s.map].label;
                 case RowPlayer: return s.factions[s.player].name;
+                case RowAiRel:
+                    return s.ai1 == 1 ? ShimText("openshim_ui:skirmish_ai2_ally", "Ally")
+                                      : ShimText("openshim_ui:skirmish_ai2_enemy", "Enemy");
                 case RowAi: return s.factions[s.ai].name;
                 case RowMode: return kModes[s.mode].label;
                 case RowAiDiff: return DiffLabel(s.aiDiff);
@@ -823,6 +829,7 @@ namespace BZROpenShim
                     s.ship = 0;  // ships are per faction
                     RefreshRow(RowShip);
                     break;
+                case RowAiRel: s.ai1 = s.ai1 == 1 ? 2 : 1; break;
                 case RowAi: s.ai = Wrap(s.ai, step, static_cast<int>(s.factions.size())); break;
                 case RowMode: s.mode = Wrap(s.mode, step, kModeCount); break;
                 case RowAiDiff: s.aiDiff = Wrap(s.aiDiff, step, kDiffCount); break;
@@ -965,6 +972,7 @@ namespace BZROpenShim
                 const std::string ai4Diff = std::to_string(s.ai4Diff - 1);
                 const ShimConfigValue values[] = {
                     { "Skirmish", "PlayerRecycler", s.factions[s.player].recycler },
+                    { "Skirmish", "Ai1", kAi2Keys[s.ai1] },
                     { "Skirmish", "AiRecycler", s.factions[s.ai].recycler },
                     { "Skirmish", "AiDifficulty", aiDiff.c_str() },
                     { "Skirmish", "Ai2", kAi2Keys[s.ai2] },
@@ -1014,9 +1022,10 @@ namespace BZROpenShim
                 {
                 case RowMap: return ShimText("openshim_ui:skirmish_row_map", "Map");
                 case RowPlayer: return ShimText("openshim_ui:skirmish_row_player", "Your faction");
-                case RowAi: return ShimText("openshim_ui:skirmish_row_ai", "AI faction");
-                case RowAiDiff: return ShimText("openshim_ui:skirmish_row_ai_diff", "AI difficulty");
-                case RowMode: return ShimText("openshim_ui:skirmish_row_mode", "AI mode");
+                case RowAiRel: return ShimText("openshim_ui:skirmish_row_ai_rel", "First AI");
+                case RowAi: return ShimText("openshim_ui:skirmish_row_ai", "First AI faction");
+                case RowAiDiff: return ShimText("openshim_ui:skirmish_row_ai_diff", "First AI difficulty");
+                case RowMode: return ShimText("openshim_ui:skirmish_row_mode", "First AI mode");
                 case RowAi2: return ShimText("openshim_ui:skirmish_row_ai2", "Second AI");
                 case RowAi2Faction: return ShimText("openshim_ui:skirmish_row_ai2_faction", "Second AI faction");
                 case RowAi2Diff: return ShimText("openshim_ui:skirmish_row_ai2_diff", "Second AI difficulty");
@@ -1115,11 +1124,11 @@ namespace BZROpenShim
                 // 1.1.0.153 (user): Start scrap first, then faction/AI/mode, and
                 // AI mode before AI difficulty (difficulty only sets what things
                 // cost; the mode is what the AI does).
-                static const int kBase[] = { RowScrap, RowPlayer, RowAi, RowMode, RowAiDiff,
+                static const int kBase[] = { RowScrap, RowPlayer, RowAiRel, RowAi, RowAiDiff, RowMode,
                                              RowAi2, RowAi2Faction, RowAi2Diff, RowAi2Mode };
                 static const int kThird[] = { RowAi3, RowAi3Faction, RowAi3Diff, RowAi3Mode };
                 static const int kFourth[] = { RowAi4, RowAi4Faction, RowAi4Diff, RowAi4Mode };
-                s.order.assign(kBase, kBase + 9);
+                s.order.assign(kBase, kBase + 10);
                 if (spawns >= 4)
                     s.order.insert(s.order.end(), kThird, kThird + 4);
                 if (spawns >= 5)
