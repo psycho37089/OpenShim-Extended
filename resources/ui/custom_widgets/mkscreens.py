@@ -362,12 +362,13 @@ SKIRMISH_LAYOUT = {
     'label_w': 236, 'arrow_w': 56, 'value_w': 200, 'gap': 8,
     'note': (184, 752, 568, 56),
     'map_box': (800, 228, 472, 296),
-    'thumb': (928, 284, 216, 178),     # the map's 108x89 <map>.bmp at 2x
-    'map_prev': (856, 345, 56, 56),    # map picker arrows either side of it
-    'map_next': (1160, 345, 56, 56),
-    # The stock MP map screen's info lines (WORLD/SIZE then POWERUPS/GEYSERS/
-    # SCRAP, from the map's .des) in two wells under the thumbnail (2026-12-24).
-    'map_info': [(824, 464, 424, 26), (824, 490, 424, 26)],
+    'thumb': (950, 284, 174, 143),     # the map's 108x89 <map>.bmp, ~1.6x (room for 3 info lines)
+    'map_prev': (856, 328, 56, 56),    # map picker arrows either side of it
+    'map_next': (1160, 328, 56, 56),
+    # The stock MP map screen's info lines (WORLD/SIZE, POWERUPS/GEYSERS/SCRAP
+    # from the map's .des, then SPAWNS) in three wells under the thumbnail
+    # (2026-12-24).
+    'map_info': [(824, 431, 424, 26), (824, 457, 424, 26), (824, 483, 424, 26)],
     'ship_box': (800, 544, 472, 284),
     'preview': (956, 592, 160, 160),
     'ship_prev': (856, 764, 56, 56),

@@ -74,9 +74,10 @@ namespace BZROpenShim
             // GEYSERS / SCRAP, from the map's own .des); the ship box shrank to
             // match and its preview square is 160x160.
             const Shell::Rect kMapBox{ 800.0f, 228.0f, 472.0f, 296.0f };
-            const Shell::Rect kThumbRect{ 928.0f, 284.0f, 216.0f, 178.0f };  // <map>.bmp (108x89) at 2x
-            const Shell::Rect kMapInfo1Rect{ 824.0f, 464.0f, 424.0f, 26.0f };  // "WORLD: ..  SIZE: .."
-            const Shell::Rect kMapInfo2Rect{ 824.0f, 490.0f, 424.0f, 26.0f };  // "POWERUPS: ..  GEYSERS: ..  SCRAP: .."
+            const Shell::Rect kThumbRect{ 950.0f, 284.0f, 174.0f, 143.0f };  // <map>.bmp (108x89), ~1.6x
+            const Shell::Rect kMapInfo1Rect{ 824.0f, 431.0f, 424.0f, 26.0f };  // "WORLD: ..  SIZE: .."
+            const Shell::Rect kMapInfo2Rect{ 824.0f, 457.0f, 424.0f, 26.0f };  // "POWERUPS: ..  GEYSERS: ..  SCRAP: .."
+            const Shell::Rect kMapInfo3Rect{ 824.0f, 483.0f, 424.0f, 26.0f };  // "SPAWNS: .."
             const Shell::Rect kShipBox{ 800.0f, 544.0f, 472.0f, 284.0f };
             constexpr float kHeaderInset = 24.0f, kHeaderH = 44.0f;
             constexpr float kRowX = 184.0f, kRowY = 288.0f, kRowPitch = 58.0f, kRowH = 50.0f;
@@ -89,8 +90,8 @@ namespace BZROpenShim
             const Shell::Rect kNoteRect{ 184.0f, 752.0f, 568.0f, 56.0f };
             // The map picker: arrows either side of the thumbnail, the map name
             // in the box header.
-            const Shell::Rect kMapPrevRect{ 856.0f, 345.0f, 56.0f, 56.0f };
-            const Shell::Rect kMapNextRect{ 1160.0f, 345.0f, 56.0f, 56.0f };
+            const Shell::Rect kMapPrevRect{ 856.0f, 328.0f, 56.0f, 56.0f };
+            const Shell::Rect kMapNextRect{ 1160.0f, 328.0f, 56.0f, 56.0f };
             const Shell::Rect kPreviewRect{ 956.0f, 592.0f, 160.0f, 160.0f };
             const Shell::Rect kShipPrevRect{ 856.0f, 764.0f, 56.0f, 56.0f };
             const Shell::Rect kShipNameRect{ 920.0f, 764.0f, 232.0f, 56.0f };
@@ -212,6 +213,7 @@ namespace BZROpenShim
                 std::string thumbTexture;  // what `thumb` shows now
                 void* mapInfo1 = nullptr;  // map .des header line 1: WORLD, SIZE
                 void* mapInfo2 = nullptr;  // map .des header line 2: POWERUPS, GEYSERS, SCRAP
+                void* mapInfo3 = nullptr;  // spawn points (players the map holds)
                 std::string mapInfoStem;   // stem the info lines were filled for
                 void* note = nullptr;
                 bool previewOpen = false;
@@ -616,7 +618,7 @@ namespace BZROpenShim
             void RefreshMapInfo()
             {
                 State& s = g_State;
-                if ((!s.mapInfo1 && !s.mapInfo2) || g_Maps.empty())
+                if ((!s.mapInfo1 && !s.mapInfo2 && !s.mapInfo3) || g_Maps.empty())
                     return;
                 const std::string stem = g_Maps[s.map].stem;
                 if (stem == s.mapInfoStem)
@@ -632,6 +634,12 @@ namespace BZROpenShim
                     Shell::SetLabelText(s.mapInfo1, SkirmishMapInfo::Compose(info, 1).c_str());
                 if (s.mapInfo2)
                     Shell::SetLabelText(s.mapInfo2, SkirmishMapInfo::Compose(info, 2).c_str());
+                if (s.mapInfo3)
+                {
+                    char text[32] = {};
+                    _snprintf_s(text, _TRUNCATE, "SPAWNS: %u", g_Maps[s.map].spawns);
+                    Shell::SetLabelText(s.mapInfo3, text);
+                }
             }
 
             void RefreshRow(int row)
@@ -903,6 +911,7 @@ namespace BZROpenShim
                 // WORLD / SIZE / POWERUPS / GEYSERS / SCRAP lines from the map .des.
                 g_State.mapInfo1 = Shell::AddLabel(c.map, panel, "OpenShimSkirmish_MapInfo1", kMapInfo1Rect, "");
                 g_State.mapInfo2 = Shell::AddLabel(c.map, panel, "OpenShimSkirmish_MapInfo2", kMapInfo2Rect, "");
+                g_State.mapInfo3 = Shell::AddLabel(c.map, panel, "OpenShimSkirmish_MapInfo3", kMapInfo3Rect, "");
                 g_State.mapInfoStem.clear();
 
                 Shell::AddButton(panel, panel, "OpenShimSkirmish_Launch", kLaunchRect,
