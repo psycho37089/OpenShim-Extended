@@ -1085,7 +1085,10 @@ namespace BZROpenShim
             {
                 State& s = g_State;
                 const unsigned spawns = g_Maps.empty() ? 0u : g_Maps[s.map].spawns;
-                static const int kBase[] = { RowPlayer, RowAi, RowAiDiff, RowMode, RowScrap,
+                // 1.1.0.153 (user): Start scrap first, then faction/AI/mode, and
+                // AI mode before AI difficulty (difficulty only sets what things
+                // cost; the mode is what the AI does).
+                static const int kBase[] = { RowScrap, RowPlayer, RowAi, RowMode, RowAiDiff,
                                              RowAi2, RowAi2Faction, RowAi2Diff };
                 static const int kThird[] = { RowAi3, RowAi3Faction, RowAi3Diff };
                 static const int kFourth[] = { RowAi4, RowAi4Faction, RowAi4Diff };
