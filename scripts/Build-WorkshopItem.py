@@ -173,11 +173,11 @@ DESCRIPTION_TEXT = r"""[b]OpenShim — extended caps, regeneration, and an AI th
 
 The OpenShim engine patch suite (build 1.1.0.136, upstream v1.0.0.90 base); every switch lives on the [b]Options → OpenShim Features[/b] page.
 
-[b]New in 1.1.0.134[/b]
+[b]New in 1.1.0.136[/b]
 [list]
-[*][b]The AI expands[/b] — surplus scrap buys factories and armories at free geysers, and up to 3 scrap silos.
-[*][b]Scavengers survive by default[/b] — smart pathing, threat avoidance and stuck escape are on for every team.
-[*][b]Smoother battles[/b] — glow's extra passes skip the repeated scene-graph update.
+[*][b]The AI expands[/b] — surplus scrap buys factories, armories at free geysers and up to 3 silos.
+[*][b]Scavengers survive by default[/b] — smart pathing, threat avoidance and stuck escape on for every team.
+[*][b]SKIRMISH screen text fixed[/b] — the 1.1.0.130 scene-graph gate that hid the words is off again.
 [*][b]Extra Factories, Armories and Constructors[/b] — producer slots past the four; rows show [b]1/3[/b], ALT cycles.
 [*][b]Vulkan (DXVK) rendering[/b] — a [b]Renderer[/b] option (Options → OpenShim → Video); experimental: shell menus less stable, missions fine; switching it back parks the files again (restart required).
 [*][b]Place anywhere[/b] — the preview builds on ground that used to be red.
