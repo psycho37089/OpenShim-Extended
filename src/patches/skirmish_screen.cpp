@@ -1043,6 +1043,10 @@ namespace BZROpenShim
             void __cdecl OnSkirmishButtonClicked()
             {
                 Log(L"[SKIRMISHUI] SKIRMISH clicked\n");
+                // Mod material scripts into Ogre's Modable group, once per
+                // session, while the main menu is up (no screen entity/texture
+                // in that group yet).
+                VehiclePreview::PrepareModResourceGroup();
                 if (!g_IaScreen || !Shell::RequestScreen(g_IaScreen, Shell::kSkirmishScreenId))
                     Log(L"[SKIRMISHUI] could not request the Skirmish screen\n");
             }

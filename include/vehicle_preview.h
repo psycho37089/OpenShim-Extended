@@ -22,6 +22,10 @@ namespace BZROpenShim
             // Show the model for a mesh stem (Db::PreviewMeshStem); false = none.
             bool Show(const std::string& stem);
             void Hide();
+            // One-time, before the first preview of the session: register the
+            // mounted mod folder in Ogre's Modable group and rebuild it so the
+            // mod's *.material scripts exist (CR-only submesh materials).
+            void PrepareModResourceGroup();
             // Once per shell frame while the owning screen is up: spin and camera.
             void Tick();
             // Give the viewport and model back; call when the owning screen closes.

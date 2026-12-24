@@ -499,8 +499,12 @@ namespace BZROpenShim
                     static FnOgreInitialiseResourceGroup initialiseResourceGroup =
                         ResolveOgreProc<FnOgreInitialiseResourceGroup>(
                             "?initialiseResourceGroup@ResourceGroupManager@Ogre@@QAEXABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z");
+                    using FnClearResourceGroup = void(__thiscall*)(void*, const std::string&);
+                    static FnClearResourceGroup clearResourceGroup =
+                        ResolveOgreProc<FnClearResourceGroup>(
+                            "?clearResourceGroup@ResourceGroupManager@Ogre@@QAEXABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z");
                     if (!getResourceGroupManager || !resourceGroupExists || !createResourceGroup ||
-                        !addResourceLocation || !initialiseResourceGroup)
+                        !addResourceLocation || !initialiseResourceGroup || !clearResourceGroup)
                     {
                         Log(L"[VEHPREVIEW] mod material scripts: Ogre resource manager symbols missing\n");
                         return false;
@@ -526,6 +530,12 @@ namespace BZROpenShim
                         return false;
                     }
                     addResourceLocation(manager, modRoot, "FileSystem", group, false, false);
+                    // initialiseResourceGroup is a no-op on an already
+                    // initialised group (live 1.1.0.145: only "Initialising
+                    // resource group Modable" logged, no "Parsing scripts"
+                    // line, materials stayed missing and the 43 s freeze
+                    // repeated). Clear first, as the engine's own rebuild does.
+                    clearResourceGroup(manager, group);
                     initialiseResourceGroup(manager, group);
                     s_Ok = true;
                     Log(L"[VEHPREVIEW] mod material scripts parsed from %hs into group %hs\n", modRoot.c_str(),
@@ -542,6 +552,16 @@ namespace BZROpenShim
                 return s_Ok;
             }
 
+            void PrepareModResourceGroup()
+            {
+                if (g_ModMaterialsDone)
+                    return;
+                g_ModMaterialsDone = true;
+                if (g_HasModel)
+                    Hide();
+                EnsureModMaterialScripts();
+            }
+
             bool Show(const std::string& stem)
             {
                 if (!g_Ours || g_Faulted)
@@ -551,12 +571,7 @@ namespace BZROpenShim
                 // refused (white pilots). Drop the old entity, re-initialise
                 // the Modable group with the mod folder in it, once.
                 if (!g_ModMaterialsDone)
-                {
-                    g_ModMaterialsDone = true;
-                    if (g_HasModel)
-                        Hide();
-                    EnsureModMaterialScripts();
-                }
+                    PrepareModResourceGroup();
                 if (g_HasModel && stem == g_Stem)
                 {
                     LARGE_INTEGER a0, a1;
