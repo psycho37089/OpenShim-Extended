@@ -350,6 +350,15 @@ namespace
         // The surplus threshold counts (>=).
         CHECK(ExpansionProducerWant(1, 1, 4, 1, true, kExpansionSurplusScrap, false) == 2);
         CHECK(ExpansionProducerWant(1, 1, 4, 1, true, kExpansionSurplusScrap - 1, false) == 1);
+
+        // Silos: one more while calm, rich and outside an emergency, capped.
+        CHECK(ExpansionSiloWant(1, 1, false, 400, false) == 1);
+        CHECK(ExpansionSiloWant(1, 1, true, 400, true) == 1);
+        CHECK(ExpansionSiloWant(1, 1, true, 50, false) == 1);
+        CHECK(ExpansionSiloWant(1, 1, true, 400, false) == 2);
+        CHECK(ExpansionSiloWant(1, 3, true, 400, false) == 3);
+        CHECK(ExpansionSiloWant(1, 0, true, 400, false) == 1);
+        CHECK(ExpansionSiloWant(2, 0, true, 400, false) == 2);  // never below plan
     }
 }
 

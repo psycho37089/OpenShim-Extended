@@ -50,6 +50,11 @@ SUPPLY = {"av": "absupp", "sv": "sbsupp", "cv": "cbsupp", "bv": "bbsupp"}
 # the commander counts them as turrets (IsTurretFamilyName) and banking
 # holds the tower wants with the turret wants while saving.
 TOWERS = {"av": "abtowe", "sv": "sbtowe", "cv": "cbtowe", "bv": "bbtowe"}
+# Scrap silos (2026-12-23): each constructor's buildItem5 (absilo/sbsilo/cbsilo/
+# bbsilo, classLabel "scrapsilo", ScrapSiloClass scrapHold 20, scrapCost 4).
+# The Economy account asks for one; the commander raises the want while the
+# base is calm and scrap is past the reserve, up to ExpansionSiloWant's cap.
+SILO = {"av": "absilo", "sv": "sbsilo", "cv": "cbsilo", "bv": "bbsilo"}
 
 
 def plan(prefix: str, f: dict) -> str:
@@ -142,7 +147,7 @@ UNIT_CONSTRUCTION_PROGRAM unit_construction_program[MAX_UCP_LENGTH];
 
 ACCOUNT Economy[MAX_ACCOUNT_LENGTH];
 #DATA
-{rows([(20, f"{p}scav", "NUMBER_TO_HAVE", 2), (19, f"{p}muf", "NUMBER_TO_HAVE", 1), (18, f"{p}cnst", "NUMBER_TO_HAVE", 1), (17, BARRACKS[p], "NUMBER_TO_HAVE", 1), (16, f"{p}scav", "NUMBER_TO_HAVE", 5), (15, ARMORY[p], "NUMBER_TO_HAVE", 1), (14, HANGAR[p], "NUMBER_TO_HAVE", 1), (13, SUPPLY[p], "NUMBER_TO_HAVE", 1)])}
+{rows([(20, f"{p}scav", "NUMBER_TO_HAVE", 2), (19, f"{p}muf", "NUMBER_TO_HAVE", 1), (18, f"{p}cnst", "NUMBER_TO_HAVE", 1), (17, BARRACKS[p], "NUMBER_TO_HAVE", 1), (16, f"{p}scav", "NUMBER_TO_HAVE", 5), (15, ARMORY[p], "NUMBER_TO_HAVE", 1), (14, HANGAR[p], "NUMBER_TO_HAVE", 1), (13, SUPPLY[p], "NUMBER_TO_HAVE", 1), (12, SILO[p], "NUMBER_TO_HAVE", 1)])}
 #END_DATA
 
 ACCOUNT Defense[MAX_ACCOUNT_LENGTH];

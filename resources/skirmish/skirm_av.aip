@@ -72,6 +72,7 @@ ACCOUNT Economy[MAX_ACCOUNT_LENGTH];
     15, "avslf", NUMBER_TO_HAVE, 1;
     14, "abhang", NUMBER_TO_HAVE, 1;
     13, "absupp", NUMBER_TO_HAVE, 1;
+    12, "absilo", NUMBER_TO_HAVE, 1;
 #END_DATA
 
 ACCOUNT Defense[MAX_ACCOUNT_LENGTH];

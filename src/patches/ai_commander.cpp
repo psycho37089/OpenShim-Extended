@@ -98,6 +98,7 @@ namespace BZROpenShim
                 int army = 0;
                 int factories = 0;          // ODF stem *muf (expansion, 2026-12-23)
                 int armories = 0;           // ODF stem *slf
+                int silos = 0;              // ODF stem *silo (scrap silo)
                 int freeGeysersNear = 0;    // geyser census: unclaimed geysers within reach of the base
                 Vec3 own[kMaxTrackedPositions];
                 int ownCount = 0;
@@ -243,6 +244,8 @@ namespace BZROpenShim
                             ++out.factories;
                         else if (producerClass == 2)
                             ++out.armories;
+                        if (std::strstr(name, "silo") != nullptr)
+                            ++out.silos;
                         if (hasPos && out.ownCount < kMaxTrackedPositions)
                             out.own[out.ownCount++] = pos;
                     }
@@ -478,6 +481,11 @@ namespace BZROpenShim
                                                            !ctx->bank->threatened, ctx->state->scrap,
                                                            EconomyEmergency(*ctx->state));
                         }
+                        else if (std::strstr(pname, "silo") != nullptr)
+                        {
+                            target = ExpansionSiloWant(target, ctx->state->silos, !ctx->bank->threatened,
+                                                       ctx->state->scrap, EconomyEmergency(*ctx->state));
+                        }
                     }
                 }
                 AiPlanScale::WriteWant(want.addr, target);
@@ -546,6 +554,7 @@ namespace BZROpenShim
                 st.army = scan.army;
                 st.factories = scan.factories;
                 st.armories = scan.armories;
+                st.silos = scan.silos;
                 st.freeGeysersNear = scan.freeGeysersNear;
                 st.scavengersWanted = rt.wants.scavengersWanted;
                 st.turretsWanted = rt.wants.turretsWanted;
@@ -602,7 +611,7 @@ namespace BZROpenShim
 
                 if (logThisScan)
                 {
-                    Log(L"[AICOMM] team %u (%hs): scrap %d pilots %d/%d scav %d/%d turr %d/%d army %d/%d contacts %d age %us -> econ %.2f def %.2f off %.2f (bank %d thr %d bldg %d cnst %d geys %d fac %d arm %d)%hs\n",
+                    Log(L"[AICOMM] team %u (%hs): scrap %d pilots %d/%d scav %d/%d turr %d/%d army %d/%d contacts %d age %us -> econ %.2f def %.2f off %.2f (bank %d thr %d bldg %d cnst %d geys %d fac %d arm %d silo %d)%hs\n",
                         team,
                         DifficultyLabel(difficulty),
                         st.scrap,
@@ -626,6 +635,7 @@ namespace BZROpenShim
                         st.freeGeysersNear,
                         st.factories,
                         st.armories,
+                        st.silos,
                         EconomyEmergency(st) ? " INCOME-EMERGENCY" : "");
                 }
             }

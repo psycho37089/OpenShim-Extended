@@ -50,6 +50,7 @@ namespace BZROpenShim
             // kExpansionGeyserNearCm of an own object).
             int factories = 0;
             int armories = 0;
+            int silos = 0;
             int freeGeysersNear = 0;
 
             // Contacts near the base in the recent window (see collector).
@@ -368,6 +369,24 @@ namespace BZROpenShim
             int desired = owned + freeGeysers;
             if (desired > cap)
                 desired = cap;
+            if (desired < planTarget)
+                desired = planTarget;
+            return desired;
+        }
+
+        // Silos (expansion ask 2026-12-23): while calm, outside an emergency and
+        // with scrap past the reserve, want one more scrap silo (scrapHold 20,
+        // scrapCost 4 per the shipped sbsilo.odf) up to the cap; the plan target
+        // returns when the condition stops. Values are ESTIMATES (tuning knobs).
+        inline constexpr int kExpansionMaxSilos = 3;
+
+        inline int ExpansionSiloWant(int planTarget, int owned, bool calm, int scrap, bool emergency)
+        {
+            if (!calm || emergency || scrap < kExpansionSurplusScrap)
+                return planTarget;
+            int desired = owned + 1;
+            if (desired > kExpansionMaxSilos)
+                desired = kExpansionMaxSilos;
             if (desired < planTarget)
                 desired = planTarget;
             return desired;

@@ -72,6 +72,7 @@ ACCOUNT Economy[MAX_ACCOUNT_LENGTH];
     15, "cvslf", NUMBER_TO_HAVE, 1;
     14, "cbhang", NUMBER_TO_HAVE, 1;
     13, "cbsupp", NUMBER_TO_HAVE, 1;
+    12, "cbsilo", NUMBER_TO_HAVE, 1;
 #END_DATA
 
 ACCOUNT Defense[MAX_ACCOUNT_LENGTH];
