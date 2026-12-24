@@ -98,7 +98,10 @@ namespace BZROpenShim
             // HULL, AMMO, weapons) sits beside it.
             constexpr int kShipInfoLines = 6;
             const Shell::Rect kPreviewRect{ 840.0f, 592.0f, 160.0f, 160.0f };
-            constexpr float kShipInfoX = 1016.0f, kShipInfoY = 592.0f, kShipInfoW = 232.0f, kShipInfoLineH = 26.0f;
+            // 2026-12-24: the description column starts 14 px further left and
+            // runs to the box edge (246 wide) so the longest weapon names
+            // (CUPAC PLASMA STABBER) are not clipped.
+            constexpr float kShipInfoX = 1002.0f, kShipInfoY = 592.0f, kShipInfoW = 246.0f, kShipInfoLineH = 26.0f;
             const Shell::Rect kShipPrevRect{ 856.0f, 764.0f, 56.0f, 56.0f };
             const Shell::Rect kShipNameRect{ 920.0f, 764.0f, 232.0f, 56.0f };
             const Shell::Rect kShipNextRect{ 1160.0f, 764.0f, 56.0f, 56.0f };
