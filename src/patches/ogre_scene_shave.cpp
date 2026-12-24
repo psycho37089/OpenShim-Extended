@@ -101,6 +101,26 @@ namespace BZROpenShim
         int g_depth = 0;                         // re-entrancy depth (main thread only)
         LONGLONG g_lastLog = 0;
 
+        // ---- S3 gate: once-per-frame root cascade ------------------------------
+        // Measured 2026-12-24 (Camera::_renderScene census): the glow compositor
+        // chain renders 6 viewport passes per frame (window, rt_output, glowMap,
+        // rt0 x2, rt1), all on PlayerCam, and SceneManager::_renderScene calls
+        // _updateSceneGraph unconditionally -> root->_update(true,false) runs 6x
+        // per frame. Ogre's own epoch is Root::mNextFrame (Root+0xC4), bumped
+        // once per renderOneFrame in _fireFrameRenderingQueued; _renderScene
+        // already uses it to gate the animation update (vs SceneManager+0x158
+        // mLastFrameNumber). When the same epoch already ran a root cascade,
+        // the top-level _update call is skipped (passes 2..6 of the frame): the
+        // sim did not advance inside a frame, so the transforms/bounds are the
+        // ones pass 1 computed. Listeners (firePre/PostUpdateSceneGraph),
+        // processQueuedUpdates and the culling pass are untouched.
+        using FnRootGetSingleton = const void* (__cdecl*)();
+        FnRootGetSingleton g_rootGetSingleton = nullptr;
+        constexpr uint32_t kRootNextFrameOffset = 0xC4;
+        uint32_t g_s3Epoch = 0;
+        const void* g_s3Node = nullptr;
+        std::atomic<uint64_t> g_s3Skips{0};
+
         // ---- S2 stubs (naked) -------------------------------------------------
 
         // Entered with eax = current map node, edi = this; must leave edx =
@@ -213,6 +233,23 @@ namespace BZROpenShim
         {
             const uint8_t* obj = static_cast<const uint8_t*>(self);
 
+            const bool topLevel = (g_depth == 0);
+
+            // S3: skip the repeat root cascade of a later viewport pass in the
+            // same render frame (same Ogre epoch, same root node).
+            if (topLevel && g_rootGetSingleton != nullptr)
+            {
+                const uint8_t* root = static_cast<const uint8_t*>(g_rootGetSingleton());
+                const uint32_t epoch = root ? *reinterpret_cast<const uint32_t*>(root + kRootNextFrameOffset) : 0;
+                if (epoch != 0 && epoch == g_s3Epoch && self == g_s3Node)
+                {
+                    g_s3Skips.fetch_add(1, std::memory_order_relaxed);
+                    return;
+                }
+                g_s3Epoch = epoch;
+                g_s3Node = self;
+            }
+
             // Dirty test BEFORE Node::_update clears the flags.
             bool dirty = obj[kNeedParentUpdateOffset] != 0 || parentHasChanged != 0;
             if (!dirty && updateChildren != 0)
@@ -235,7 +272,6 @@ namespace BZROpenShim
                     g_cleanWithObjects.fetch_add(1, std::memory_order_relaxed);
             }
 
-            const bool topLevel = (g_depth == 0);
             g_depth++;
             g_nodeUpdate(self, nullptr, updateChildren, parentHasChanged);
 
@@ -258,11 +294,13 @@ namespace BZROpenShim
                 const uint64_t s = g_skips.load(std::memory_order_relaxed);
                 const uint64_t b = g_cleanWithObjects.load(std::memory_order_relaxed);
                 const uint64_t t = g_topLevel.load(std::memory_order_relaxed);
+                const uint64_t s3 = g_s3Skips.load(std::memory_order_relaxed);
                 LogShimA(LogLevel::Info, kComponent,
-                         "[OGRE SHAVE] SceneNode::_update calls=%llu bounds=%llu clean-skips=%llu (%.1f%%) clean-with-objects=%llu root-updates=%llu",
+                         "[OGRE SHAVE] SceneNode::_update calls=%llu bounds=%llu clean-skips=%llu (%.1f%%) clean-with-objects=%llu root-updates=%llu s3-skips=%llu",
                          static_cast<unsigned long long>(u), static_cast<unsigned long long>(u - s),
                          static_cast<unsigned long long>(s), u ? 100.0 * static_cast<double>(s) / static_cast<double>(u) : 0.0,
-                         static_cast<unsigned long long>(b), static_cast<unsigned long long>(t));
+                         static_cast<unsigned long long>(b), static_cast<unsigned long long>(t),
+                         static_cast<unsigned long long>(s3));
 
                 const uint64_t rc = g_renderSceneCalls.load(std::memory_order_relaxed);
                 if (rc > 0)
@@ -379,6 +417,14 @@ namespace BZROpenShim
                 return false;
             }
 
+            // S3 gate epoch source: Root::getSingleton() (export thunk -> real
+            // function), mNextFrame read at Root+0xC4.
+            g_rootGetSingleton = reinterpret_cast<FnRootGetSingleton>(
+                GetProcAddress(ogre, "?getSingleton@Root@Ogre@@SAAAV12@XZ"));
+            if (!g_rootGetSingleton)
+                LogShimA(LogLevel::Warn, kComponent,
+                         "[OGRE SHAVE] Root::getSingleton export missing; S3 gate off (S1/S2 still on)");
+
             g_nodeUpdate = reinterpret_cast<FnNodeUpdate>(static_cast<uintptr_t>(nodeUpdate));
             g_updateBounds = reinterpret_cast<FnUpdateBounds>(static_cast<uintptr_t>(updateBounds));
             g_backBoundsChildrenHead = boundsChildrenHead + 9;
@@ -447,7 +493,7 @@ namespace BZROpenShim
         if (Install(ogre))
         {
             LogShimA(LogLevel::Info, kComponent,
-                     "[OGRE SHAVE] installed: SceneNode::_update clean-subtree skip + 2 children-loop prefetch stubs");
+                     "[OGRE SHAVE] installed: SceneNode::_update clean-subtree skip + 2 children-loop prefetch stubs + S3 once-per-frame root gate");
         }
     }
 }
