@@ -470,6 +470,8 @@ namespace BZROpenShim
             // same three ResourceGroupManager calls the chunk payload
             // registration uses. The root is taken from GlobalCrAssets
             // (Campaign Reimagined's folder; empty when none is mounted).
+            bool g_ModMaterialsDone = false;
+
             bool EnsureModMaterialScripts()
             {
                 static bool s_Attempted = false;
@@ -506,13 +508,27 @@ namespace BZROpenShim
                     void* manager = getResourceGroupManager();
                     if (!manager)
                         return false;
-                    const std::string group = "OpenShimModMaterials";
+                    // The entity looks its submesh materials up in the group the
+                    // MESH came from: BZ_ASSETS (i76FS) is the 'Modable' group, so
+                    // a material parsed into a new group is still "not found"
+                    // ("Can't assign material" at 13:25:35 after the 13:24:57
+                    // OpenShimModMaterials parse - live log). Register the mod
+                    // folder in 'Modable' itself and re-initialise that group -
+                    // the same sequence the engine's own Modable rebuild runs
+                    // (Clearing resource group Modable -> Initialising ->
+                    // Parsing scripts). CR scripts redefine 414 base material
+                    // names; same-group redefinition is what the engine relies
+                    // on in a mission.
+                    const std::string group = "Modable";
                     if (!resourceGroupExists(manager, group))
-                        createResourceGroup(manager, group, false);
+                    {
+                        Log(L"[VEHPREVIEW] mod material scripts: no Modable resource group\n");
+                        return false;
+                    }
                     addResourceLocation(manager, modRoot, "FileSystem", group, false, false);
                     initialiseResourceGroup(manager, group);
                     s_Ok = true;
-                    Log(L"[VEHPREVIEW] mod material scripts parsed from %hs (group %hs)\n", modRoot.c_str(),
+                    Log(L"[VEHPREVIEW] mod material scripts parsed from %hs into group %hs\n", modRoot.c_str(),
                         group.c_str());
                 }
                 catch (const std::exception& e)
@@ -532,8 +548,15 @@ namespace BZROpenShim
                     return false;
                 // First preview of the session: Ogre has no material script of
                 // the mounted mod yet, so a mod mesh's own materials would be
-                // refused (white pilots). Parse them once, before the build.
-                EnsureModMaterialScripts();
+                // refused (white pilots). Drop the old entity, re-initialise
+                // the Modable group with the mod folder in it, once.
+                if (!g_ModMaterialsDone)
+                {
+                    g_ModMaterialsDone = true;
+                    if (g_HasModel)
+                        Hide();
+                    EnsureModMaterialScripts();
+                }
                 if (g_HasModel && stem == g_Stem)
                 {
                     LARGE_INTEGER a0, a1;
