@@ -26,6 +26,7 @@
 #include "shell_screens.h"
 #include "skirmish.h"
 #include "skirmish_map_info.h"
+#include "skirmish_ship_info.h"
 #include "vehicle_preview.h"
 
 #include <cstdint>
@@ -92,7 +93,12 @@ namespace BZROpenShim
             // in the box header.
             const Shell::Rect kMapPrevRect{ 856.0f, 328.0f, 56.0f, 56.0f };
             const Shell::Rect kMapNextRect{ 1160.0f, 328.0f, 56.0f, 56.0f };
-            const Shell::Rect kPreviewRect{ 956.0f, 592.0f, 160.0f, 160.0f };
+            // 2026-12-24: the 3D ship preview moved left inside the ship box so
+            // the stock lobby's DESCRIPTION column (the ODF's <odf>.des lines:
+            // HULL, AMMO, weapons) sits beside it.
+            constexpr int kShipInfoLines = 6;
+            const Shell::Rect kPreviewRect{ 840.0f, 592.0f, 160.0f, 160.0f };
+            constexpr float kShipInfoX = 1016.0f, kShipInfoY = 592.0f, kShipInfoW = 232.0f, kShipInfoLineH = 26.0f;
             const Shell::Rect kShipPrevRect{ 856.0f, 764.0f, 56.0f, 56.0f };
             const Shell::Rect kShipNameRect{ 920.0f, 764.0f, 232.0f, 56.0f };
             const Shell::Rect kShipNextRect{ 1160.0f, 764.0f, 56.0f, 56.0f };
@@ -215,6 +221,8 @@ namespace BZROpenShim
                 void* mapInfo2 = nullptr;  // map .des header line 2: POWERUPS, GEYSERS, SCRAP
                 void* mapInfo3 = nullptr;  // spawn points (players the map holds)
                 std::string mapInfoStem;   // stem the info lines were filled for
+                void* shipInfo[kShipInfoLines] = {};  // the ship ODF's <odf>.des lines (lobby DESCRIPTION)
+                std::string shipInfoOdf;   // ODF the ship info lines were filled for
                 void* note = nullptr;
                 bool previewOpen = false;
             };
@@ -564,10 +572,33 @@ namespace BZROpenShim
             }
 
             // The ship box: the 3D model of the picked ship, or nothing for the map's own.
+            // The stock lobby's DESCRIPTION column beside the preview: the lines of
+            // the ship ODF's <odf>.des (HULL: .. / AMMO: .. / weapon names).
+            void RefreshShipInfo()
+            {
+                State& s = g_State;
+                if (s.shipInfo[0] == nullptr)
+                    return;
+                const std::string odf = s.ship != 0 ? std::string(s.ships[s.ship - 1]->odf) : std::string();
+                if (odf == s.shipInfoOdf)
+                    return;
+                s.shipInfoOdf = odf;
+                std::vector<std::string> lines;
+                // The game's description loader cuts names at 15 chars.
+                if (!odf.empty() && odf.size() + 4 <= 15 && DesReader::Bind() &&
+                    DesReader::ResourceExists(odf + ".des"))
+                    lines = SkirmishShipInfo::Lines(DesReader::LoadPage(odf + ".des"), kShipInfoLines);
+                for (int i = 0; i < kShipInfoLines; ++i)
+                    if (s.shipInfo[i])
+                        Shell::SetLabelText(s.shipInfo[i],
+                                            i < static_cast<int>(lines.size()) ? lines[i].c_str() : "");
+            }
+
             void RefreshShip()
             {
-                const State& s = g_State;
+                State& s = g_State;
                 const bool picked = s.ship != 0;
+                RefreshShipInfo();
                 if (!s.previewOpen)
                     return;
                 if (!picked || !VehiclePreview::Show(VehiclePreview::MeshStemForOdf(s.ships[s.ship - 1]->odf)))
@@ -899,6 +930,18 @@ namespace BZROpenShim
                 g_State.values[RowShip] =
                     Shell::AddLabel(c.ship, panel, "OpenShimSkirmish_ValueShip", Inset(kShipNameRect), "");
                 AddArrows(c, c.ship, RowShip, kShipPrevRect, kShipNextRect, &OnPrev<RowShip>, &OnNext<RowShip>);
+                // The vehicle description beside the preview (2026-12-24): the
+                // lobby's DESCRIPTION column, the ship ODF's <odf>.des lines.
+                for (int i = 0; i < kShipInfoLines; ++i)
+                {
+                    char name[48] = {};
+                    _snprintf_s(name, _TRUNCATE, "OpenShimSkirmish_ShipInfo%d", i);
+                    g_State.shipInfo[i] = Shell::AddLabel(
+                        c.ship, panel, name,
+                        { kShipInfoX, kShipInfoY + kShipInfoLineH * static_cast<float>(i), kShipInfoW, kShipInfoLineH },
+                        "");
+                }
+                g_State.shipInfoOdf.clear();
 
                 // The map box header is the picked map's name.
                 g_State.values[RowMap] = Shell::AddLabel(

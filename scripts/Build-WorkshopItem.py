@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Steam Workshop upload folder for the OpenShim 1.1.0.140 build.
+"""Build the Steam Workshop upload folder for the OpenShim 1.1.0.141 build.
 
 Layout mirrors the Campaign Reimagined item (item 3686673790) so the game-side
 auto-copy and OpenShim's own updater/asset-sync understand it:
@@ -30,7 +30,7 @@ REPO = args.repo
 CRITEM = args.cr_item
 OUT = args.out
 ITEM = os.path.join(OUT, "openshim")
-VERSION = "1.1.0.140"
+VERSION = "1.1.0.141"
 
 def sha256(path):
     h = hashlib.sha256()
@@ -171,14 +171,14 @@ with open(P("OPENSHIM_PIN.txt"), "w", newline="\r\n") as f:
 
 DESCRIPTION_TEXT = r"""[b]OpenShim — extended caps, regeneration, and an AI that builds big.[/b]
 
-The OpenShim engine patch suite (build 1.1.0.140, upstream v1.0.0.90 base); every switch lives on the [b]Options → OpenShim Features[/b] page.
+The OpenShim engine patch suite (build 1.1.0.141, upstream v1.0.0.90 base); every switch lives on the [b]Options → OpenShim Features[/b] page.
 
-[b]New in 1.1.0.140[/b]
+[b]New in 1.1.0.141[/b]
 [list]
 [*][b]The AI grows[/b] — factories first (up to 6, free geysers map-wide), armories 2, silos at the scrap cap (6), barracks at the pilot cap (6), stronger over time.
 [*][b]Scavengers survive by default[/b] — smart pathing, threat avoidance and stuck escape for every team.
 [*][b]SKIRMISH screen text fixed[/b] — the 1.1.0.130 scene-graph gate that hid the words is off again.
-[*][b]Map info in skirmish[/b] — WORLD, SIZE, POWERUPS, GEYSERS, SCRAP and SPAWNS under the map picture.
+[*][b]Map info in skirmish[/b] — WORLD, SIZE, POWERUPS, GEYSERS, SCRAP and SPAWNS under the map picture; HULL, AMMO and weapons beside the ship preview.
 [*][b]Extra Factories, Armories and Constructors[/b] — producer slots past the four; rows show [b]1/3[/b], ALT cycles.
 [*][b]Vulkan (DXVK) rendering[/b] — a [b]Renderer[/b] option (OpenShim → Video); experimental: shell menus less stable, missions fine; switching back parks the files (restart needed).
 [*][b]Place anywhere[/b] — the preview builds on ground that used to be red.
@@ -199,7 +199,7 @@ The OpenShim engine patch suite (build 1.1.0.140, upstream v1.0.0.90 base); ever
 
 [b]What this adds[/b]
 [list]
-[*][b]Structures past 10 per family[/b] — the 11th of any structure builds and works like the first ten.
+[*][b]Structures past 10 per family[/b] — the 11th of any builds and works like the first ten.
 [*][b]Units past 10 per category[/b] — an ALT "page 2" of the unit selector (PAGE 2/2) keeps the 11th tank as manageable as the first; SPACE works on both.
 [*][b]Auto resupply[/b] — depleted units get Get Repair / Get Reload automatically; units under fire fall back to the nearest service (RTS Commands page).
 [*][b]Dry minelayers reload[/b] — a minelayer out of mines is sent for a reload instead of walking its pattern empty.
@@ -214,13 +214,13 @@ The OpenShim engine patch suite (build 1.1.0.140, upstream v1.0.0.90 base); ever
 [*][b]Persistent mine fields[/b] — mines no longer self-destruct after 300 seconds; a laid field stays until triggered or cleared and survives save/load (Gameplay page).
 [/list]
 
-The caps, regeneration and AI scaling are [b]single-player[/b] features; multiplayer stays stock.
+The caps, regeneration and AI scaling are [b]single-player[/b] only; multiplayer stays stock.
 
 [b]Requirements[/b]
 [list]
 [*]Battlezone 98 Redux 2.2.301 (Steam)
 [*][b]OpenShim installed once[/b] — run the install package below one time; after that this item keeps the build updated automatically.
-[*]x86 Visual C++ 2015–2022 Redistributable (the 32-bit one; without it the game closes right after Play with no log)
+[*]x86 Visual C++ 2015–2022 Redistributable (32-bit; without it the game closes right after Play with no log)
 [/list]
 
 [b]Install[/b]
@@ -228,15 +228,15 @@ The caps, regeneration and AI scaling are [b]single-player[/b] features; multipl
 [*][b]1.[/b] Download [b]OpenShim-(version)-install.zip[/b] from [url=https://github.com/psycho37089/OpenShim-Extended/releases/latest]github.com/psycho37089/OpenShim-Extended/releases[/url] and unzip.
 [*][b]2.[/b] Close Battlezone 98 Redux. Run [b]install.bat[/b] and give it your game folder — the one with battlezone98redux.exe (or copy game\ in yourself, merging and overwriting).
 [*][b]3.[/b] Launch the game. Subscribe to this item and it keeps the installed build updated.
-[*]This item cannot install itself: Windows only loads winmm.dll from the game folder, so the first install — and any install after a clean game reinstall — needs the install package.
-[*]Other mods' installers (Campaign Reimagined's install script) install the [i]upstream[/i] OpenShim, not this build — run this install package after them.
+[*]This item cannot install itself: Windows only loads winmm.dll from the game folder, so the first install — and any after a clean game reinstall — needs the install package.
+[*]Other mods' installers (Campaign Reimagined's install script) install the [i]upstream[/i] OpenShim, not this build — install this package after them.
 [*]Do [b]not[/b] tick this item in the in-game Mods menu — it is the shim itself, not a content mod. Enabling it without OpenShim crashes the game.
 [*]Features are switches on [b]Options → OpenShim Features[/b]. If it doesn't take (no logs\openshim.log), install again and relaunch.
 [/list]
 
 [b]Notes[/b]
 [list]
-[*]Runs alongside Campaign Reimagined (updater leaves it alone); settings live in openshim\openshim.ini and the Options page edits them live.
+[*]Runs alongside Campaign Reimagined (updater leaves it alone); settings live in openshim\openshim.ini, edited live on the Options page.
 [*]Existing saves load fine.
 [/list]
 
@@ -303,7 +303,7 @@ with open(f"{OUT}/Upload-README.txt", "w", newline="\r\n", encoding="utf-8") as 
         "What is inside (mirrors the Campaign Reimagined item layout, so the game-side\r\n"
         "auto-copy and OpenShim's own updater/asset-sync understand it):\r\n"
         "  winmm.dll, bzloader.dll, openshim.dll, bzfile_replace_helper.exe, bzfile.dll   loose bootstrap\r\n"
-        "  OpenShimManifest.lua          formatVersion 3, version 1.1.0.140, sha256+size for every payload\r\n"
+        "  OpenShimManifest.lua          formatVersion 3, version 1.1.0.141, sha256+size for every payload\r\n"
         "  *.payload                     the support files the runtime stages (patches.json, net.ini, ini...)\r\n"
         "  openshim/renderer/enhanced/   renderer asset set (118 files)\r\n"
         "  OpenShimPayload/ui/           custom widget asset set (29 files)\r\n"

@@ -1,4 +1,5 @@
 #include "skirmish_map_info.h"
+#include "skirmish_ship_info.h"
 #include "test_check.h"
 #include <string>
 
@@ -42,6 +43,22 @@ int main()
     Check(!e.have, "a line without a colon ends the block");
     const Info f = ParseHeader("world: mars\nsize: large\n");
     Check(f.have && f.value[0] == "MARS" && f.value[1] == "LARGE", "keys are case-insensitive");
+
+    // Ship description lines: the ODF's <odf>.des (lobby DESCRIPTION column).
+    {
+        using BZROpenShim::SkirmishShipInfo::Lines;
+        // avtank.des (Grizzly), as shipped.
+        const auto grizzly = Lines("HULL: 3000\r\nAMMO: 1200\r\nAT-Stabber\r\nMinigun\r\nThumper\r\nMDM Mortar\r\n", 6);
+        Check(grizzly.size() == 6 && grizzly[0] == "HULL: 3000" && grizzly[1] == "AMMO: 1200", "hull and ammo lines");
+        Check(grizzly[2] == "AT-Stabber" && grizzly[5] == "MDM Mortar", "weapon lines, trailing newline not a line");
+        // avtump.des (Badger): three lines.
+        const auto badger = Lines("HULL: 4000\r\nAMMO: 2000\r\nMinigun x2", 6);
+        Check(badger.size() == 3 && badger[2] == "Minigun x2", "short description");
+        // The cap: extra lines are dropped.
+        Check(Lines("a\r\nb\r\nc\r\nd\r\ne\r\nf\r\ng\r\n", 6).size() == 6, "capped at maxLines");
+        Check(Lines("", 6).empty() && Lines("\r\n\r\n", 6).empty(), "blank text: no lines");
+        Check(Lines("  HULL: 1  \r\n", 6).size() == 1 && Lines("  HULL: 1  \r\n", 6)[0] == "HULL: 1", "lines trimmed");
+    }
 
     return OpenShimTest::ExitCode();
 }

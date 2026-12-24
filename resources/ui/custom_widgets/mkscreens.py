@@ -370,7 +370,8 @@ SKIRMISH_LAYOUT = {
     # (2026-12-24).
     'map_info': [(824, 431, 424, 26), (824, 457, 424, 26), (824, 483, 424, 26)],
     'ship_box': (800, 544, 472, 284),
-    'preview': (956, 592, 160, 160),
+    'preview': (840, 592, 160, 160),   # left, with the ODF .des lines beside it
+    'ship_desc': (1016, 592, 232, 160),
     'ship_prev': (856, 764, 56, 56),
     'ship_name': (920, 764, 232, 56),
     'ship_next': (1160, 764, 56, 56),
@@ -409,6 +410,7 @@ def skirmish_center():
     slot(d, *L['map_prev'])
     slot(d, *L['map_next'])
     text_well(d, *L['preview'])
+    text_well(d, *L['ship_desc'])
     slot(d, *L['ship_prev'])
     text_well(d, *L['ship_name'])
     slot(d, *L['ship_next'])
