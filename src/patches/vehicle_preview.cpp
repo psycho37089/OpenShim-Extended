@@ -529,6 +529,21 @@ namespace BZROpenShim
                         Log(L"[VEHPREVIEW] mod material scripts: no Modable resource group\n");
                         return false;
                     }
+                    // 1.1.0.149: ogre_render_profile's initialiseResourceGroup
+                    // hook registers the mod folder in Modable before the boot
+                    // parse, so the materials are already there and the
+                    // clear + re-init below (an ~11 s hang at the SKIRMISH
+                    // click) is skipped.
+                    using FnRgmLocationExists = bool(__thiscall*)(void*, const std::string&, const std::string&);
+                    static FnRgmLocationExists locationExists =
+                        ResolveOgreProc<FnRgmLocationExists>(
+                            "?resourceLocationExists@ResourceGroupManager@Ogre@@QAE_NABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@0@Z");
+                    if (locationExists && locationExists(manager, modRoot, group))
+                    {
+                        s_Ok = true;
+                        Log(L"[VEHPREVIEW] mod material scripts already parsed (mod folder in %hs at boot)\n", group.c_str());
+                        return true;
+                    }
                     addResourceLocation(manager, modRoot, "FileSystem", group, false, false);
                     // initialiseResourceGroup is a no-op on an already
                     // initialised group (live 1.1.0.145: only "Initialising

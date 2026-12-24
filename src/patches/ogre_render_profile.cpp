@@ -25,6 +25,7 @@
 #include "dx11_legacy_material_compat.h"
 #include "enhanced_resource_bootstrap.h"
 #include "openshim_assets.h"
+#include "global_cr_assets.h"
 #include "render_profile_resources.h"
 #include "render_profile_request_tracker.h"
 #include "BZROpenShim.h"
@@ -2501,6 +2502,37 @@ namespace BZROpenShim::RenderProfiles
 
         FnRgmInitialiseGroup s_originalInitialiseGroup = nullptr;
 
+        // 1.1.0.149: add the mounted mod folder (Campaign Reimagined) as a
+        // location of 'Modable' before the group is initialised, so the
+        // engine's own boot parse includes the mod's *.material scripts (the
+        // shell material set was BZ_ASSETS only). Doing it here removes the
+        // click-time clear + re-init that hung the SKIRMISH screen ~11 s.
+        void RegisterModLocationInModable()
+        {
+            static bool s_Done = false;
+            if (s_Done)
+                return;
+            s_Done = true;
+            const std::string modRoot = BZROpenShim::Hooks::CrRootDirNarrow();
+            if (modRoot.empty())
+                return;
+            try
+            {
+                const OgreResourceGroupApi& api = ResourceGroupApi();
+                void* manager = api.getSingleton();
+                if (manager == nullptr || !api.groupExists || !api.addLocation)
+                    return;
+                if (!api.groupExists(manager, "Modable"))
+                    return;
+                api.addLocation(manager, modRoot, "FileSystem", "Modable", false, false);
+                LogShimA(LogLevel::Info, kLogTag,
+                         "mod folder registered in Modable for the boot parse: %s", modRoot.c_str());
+            }
+            catch (...)
+            {
+            }
+        }
+
         void __fastcall InitialiseResourceGroupHook(void* manager, void*,
                                                    const std::string& group)
         {
@@ -2513,6 +2545,7 @@ namespace BZROpenShim::RenderProfiles
             if (group == "Modable")
             {
                 EnsureEnhancedResourceGroup();
+                RegisterModLocationInModable();
             }
             s_originalInitialiseGroup(manager, group);
         }
