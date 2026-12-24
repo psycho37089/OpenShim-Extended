@@ -1067,8 +1067,6 @@ openshim_ui:skirmish_diff_3~Hard~~~~~~
 openshim_ui:skirmish_diff_4~Very Hard~~~~~~
 openshim_ui:skirmish_diff_game~Game setting~~~~~~
 openshim_ui:skirmish_note_ai2_spawns~This map has 2 spawns: no second AI.~~~~~~
-openshim_ui:skirmish_note_ai3_spawns~This map has 3 spawns: no third AI.~~~~~~
-openshim_ui:skirmish_note_ai4_spawns~This map has 4 spawns: no fourth AI.~~~~~~
 openshim_ui:skirmish_ai2_ally~Ally~~~~~~
 openshim_ui:skirmish_ai2_enemy~Enemy~~~~~~
 openshim_ui:skirmish_ai2_off~Off~~~~~~

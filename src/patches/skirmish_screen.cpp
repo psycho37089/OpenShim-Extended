@@ -367,13 +367,16 @@ namespace BZROpenShim
                     const std::string lowerBzn = LowerAscii(bznText);
                     const auto has = [&](const char* token) { return lowerBzn.find(token) != std::string::npos; };
                     // A spawn point's ODF name stands alone; its label starts with
-                    // the same text but goes on (binary: "pspwn_18_spawnpnt").
+                    // the same text but goes on (binary: "pspwn_18_spawnpnt"), and
+                    // a script string would continue with a quote. Only the
+                    // NUL-terminated ODF name in the object stream counts (every
+                    // stock map's pspwn_1 is followed by NUL: audit 2026-12-24).
                     unsigned spawns = 0;
                     for (size_t at = lowerBzn.find("pspwn_1"); at != std::string::npos;
                          at = lowerBzn.find("pspwn_1", at + 7))
                     {
                         const char next = at + 7 < lowerBzn.size() ? lowerBzn[at + 7] : '\0';
-                        if (!std::isalnum(static_cast<unsigned char>(next)) && next != '_')
+                        if (next == '\0')
                             ++spawns;
                     }
                     if (spawns < 2 || !(has("geiz") || has("geyser")))
@@ -589,10 +592,6 @@ namespace BZROpenShim
                 const unsigned spawns = g_Maps.empty() ? 0u : g_Maps[g_State.map].spawns;
                 if (g_State.ai2 != 0 && spawns < 3)
                     return ShimText("openshim_ui:skirmish_note_ai2_spawns", "This map has 2 spawns: no second AI.");
-                if (g_State.ai3 != 0 && spawns < 4)
-                    return ShimText("openshim_ui:skirmish_note_ai3_spawns", "This map has 3 spawns: no third AI.");
-                if (g_State.ai4 != 0 && spawns < 5)
-                    return ShimText("openshim_ui:skirmish_note_ai4_spawns", "This map has 4 spawns: no fourth AI.");
                 return ModeNote();
             }
 
@@ -766,10 +765,10 @@ namespace BZROpenShim
                     Shell::SetLabelText(g_State.values[row], ValueText(row).c_str());
                 if (row == RowShip)
                     RefreshShip();
-                if (row >= 0 && row < RowMap)
-                    RefreshSlots();
-                else if (g_State.note)
-                    Shell::SetLabelText(g_State.note, NoteText());
+                // 1.1.0.152: every refresh re-fills the scrolling slots, so a
+                // map change (which rebuilds the row order) updates the rows on
+                // screen at once instead of leaving the previous map's list.
+                RefreshSlots();
                 QueryPerformanceCounter(&t1);
                 static LARGE_INTEGER rFreq = {};
                 if (!rFreq.QuadPart)
