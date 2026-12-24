@@ -80,6 +80,38 @@ namespace BZROpenShim::SkirmishMapInfo
         return info;
     }
 
+    // The shop's unfinished map: multst35 (Titan) ships only a "?" header and
+    // no heightmap (.hg2), lighting (.lgt) or thumbnail (.bmp) - the 1998 CD's
+    // copy of its .des is the same "?" placeholder (Battlezone wiki: files
+    // exist for an additional multst35, heightmap irreparably broken). The
+    // values below come from the map's own files, read the way every other
+    // stock map's header number matches its files 1:1:
+    //   WORLD    trn [Sky] SkyTexture = titan.map (multst29 "Titan" ships the
+    //            same sky)
+    //   POWERUPS every stock map says No; the bzn has no powerup object
+    //   GEYSERS  10 - geyser objects in the bzn (labels carrying "_geyser";
+    //            every other stock header equals that count)
+    //   SCRAP    400 - npscr objects in the bzn (every other stock header
+    //            equals that count: multst01 360, multst34 560, ...)
+    //   SIZE     MEDIUM - the fields cannot be derived from the files (every
+    //            map's [Size] block reads 5120x5120); ESTIMATE: the value the
+    //            other Titan map uses (multst29 Medium)
+    // Fills fields that the header left empty or as "?".
+    inline void FillPlaceholders(const std::string& stem, Info& info)
+    {
+        if (stem != "multst35")
+            return;
+        static const char* const kFallback[kFieldCount] = { "TITAN", "MEDIUM", "NO", "10", "400" };
+        for (int i = 0; i < kFieldCount; ++i)
+        {
+            if (info.value[i].empty() || info.value[i] == "?")
+            {
+                info.value[i] = kFallback[i];
+                info.have = true;
+            }
+        }
+    }
+
     // The two display lines of the map box: line 1 holds WORLD and SIZE, line 2
     // POWERUPS, GEYSERS and SCRAP. Fields without a value are left out; an
     // empty result means the map ships no header.

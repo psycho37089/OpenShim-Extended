@@ -44,6 +44,21 @@ int main()
     const Info f = ParseHeader("world: mars\nsize: large\n");
     Check(f.have && f.value[0] == "MARS" && f.value[1] == "LARGE", "keys are case-insensitive");
 
+    // multst35 ships a "?" placeholder header: FillPlaceholders supplies its
+    // values from its own files (Titan sky, 10 geysers, 400 scrap), every
+    // other map is left untouched.
+    {
+        const Info p = ParseHeader("WORLD: ?\r\nSIZE: ?\r\nPOWERUPS: ?\r\nGEYSERS: ?\tSCRAP: ?\n");
+        Info q = p;
+        FillPlaceholders("multst35", q);
+        Check(q.value[0] == "TITAN" && q.value[1] == "MEDIUM" && q.value[2] == "NO" && q.value[3] == "10" &&
+                  q.value[4] == "400",
+              "multst35 placeholder filled");
+        Info r = ParseHeader("WORLD: Moon\r\nSIZE: Small\r\nPOWERUPS: No\r\nGEYSERS: 11\tSCRAP: 360\n");
+        FillPlaceholders("multst01", r);
+        Check(r.value[0] == "MOON" && r.value[3] == "11", "other maps untouched");
+    }
+
     // Ship description lines: the ODF's <odf>.des (lobby DESCRIPTION column).
     {
         using BZROpenShim::SkirmishShipInfo::Lines;

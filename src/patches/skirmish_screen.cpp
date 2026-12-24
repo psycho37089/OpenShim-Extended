@@ -678,6 +678,7 @@ namespace BZROpenShim
                 const std::string file = stem + ".des";
                 if (file.size() <= 15 && DesReader::Bind() && DesReader::ResourceExists(file))
                     info = SkirmishMapInfo::ParseHeader(DesReader::LoadPage(file));
+                SkirmishMapInfo::FillPlaceholders(stem, info);
                 if (s.mapInfo1)
                     Shell::SetLabelText(s.mapInfo1, SkirmishMapInfo::Compose(info, 1).c_str());
                 if (s.mapInfo2)
