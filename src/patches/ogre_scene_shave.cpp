@@ -333,6 +333,44 @@ namespace BZROpenShim
             return n > 0 && n < sizeof(value) && BoolToken::IsTruthy(value, n);
         }
 
+        // Diagnostic modes (1.1.0.135): [Graphics] OgreSceneShaveMode in
+        // openshim\openshim.ini selects which parts install, so the parts can be
+        // bisected without a rebuild: full (default) | no-s3 | no-s2 | no-s1 |
+        // no-probe | off. Read once at install.
+        enum ShaveParts
+        {
+            kPartS1 = 1,
+            kPartS2 = 2,
+            kPartS3 = 4,
+            kPartProbe = 8,
+        };
+
+        int ShavePartsFromConfig()
+        {
+            const int all = kPartS1 | kPartS2 | kPartS3 | kPartProbe;
+            wchar_t exe[MAX_PATH] = {};
+            if (GetModuleFileNameW(nullptr, exe, MAX_PATH) == 0)
+                return all;
+            std::wstring path = exe;
+            const size_t slash = path.find_last_of(L"\\/");
+            if (slash != std::wstring::npos)
+                path.resize(slash + 1);
+            path += L"openshim\\openshim.ini";
+            wchar_t value[32] = {};
+            GetPrivateProfileStringW(L"Graphics", L"OgreSceneShaveMode", L"full", value, 31, path.c_str());
+            if (_wcsicmp(value, L"off") == 0)
+                return 0;
+            if (_wcsicmp(value, L"no-s3") == 0)
+                return kPartS1 | kPartS2 | kPartProbe;
+            if (_wcsicmp(value, L"no-s2") == 0)
+                return kPartS1 | kPartS3 | kPartProbe;
+            if (_wcsicmp(value, L"no-s1") == 0)
+                return kPartS2 | kPartS3 | kPartProbe;
+            if (_wcsicmp(value, L"no-probe") == 0)
+                return kPartS1 | kPartS2 | kPartS3;
+            return all;
+        }
+
         uint32_t JumpTargetOf(uint32_t thunk)
         {
             if (!thunk || *reinterpret_cast<const uint8_t*>(thunk) != 0xE9)
@@ -417,11 +455,15 @@ namespace BZROpenShim
                 return false;
             }
 
+            const int parts = ShavePartsFromConfig();
+            LogShimA(LogLevel::Info, kComponent, "[OGRE SHAVE] mode parts=%d (1=S1 2=S2 4=S3 8=probe)", parts);
+
             // S3 gate epoch source: Root::getSingleton() (export thunk -> real
             // function), mNextFrame read at Root+0xC4.
-            g_rootGetSingleton = reinterpret_cast<FnRootGetSingleton>(
-                GetProcAddress(ogre, "?getSingleton@Root@Ogre@@SAAAV12@XZ"));
-            if (!g_rootGetSingleton)
+            if (parts & kPartS3)
+                g_rootGetSingleton = reinterpret_cast<FnRootGetSingleton>(
+                    GetProcAddress(ogre, "?getSingleton@Root@Ogre@@SAAAV12@XZ"));
+            if ((parts & kPartS3) && !g_rootGetSingleton)
                 LogShimA(LogLevel::Warn, kComponent,
                          "[OGRE SHAVE] Root::getSingleton export missing; S3 gate off (S1/S2 still on)");
 
@@ -436,24 +478,32 @@ namespace BZROpenShim
             const uint32_t stubVisible = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&StubVisibleChildrenAdvance));
 
             // S2 first (so a failure leaves the update function stock), then S1.
-            std::vector<uint8_t> headPayload = JmpPayload(boundsChildrenHead, stubBounds, 9);
-            if (!WriteCode(boundsChildrenHead, headPayload.data(), headPayload.size()))
+            if (parts & kPartS2)
             {
-                LogShimA(LogLevel::Warn, kComponent, "[OGRE SHAVE] could not patch the bounds child loop; left stock");
-                return false;
+                std::vector<uint8_t> headPayload = JmpPayload(boundsChildrenHead, stubBounds, 9);
+                if (!WriteCode(boundsChildrenHead, headPayload.data(), headPayload.size()))
+                {
+                    LogShimA(LogLevel::Warn, kComponent, "[OGRE SHAVE] could not patch the bounds child loop; left stock");
+                    return false;
+                }
+                std::vector<uint8_t> advancePayload = JmpPayload(visibleAdvance, stubVisible, 5);
+                if (!WriteCode(visibleAdvance, advancePayload.data(), advancePayload.size()))
+                {
+                    LogShimA(LogLevel::Warn, kComponent, "[OGRE SHAVE] could not patch the visible child advance; left stock");
+                    return false;
+                }
             }
-            std::vector<uint8_t> advancePayload = JmpPayload(visibleAdvance, stubVisible, 5);
-            if (!WriteCode(visibleAdvance, advancePayload.data(), advancePayload.size()))
+            if (parts & kPartS1)
             {
-                LogShimA(LogLevel::Warn, kComponent, "[OGRE SHAVE] could not patch the visible child advance; left stock");
-                return false;
+                std::vector<uint8_t> updatePayload = JmpPayload(sceneNodeUpdate, hookUpdate, 0x1E);
+                if (!WriteCode(sceneNodeUpdate, updatePayload.data(), updatePayload.size()))
+                {
+                    LogShimA(LogLevel::Warn, kComponent, "[OGRE SHAVE] could not patch SceneNode::_update; left stock");
+                    return false;
+                }
             }
-            std::vector<uint8_t> updatePayload = JmpPayload(sceneNodeUpdate, hookUpdate, 0x1E);
-            if (!WriteCode(sceneNodeUpdate, updatePayload.data(), updatePayload.size()))
-            {
-                LogShimA(LogLevel::Warn, kComponent, "[OGRE SHAVE] could not patch SceneNode::_update; left stock");
-                return false;
-            }
+            if (!(parts & kPartProbe))
+                return true;
 
             // S3 probe: Camera::_renderScene entry detour (first 5 bytes are
             // whole instructions: push ebp; mov ebp,esp; push -1; trampoline
