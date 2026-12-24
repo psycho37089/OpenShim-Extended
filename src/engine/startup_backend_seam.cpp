@@ -247,14 +247,33 @@ namespace BZROpenShim::RenderProfiles
                         LogShimA(ec ? LogLevel::Warn : LogLevel::Info, kLogTag, "vulkan: %s %s", name,
                                  ec ? "activation failed" : "activated (DXVK)");
                     }
+                    else if (activeHere && parkedHere)
+                    {
+                        // Both twins present (an install over a hand-placed pair,
+                        // or a copy pasted beside the active file): keep the
+                        // active file and drop the stale parked copy so the
+                        // state is the one every later toggle expects.
+                        std::error_code ignored;
+                        std::filesystem::remove(parkedFile, ignored);
+                        LogShimA(LogLevel::Info, kLogTag, "vulkan: %s parked twin removed (active in use)", name);
+                    }
                     else if (!activeHere && !parkedHere)
                     {
                         LogShimA(LogLevel::Warn, kLogTag,
                                  "vulkan: %s not found (DXVK files missing from the game folder)", name);
                     }
                 }
-                else if (activeHere && !parkedHere)
+                else if (activeHere)
                 {
+                    // Park even when a parked twin exists: a parked copy beside
+                    // the active pair used to skip the park, so switching the
+                    // Renderer away from Vulkan left DXVK active. Remove the
+                    // stale copy first, then move the active file.
+                    if (parkedHere)
+                    {
+                        std::error_code ignored;
+                        std::filesystem::remove(parkedFile, ignored);
+                    }
                     std::filesystem::rename(activeFile, parkedFile, ec);
                     LogShimA(ec ? LogLevel::Warn : LogLevel::Info, kLogTag, "vulkan: %s %s", name,
                              ec ? "park failed" : "parked (system Direct3D restored next boot)");

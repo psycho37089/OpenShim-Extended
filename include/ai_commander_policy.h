@@ -42,6 +42,16 @@ namespace BZROpenShim
             int turretsWanted = 0;
             int armyWanted = 0;
 
+            // Expansion inputs (live ask 2026-12-23): own producer buildings
+            // (factory = ODF stem with "muf", armory = stem with "slf") and the
+            // free geysers near the base, filled by the collector's geyser
+            // census (a geyser counts free while no team's recycler, factory or
+            // armory stands within kGeyserClaimCm of it, and near while within
+            // kExpansionGeyserNearCm of an own object).
+            int factories = 0;
+            int armories = 0;
+            int freeGeysersNear = 0;
+
             // Contacts near the base in the recent window (see collector).
             int contactsNearBase = 0;     // seen enemies within kContactRadius of any own object
             int contactsAgeMs = 1 << 30;  // since the newest such contact; huge = none ever
@@ -315,6 +325,52 @@ namespace BZROpenShim
                     target = held;
             }
             return target;
+        }
+
+        // ---- Expansion: spend the surplus on producers near free geysers ----
+        // Live ask (user, 2026-12-23): the enemy ran one factory and one armory
+        // (the skirmish plans ask for exactly one of each; amounts of 1 are
+        // unique items and the plan scaler leaves them alone) while the map
+        // carried 24 geysers and the economy wants were already met. While the
+        // base is calm, the economy is not in an emergency and scrap has piled
+        // past the reserve, the commander raises the plan's PRODUCER wants
+        // (factory "muf", armory "slf") toward one more per free geyser near
+        // the base, up to a cap - the engine builds from the same wants.
+        // Values are ESTIMATES (tuning knobs); reference costs from the shipped
+        // ODFs: factory scrapCost 10 (svmuf.odf), armory 6 (svslf.odf).
+        inline constexpr int kExpansionSurplusScrap = 100; // scrap above which expansion is bought
+        inline constexpr int kExpansionMaxFactories = 4;
+        inline constexpr int kExpansionMaxArmories = 3;
+        inline constexpr float kExpansionGeyserNearCm = 20000.0f; // free geyser within 200 m of an own object
+        inline constexpr float kGeyserClaimCm = 6000.0f;          // "in use" radius, the ScrapRegen default (60 m)
+
+        // 1 = factory, 2 = armory, 0 = neither (ODF stems: *muf / *slf).
+        inline int ProducerClassOfName(const char* name)
+        {
+            if (!name)
+                return 0;
+            if (std::strstr(name, "muf"))
+                return 1;
+            if (std::strstr(name, "slf"))
+                return 2;
+            return 0;
+        }
+
+        // The wanted count for one producer class: the plan target or the
+        // expansion level, whichever is higher. Expansion is only bought while
+        // calm, outside an income emergency, with scrap past the reserve, and
+        // never past the cap or the free geysers that can host it.
+        inline int ExpansionProducerWant(int planTarget, int owned, int cap, int freeGeysers, bool calm, int scrap,
+                                         bool emergency)
+        {
+            if (!calm || emergency || scrap < kExpansionSurplusScrap || freeGeysers <= 0)
+                return planTarget;
+            int desired = owned + freeGeysers;
+            if (desired > cap)
+                desired = cap;
+            if (desired < planTarget)
+                desired = planTarget;
+            return desired;
         }
 
         // Hysteresis band for the applied need factors (the collector stores

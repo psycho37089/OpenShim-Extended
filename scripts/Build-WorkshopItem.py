@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Steam Workshop upload folder for the OpenShim 1.1.0.130 build.
+"""Build the Steam Workshop upload folder for the OpenShim 1.1.0.131 build.
 
 Layout mirrors the Campaign Reimagined item (item 3686673790) so the game-side
 auto-copy and OpenShim's own updater/asset-sync understand it:
@@ -30,7 +30,7 @@ REPO = args.repo
 CRITEM = args.cr_item
 OUT = args.out
 ITEM = os.path.join(OUT, "openshim")
-VERSION = "1.1.0.130"
+VERSION = "1.1.0.131"
 
 def sha256(path):
     h = hashlib.sha256()
@@ -171,23 +171,24 @@ with open(P("OPENSHIM_PIN.txt"), "w", newline="\r\n") as f:
 
 DESCRIPTION_TEXT = r"""[b]OpenShim — extended caps, regeneration, and an AI that builds big.[/b]
 
-The OpenShim engine patch suite (build 1.1.0.130, upstream v1.0.0.90 base); every switch lives on the [b]Options → OpenShim Features[/b] page.
+The OpenShim engine patch suite (build 1.1.0.131, upstream v1.0.0.90 base); every switch lives on the [b]Options → OpenShim Features[/b] page.
 
-[b]New in 1.1.0.130[/b]
+[b]New in 1.1.0.131[/b]
 [list]
-[*][b]Smoother battles[/b] — glow's extra render passes don't re-update the scene graph each frame.
-[*][b]Extra Factories, Armories and Constructors[/b] — producer slots past the four; the rows show [b]1/3[/b], ALT cycles the copies.
-[*][b]Vulkan (DXVK) rendering[/b] — a [b]Renderer[/b] option (Options → OpenShim → Video); experimental: shell menus less stable, missions fine (restart required).
+[*][b]The AI expands[/b] — surplus scrap buys factories and armories at free geysers.
+[*][b]Smoother battles[/b] — glow's extra passes skip the repeated scene-graph update.
+[*][b]Extra Factories, Armories and Constructors[/b] — producer slots past the four; rows show [b]1/3[/b], ALT cycles.
+[*][b]Vulkan (DXVK) rendering[/b] — a [b]Renderer[/b] option (Options → OpenShim → Video); experimental: shell menus less stable, missions fine; switching it back parks the files again (restart required).
 [*][b]Place anywhere[/b] — the preview builds on ground that used to be red.
 [*][b]Power means power[/b] — no deploying outside a plant's range; coverage 1.5× stock.
-[*][b]Falling enemies get shot at[/b] — armed units engage falling pilots and paratroopers on their own.
+[*][b]Falling enemies get shot at[/b] — armed units engage falling pilots and paratroopers themselves.
 [*][b]Howitzers fire by themselves[/b] — a deployed howitzer shells enemies in range.
 [*][b]Hunting units keep hunting[/b] — after a fight, a trip or a blocked path they return to the hunt.
 [*][b]Smarter resupply[/b] — units collect landed pods nearby (120 m) before calling new ones.
 [*][b]Producers everywhere[/b] — category keys reach the off-page copies; ALT steps to the next producer.
 [*][b]Pilots keep fighting[/b] — an idle pilot keeps attacking what is in reach, then walks home when dry.
 [*][b]Satellite box-drag across pages[/b] — a dragged box selects beyond the visible page.
-[*][b]A load guard[/b] — names runaway spawners in the log before they melt the frame.
+[*][b]A load guard[/b] — names runaway spawners in the log before the frame melts.
 [*][b]Hunt for APCs[/b] — a 7th APC order hunts enemy buildings and units anywhere on the map.
 [*][b]Turrets stay put[/b] — deployed guns no longer chase falling pilots off their ground.
 [*][b]Wreckers answered[/b] — idle units of every team, yours and the AI's, move on an incoming Day Wrecker.
@@ -197,14 +198,14 @@ The OpenShim engine patch suite (build 1.1.0.130, upstream v1.0.0.90 base); ever
 [b]What this adds[/b]
 [list]
 [*][b]Structures past 10 per family[/b] — the 11th of any structure builds and works like the first ten.
-[*][b]Units past 10 per category[/b] — an ALT "page 2" of the unit selector (PAGE 2/2 badge) keeps the 11th tank as manageable as the first; SPACE point-and-select works on either page.
+[*][b]Units past 10 per category[/b] — an ALT "page 2" of the unit selector (PAGE 2/2) keeps the 11th tank as manageable as the first; SPACE works on either page.
 [*][b]Auto resupply[/b] — depleted units get Get Repair / Get Reload automatically; units under fire fall back to the nearest service (RTS Commands page).
 [*][b]Dry minelayers reload[/b] — a minelayer out of mines is sent for a reload instead of walking its pattern empty.
 [*][b]Direct3D11 across the whole shell[/b] — the shell and Database preview render on D3D11 with the Enhanced profile.
-[*][b]The AI builds its own service base[/b] — its skirmish plans raise an armory, a hangar and a supply depot, so its units repair, reload and retreat like yours.
-[*][b]An AI that budgets[/b] — it saves scrap for the unit it needs, holds off spare scavengers while its army grows, switches to defense under threat, answers raids, builds its own gun towers, and reins its spending back to plan level while its scavenger fleet rebuilds.
+[*][b]The AI builds its own service base[/b] — its skirmish plans raise an armory, a hangar and a supply depot, so its units repair, reload and retreat too.
+[*][b]An AI that budgets[/b] — it saves scrap for the unit it needs, holds off spare scavengers while its army grows, switches to defense under threat, answers raids, builds its own gun towers, and reins its spending in while its scavenger fleet rebuilds.
 [*][b]Pilot regeneration[/b] — barracks add pilots over time, up to the team limit. More barracks, faster pilots.
-[*][b]Scrap regeneration[/b] — every geyser a recycler, factory or armory of yours stands on trickles scrap in, up to the cap. More geysers in use, faster scrap; speed dials (5–60 s) and the "in use" radius on the Gameplay page.
+[*][b]Scrap regeneration[/b] — every geyser a recycler, factory or armory of yours stands on trickles scrap in, up to the cap. More geysers in use, faster scrap; dials on the Gameplay page.
 [*][b]AI plan scaling (x1–x5)[/b] — the AI's own construction plan scales too, so the enemy wants past ten like you do.
 [*][b]Unlimited minelayer mines[/b] — a lay-mines run keeps spiralling outward instead of stopping at 15 positions (Gameplay page).
 [*][b]AI on its feet again[/b] — an AI whose scrap bank sat full could deadlock its planner; it is restored from the scrap it owns (Gameplay page).
@@ -300,7 +301,7 @@ with open(f"{OUT}/Upload-README.txt", "w", newline="\r\n", encoding="utf-8") as 
         "What is inside (mirrors the Campaign Reimagined item layout, so the game-side\r\n"
         "auto-copy and OpenShim's own updater/asset-sync understand it):\r\n"
         "  winmm.dll, bzloader.dll, openshim.dll, bzfile_replace_helper.exe, bzfile.dll   loose bootstrap\r\n"
-        "  OpenShimManifest.lua          formatVersion 3, version 1.1.0.130, sha256+size for every payload\r\n"
+        "  OpenShimManifest.lua          formatVersion 3, version 1.1.0.131, sha256+size for every payload\r\n"
         "  *.payload                     the support files the runtime stages (patches.json, net.ini, ini...)\r\n"
         "  openshim/renderer/enhanced/   renderer asset set (118 files)\r\n"
         "  OpenShimPayload/ui/           custom widget asset set (29 files)\r\n"

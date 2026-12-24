@@ -96,6 +96,9 @@ namespace BZROpenShim
                 int constructors = 0;
                 int turrets = 0;
                 int army = 0;
+                int factories = 0;          // ODF stem *muf (expansion, 2026-12-23)
+                int armories = 0;           // ODF stem *slf
+                int freeGeysersNear = 0;    // geyser census: unclaimed geysers within reach of the base
                 Vec3 own[kMaxTrackedPositions];
                 int ownCount = 0;
                 Vec3 enemy[kMaxTrackedPositions];
@@ -235,6 +238,11 @@ namespace BZROpenShim
                         case Role::Consumable: break;
                         case Role::Army: ++out.army; break;
                         }
+                        const int producerClass = ProducerClassOfName(name);
+                        if (producerClass == 1)
+                            ++out.factories;
+                        else if (producerClass == 2)
+                            ++out.armories;
                         if (hasPos && out.ownCount < kMaxTrackedPositions)
                             out.own[out.ownCount++] = pos;
                     }
@@ -268,6 +276,115 @@ namespace BZROpenShim
                 return contacts;
             }
 
+            // ---- Geyser census (expansion input, 2026-12-23) -------------------
+            // Same geyser identity the ScrapRegen option documents: map objects
+            // labelled "geyser" (ODF eggeizr1). A geyser is claimed while a
+            // recycler, factory or armory of ANY team stands within
+            // kGeyserClaimCm, and counted for expansion when free and within
+            // kExpansionGeyserNearCm of an own object. One arena pass per scan,
+            // shared by every team.
+            struct GeyserCensus
+            {
+                static constexpr int kMaxGeysers = 128;
+                static constexpr int kMaxProducers = 128;
+                float gx[kMaxGeysers] = {};
+                float gz[kMaxGeysers] = {};
+                int geyserCount = 0;
+                float px[kMaxProducers] = {};
+                float pz[kMaxProducers] = {};
+                int producerCount = 0;
+            };
+
+            void FillGeyserCensus(GeyserCensus& out)
+            {
+                out = GeyserCensus{};
+                const uintptr_t arena = EngineGlobals::GameObjectArena();
+                if (arena == 0)
+                    return;
+                const uintptr_t mainBase =
+                    reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+                for (int i = 0; i < kArenaSlots; ++i)
+                {
+                    const uintptr_t slot = arena + static_cast<uintptr_t>(i) * kArenaStride;
+                    bool live = false;
+                    __try
+                    {
+                        const uint32_t vtable =
+                            *reinterpret_cast<const uint32_t*>(slot + kSlotVtableOffset);
+                        const uint32_t sequence =
+                            *reinterpret_cast<const uint32_t*>(slot + kSlotSequenceOffset);
+                        live = LiveObjectGate::IsArenaSlotLive(vtable, mainBase, sequence);
+                    }
+                    __except (EXCEPTION_EXECUTE_HANDLER)
+                    {
+                        continue;
+                    }
+                    if (!live)
+                        continue;
+                    void* const object = reinterpret_cast<void*>(slot);
+                    char label[24] = {};
+                    char odf[24] = {};
+                    const bool hasOdf = Hooks::TryGetCraftOdfName(object, odf, sizeof(odf));
+                    const bool hasLabel = Hooks::TryGetCraftClassLabel(object, label, sizeof(label));
+                    const bool isGeyser = (hasLabel && std::strcmp(label, "geyser") == 0) ||
+                                          (hasOdf && std::strstr(odf, "geizr") != nullptr);
+                    const bool isProducer = hasLabel &&
+                        (std::strcmp(label, "recycler") == 0 || std::strcmp(label, "factory") == 0 ||
+                         std::strcmp(label, "armory") == 0);
+                    if (!isGeyser && !isProducer)
+                        continue;
+                    float position[3] = {};
+                    if (!Hooks::TryGetGameObjectWorldPosition(object, position))
+                        continue;
+                    if (isGeyser)
+                    {
+                        if (out.geyserCount < GeyserCensus::kMaxGeysers)
+                        {
+                            out.gx[out.geyserCount] = position[0];
+                            out.gz[out.geyserCount] = position[2];
+                            ++out.geyserCount;
+                        }
+                    }
+                    else if (out.producerCount < GeyserCensus::kMaxProducers)
+                    {
+                        out.px[out.producerCount] = position[0];
+                        out.pz[out.producerCount] = position[2];
+                        ++out.producerCount;
+                    }
+                }
+            }
+
+            int CountFreeGeysersNear(const GeyserCensus& census, const TeamScan& own)
+            {
+                const float claim2 = kGeyserClaimCm * kGeyserClaimCm;
+                const float near2 = kExpansionGeyserNearCm * kExpansionGeyserNearCm;
+                int free = 0;
+                for (int g = 0; g < census.geyserCount; ++g)
+                {
+                    bool claimed = false;
+                    for (int p = 0; p < census.producerCount && !claimed; ++p)
+                    {
+                        const float dx = census.px[p] - census.gx[g];
+                        const float dz = census.pz[p] - census.gz[g];
+                        if (dx * dx + dz * dz <= claim2)
+                            claimed = true;
+                    }
+                    if (claimed)
+                        continue;
+                    bool isNear = false;
+                    for (int o = 0; o < own.ownCount && !isNear; ++o)
+                    {
+                        const float dx = own.own[o].x - census.gx[g];
+                        const float dz = own.own[o].z - census.gz[g];
+                        if (dx * dx + dz * dz <= near2)
+                            isNear = true;
+                    }
+                    if (isNear)
+                        ++free;
+                }
+                return free;
+            }
+
             // Plan want sums, by role. classId -> ODF name via the prereq
             // resolver; when it is unavailable (unbound build) the sums stay
             // zero and the policy reads as "nothing missing" (inert, safe).
@@ -293,6 +410,7 @@ namespace BZROpenShim
                 const BankState* bank;
                 int scavengers;
                 int turrets;
+                const TeamState* state;
             };
 
             bool ApplyWantCallback(const AiPlanScale::PlanWant& want, void* vctx)
@@ -341,6 +459,27 @@ namespace BZROpenShim
                                                        isScav ? ctx->scavengers : ctx->turrets, *ctx->bank);
                     }
                 }
+
+                // Expansion (live ask 2026-12-23): while the base is calm and
+                // the scrap is past the reserve, raise the plan's producer
+                // wants (factory *muf, armory *slf) toward one producer per
+                // free geyser near the base, up to the cap. The plan target
+                // returns the moment the condition stops holding.
+                {
+                    char pname[24] = {};
+                    if (AipPrereqNameForId(static_cast<uint16_t>(want.classId), pname, sizeof(pname)))
+                    {
+                        const int producerClass = ProducerClassOfName(pname);
+                        if (producerClass != 0)
+                        {
+                            const int cap = producerClass == 1 ? kExpansionMaxFactories : kExpansionMaxArmories;
+                            const int owned = producerClass == 1 ? ctx->state->factories : ctx->state->armories;
+                            target = ExpansionProducerWant(target, owned, cap, ctx->state->freeGeysersNear,
+                                                           !ctx->bank->threatened, ctx->state->scrap,
+                                                           EconomyEmergency(*ctx->state));
+                        }
+                    }
+                }
                 AiPlanScale::WriteWant(want.addr, target);
                 return true;
             }
@@ -374,15 +513,17 @@ namespace BZROpenShim
 
             void ApplyFactors(uint32_t teamAI, const TeamRuntime& rt)
             {
-                ApplyCtx ctx{ &rt.applied, &rt.bank, rt.state.scavengers, rt.state.turrets };
+                ApplyCtx ctx{ &rt.applied, &rt.bank, rt.state.scavengers, rt.state.turrets, &rt.state };
                 AiPlanScale::VisitTeamPlanWants(teamAI, &ApplyWantCallback, &ctx);
             }
 
-            void ScanAndScoreTeam(uint32_t team, uint32_t teamAI, DWORD now, bool logThisScan)
+            void ScanAndScoreTeam(uint32_t team, uint32_t teamAI, DWORD now, bool logThisScan,
+                                  const GeyserCensus& census)
             {
                 TeamRuntime& rt = g_Runtime[team];
                 TeamScan scan;
                 ScanArenaForTeam(team, scan);
+                scan.freeGeysersNear = CountFreeGeysersNear(census, scan);
 
                 int scrap = 0, pilots = 0, pilotsMax = 0;
                 ReadTeamResources(static_cast<int>(team), scrap, pilots, pilotsMax);
@@ -403,6 +544,9 @@ namespace BZROpenShim
                 st.buildings = scan.buildings;
                 st.turrets = scan.turrets;
                 st.army = scan.army;
+                st.factories = scan.factories;
+                st.armories = scan.armories;
+                st.freeGeysersNear = scan.freeGeysersNear;
                 st.scavengersWanted = rt.wants.scavengersWanted;
                 st.turretsWanted = rt.wants.turretsWanted;
                 st.armyWanted = rt.wants.armyWanted;
@@ -458,7 +602,7 @@ namespace BZROpenShim
 
                 if (logThisScan)
                 {
-                    Log(L"[AICOMM] team %u (%hs): scrap %d pilots %d/%d scav %d/%d turr %d/%d army %d/%d contacts %d age %us -> econ %.2f def %.2f off %.2f (bank %d thr %d bldg %d cnst %d)%hs\n",
+                    Log(L"[AICOMM] team %u (%hs): scrap %d pilots %d/%d scav %d/%d turr %d/%d army %d/%d contacts %d age %us -> econ %.2f def %.2f off %.2f (bank %d thr %d bldg %d cnst %d geys %d fac %d arm %d)%hs\n",
                         team,
                         DifficultyLabel(difficulty),
                         st.scrap,
@@ -479,6 +623,9 @@ namespace BZROpenShim
                         rt.bank.threatened ? 1 : 0,
                         st.buildings,
                         scan.constructors,
+                        st.freeGeysersNear,
+                        st.factories,
+                        st.armories,
                         EconomyEmergency(st) ? " INCOME-EMERGENCY" : "");
                 }
             }
@@ -533,6 +680,8 @@ namespace BZROpenShim
             }
 
             bool loggedThisScan = false;
+            GeyserCensus census;
+            bool censusReady = false;
             for (int team = kFirstAiTeam; team < kTeams; ++team)
             {
                 const uint32_t ai =
@@ -542,13 +691,18 @@ namespace BZROpenShim
 
                 if (scanDue)
                 {
+                    if (!censusReady)
+                    {
+                        FillGeyserCensus(census);
+                        censusReady = true;
+                    }
                     TeamRuntime& rt = g_Runtime[team];
                     rt.wants = WantSums{};
                     AiPlanScale::VisitTeamPlanWants(ai, &SumWantsCallback, &rt.wants);
 
                     const bool logThisScan =
                         (g_ScansSinceLog >= kLogEveryScans) && !loggedThisScan;
-                    ScanAndScoreTeam(static_cast<uint32_t>(team), ai, now, logThisScan);
+                    ScanAndScoreTeam(static_cast<uint32_t>(team), ai, now, logThisScan, census);
                     if (logThisScan)
                         loggedThisScan = true;
                 }
