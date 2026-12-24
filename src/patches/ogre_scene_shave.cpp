@@ -335,8 +335,12 @@ namespace BZROpenShim
 
         // Diagnostic modes (1.1.0.135): [Graphics] OgreSceneShaveMode in
         // openshim\openshim.ini selects which parts install, so the parts can be
-        // bisected without a rebuild: full (default) | no-s3 | no-s2 | no-s1 |
+        // bisected without a rebuild: no-s3 (default) | full | no-s2 | no-s1 |
         // no-probe | off. Read once at install.
+        // S3 (once-per-frame root gate) is OFF by default: with it active the
+        // shim's SKIRMISH screen builds its labels but draws no text (live
+        // bisect 2026-12-23: 1.1.0.129 fine, 1.1.0.130 S3 on textless, 1.1.0.135
+        // mode no-s3 text back). S1+S2 alone are clean.
         enum ShaveParts
         {
             kPartS1 = 1,
@@ -348,27 +352,28 @@ namespace BZROpenShim
         int ShavePartsFromConfig()
         {
             const int all = kPartS1 | kPartS2 | kPartS3 | kPartProbe;
+            const int safe = kPartS1 | kPartS2 | kPartProbe;  // S3 off
             wchar_t exe[MAX_PATH] = {};
             if (GetModuleFileNameW(nullptr, exe, MAX_PATH) == 0)
-                return all;
+                return safe;
             std::wstring path = exe;
             const size_t slash = path.find_last_of(L"\\/");
             if (slash != std::wstring::npos)
                 path.resize(slash + 1);
             path += L"openshim\\openshim.ini";
             wchar_t value[32] = {};
-            GetPrivateProfileStringW(L"Graphics", L"OgreSceneShaveMode", L"full", value, 31, path.c_str());
+            GetPrivateProfileStringW(L"Graphics", L"OgreSceneShaveMode", L"no-s3", value, 31, path.c_str());
             if (_wcsicmp(value, L"off") == 0)
                 return 0;
-            if (_wcsicmp(value, L"no-s3") == 0)
-                return kPartS1 | kPartS2 | kPartProbe;
+            if (_wcsicmp(value, L"full") == 0)
+                return all;
             if (_wcsicmp(value, L"no-s2") == 0)
                 return kPartS1 | kPartS3 | kPartProbe;
             if (_wcsicmp(value, L"no-s1") == 0)
                 return kPartS2 | kPartS3 | kPartProbe;
             if (_wcsicmp(value, L"no-probe") == 0)
                 return kPartS1 | kPartS2 | kPartS3;
-            return all;
+            return safe;
         }
 
         uint32_t JumpTargetOf(uint32_t thunk)
