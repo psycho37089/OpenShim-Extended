@@ -587,10 +587,24 @@ namespace BZROpenShim
                     return;
                 s.shipInfoOdf = odf;
                 std::vector<std::string> lines;
-                // The game's description loader cuts names at 15 chars.
-                if (!odf.empty() && odf.size() + 4 <= 15 && DesReader::Bind() &&
-                    DesReader::ResourceExists(odf + ".des"))
-                    lines = SkirmishShipInfo::Lines(DesReader::LoadPage(odf + ".des"), kShipInfoLines);
+                // The game's description loader cuts names at 15 chars. The
+                // three pilots have no <odf>.des (asuser / ssuser / bsuser):
+                // the game names their description after the pilot mesh
+                // (aspilo / sspilo / bspilo - netveh.odf), so fall back to the
+                // ship's mesh stem there (audit 2026-12-24: 40 of 43 ships have
+                // <odf>.des, only the pilots do not).
+                if (!odf.empty() && odf.size() + 4 <= 15 && DesReader::Bind())
+                {
+                    if (DesReader::ResourceExists(odf + ".des"))
+                        lines = SkirmishShipInfo::Lines(DesReader::LoadPage(odf + ".des"), kShipInfoLines);
+                    else
+                    {
+                        const std::string stem = VehiclePreview::MeshStemForOdf(s.ships[s.ship - 1]->odf);
+                        if (!stem.empty() && stem != odf && stem.size() + 4 <= 15 &&
+                            DesReader::ResourceExists(stem + ".des"))
+                            lines = SkirmishShipInfo::Lines(DesReader::LoadPage(stem + ".des"), kShipInfoLines);
+                    }
+                }
                 for (int i = 0; i < kShipInfoLines; ++i)
                     if (s.shipInfo[i])
                         Shell::SetLabelText(s.shipInfo[i],
