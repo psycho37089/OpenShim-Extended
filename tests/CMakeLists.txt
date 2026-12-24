@@ -41,6 +41,11 @@ target_include_directories(frame_bridge_layer_policy_tests PRIVATE ../include)
 target_compile_features(frame_bridge_layer_policy_tests PRIVATE cxx_std_17)
 add_test(NAME frame_bridge_layer_policy_tests COMMAND frame_bridge_layer_policy_tests)
 
+add_executable(skirmish_map_info_tests skirmish_map_info_tests.cpp)
+target_include_directories(skirmish_map_info_tests PRIVATE ../include)
+target_compile_features(skirmish_map_info_tests PRIVATE cxx_std_17)
+add_test(NAME skirmish_map_info_tests COMMAND skirmish_map_info_tests)
+
 add_executable(planet_video_policy_tests planet_video_policy_tests.cpp)
 target_include_directories(planet_video_policy_tests PRIVATE ../include)
 target_compile_features(planet_video_policy_tests PRIVATE cxx_std_17)

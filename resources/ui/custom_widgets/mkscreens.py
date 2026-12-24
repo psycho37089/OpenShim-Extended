@@ -361,12 +361,15 @@ SKIRMISH_LAYOUT = {
     'row_h': 50,
     'label_w': 236, 'arrow_w': 56, 'value_w': 200, 'gap': 8,
     'note': (184, 752, 568, 56),
-    'map_box': (800, 228, 472, 244),
+    'map_box': (800, 228, 472, 296),
     'thumb': (928, 284, 216, 178),     # the map's 108x89 <map>.bmp at 2x
     'map_prev': (856, 345, 56, 56),    # map picker arrows either side of it
     'map_next': (1160, 345, 56, 56),
-    'ship_box': (800, 488, 472, 340),
-    'preview': (928, 540, 216, 216),
+    # The stock MP map screen's info lines (WORLD/SIZE then POWERUPS/GEYSERS/
+    # SCRAP, from the map's .des) in two wells under the thumbnail (2026-12-24).
+    'map_info': [(824, 464, 424, 26), (824, 490, 424, 26)],
+    'ship_box': (800, 544, 472, 284),
+    'preview': (956, 592, 160, 160),
     'ship_prev': (856, 764, 56, 56),
     'ship_name': (920, 764, 232, 56),
     'ship_next': (1160, 764, 56, 56),
@@ -400,6 +403,8 @@ def skirmish_center():
         slot(d, *nxt)
     text_well(d, *L['note'])
     text_well(d, *L['thumb'])
+    for r in L['map_info']:
+        text_well(d, *r)
     slot(d, *L['map_prev'])
     slot(d, *L['map_next'])
     text_well(d, *L['preview'])

@@ -25,6 +25,7 @@
 #include "patcher.h"
 #include "shell_screens.h"
 #include "skirmish.h"
+#include "skirmish_map_info.h"
 #include "vehicle_preview.h"
 
 #include <cstdint>
@@ -68,9 +69,15 @@ namespace BZROpenShim
             constexpr char kPanelTexture[] = "osh_skirmish_center.png";
             const Shell::Rect kTitleRect{ 470.0f, 132.0f, 500.0f, 56.0f };
             const Shell::Rect kSettingsBox{ 168.0f, 228.0f, 600.0f, 600.0f };
-            const Shell::Rect kMapBox{ 800.0f, 228.0f, 472.0f, 244.0f };
+            // 2026-12-24: the map box grew 52 px for the map info lines the
+            // stock multiplayer map screen shows (WORLD / SIZE / POWERUPS /
+            // GEYSERS / SCRAP, from the map's own .des); the ship box shrank to
+            // match and its preview square is 160x160.
+            const Shell::Rect kMapBox{ 800.0f, 228.0f, 472.0f, 296.0f };
             const Shell::Rect kThumbRect{ 928.0f, 284.0f, 216.0f, 178.0f };  // <map>.bmp (108x89) at 2x
-            const Shell::Rect kShipBox{ 800.0f, 488.0f, 472.0f, 340.0f };
+            const Shell::Rect kMapInfo1Rect{ 824.0f, 464.0f, 424.0f, 26.0f };  // "WORLD: ..  SIZE: .."
+            const Shell::Rect kMapInfo2Rect{ 824.0f, 490.0f, 424.0f, 26.0f };  // "POWERUPS: ..  GEYSERS: ..  SCRAP: .."
+            const Shell::Rect kShipBox{ 800.0f, 544.0f, 472.0f, 284.0f };
             constexpr float kHeaderInset = 24.0f, kHeaderH = 44.0f;
             constexpr float kRowX = 184.0f, kRowY = 288.0f, kRowPitch = 58.0f, kRowH = 50.0f;
             constexpr float kLabelW = 236.0f, kArrowW = 56.0f, kValueW = 200.0f, kGap = 8.0f;
@@ -84,7 +91,7 @@ namespace BZROpenShim
             // in the box header.
             const Shell::Rect kMapPrevRect{ 856.0f, 345.0f, 56.0f, 56.0f };
             const Shell::Rect kMapNextRect{ 1160.0f, 345.0f, 56.0f, 56.0f };
-            const Shell::Rect kPreviewRect{ 928.0f, 540.0f, 216.0f, 216.0f };
+            const Shell::Rect kPreviewRect{ 956.0f, 592.0f, 160.0f, 160.0f };
             const Shell::Rect kShipPrevRect{ 856.0f, 764.0f, 56.0f, 56.0f };
             const Shell::Rect kShipNameRect{ 920.0f, 764.0f, 232.0f, 56.0f };
             const Shell::Rect kShipNextRect{ 1160.0f, 764.0f, 56.0f, 56.0f };
@@ -203,6 +210,9 @@ namespace BZROpenShim
                 void* status = nullptr;
                 void* thumb = nullptr;
                 std::string thumbTexture;  // what `thumb` shows now
+                void* mapInfo1 = nullptr;  // map .des header line 1: WORLD, SIZE
+                void* mapInfo2 = nullptr;  // map .des header line 2: POWERUPS, GEYSERS, SCRAP
+                std::string mapInfoStem;   // stem the info lines were filled for
                 void* note = nullptr;
                 bool previewOpen = false;
             };
@@ -600,10 +610,37 @@ namespace BZROpenShim
                 }
             }
 
+            // The map info lines under the thumbnail: the WORLD / SIZE / POWERUPS /
+            // GEYSERS / SCRAP header the stock multiplayer map screen shows, read
+            // from the map's own <stem>.des (the lobby briefing's reader).
+            void RefreshMapInfo()
+            {
+                State& s = g_State;
+                if ((!s.mapInfo1 && !s.mapInfo2) || g_Maps.empty())
+                    return;
+                const std::string stem = g_Maps[s.map].stem;
+                if (stem == s.mapInfoStem)
+                    return;
+                s.mapInfoStem = stem;
+                SkirmishMapInfo::Info info;
+                // The game's description loader cuts names at 15 chars
+                // (BriefingPagesPolicy::kMaxNameLength).
+                const std::string file = stem + ".des";
+                if (file.size() <= 15 && DesReader::Bind() && DesReader::ResourceExists(file))
+                    info = SkirmishMapInfo::ParseHeader(DesReader::LoadPage(file));
+                if (s.mapInfo1)
+                    Shell::SetLabelText(s.mapInfo1, SkirmishMapInfo::Compose(info, 1).c_str());
+                if (s.mapInfo2)
+                    Shell::SetLabelText(s.mapInfo2, SkirmishMapInfo::Compose(info, 2).c_str());
+            }
+
             void RefreshRow(int row)
             {
                 if (row == RowMap)
+                {
                     RefreshThumb();
+                    RefreshMapInfo();
+                }
                 if (g_State.values[row])
                     Shell::SetLabelText(g_State.values[row], ValueText(row).c_str());
                 if (row == RowShip)
@@ -862,6 +899,11 @@ namespace BZROpenShim
                 g_State.thumb = Shell::AddPanel(c.map, panel, "OpenShimSkirmish_Thumb", kThumbRect, nullptr,
                                                Shell::kControlFlags);
                 AddArrows(c, c.map, RowMap, kMapPrevRect, kMapNextRect, &OnPrev<RowMap>, &OnNext<RowMap>);
+                // Map info under the thumbnail (2026-12-24): the stock MP screen's
+                // WORLD / SIZE / POWERUPS / GEYSERS / SCRAP lines from the map .des.
+                g_State.mapInfo1 = Shell::AddLabel(c.map, panel, "OpenShimSkirmish_MapInfo1", kMapInfo1Rect, "");
+                g_State.mapInfo2 = Shell::AddLabel(c.map, panel, "OpenShimSkirmish_MapInfo2", kMapInfo2Rect, "");
+                g_State.mapInfoStem.clear();
 
                 Shell::AddButton(panel, panel, "OpenShimSkirmish_Launch", kLaunchRect,
                                  ShimText("openshim_ui:skirmish_launch", "LAUNCH"), *c.skin, 1.0f, 0.0f,
