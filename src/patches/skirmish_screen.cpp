@@ -182,10 +182,26 @@ namespace BZROpenShim
                 RowAi2,
                 RowAi2Faction,
                 RowAi2Diff,
+                RowAi3,
+                RowAi3Faction,
+                RowAi3Diff,
+                RowAi4,
+                RowAi4Faction,
+                RowAi4Diff,
                 RowMap,
                 RowShip,
                 RowCount
             };
+            // 1.1.0.150: the settings box is a scrolling list. 8 slots (the
+            // rows that fit above the note) show a window of these 14 rows;
+            // the scroll buttons in the box header move the window. The note
+            // (the option explanation) stays where it is.
+            constexpr int kSkirmishSlots = 8;
+            constexpr int kSkirmishSettingRowCount = 14;
+            const int kSkirmishSettingRows[kSkirmishSettingRowCount] = {
+                RowPlayer, RowAi, RowAiDiff, RowMode, RowScrap, RowAi2, RowAi2Faction, RowAi2Diff,
+                RowAi3, RowAi3Faction, RowAi3Diff, RowAi4, RowAi4Faction, RowAi4Diff };
+
 
             // Difficulty choices: 0 = the game's own setting (key left out),
             // then Very Easy..Very Hard (ini 0..4).
@@ -204,6 +220,13 @@ namespace BZROpenShim
                 int ai2 = 0;
                 int ai2Faction = 2;
                 int ai2Diff = 0;
+                int ai3 = 0;
+                int ai3Faction = 2;
+                int ai3Diff = 0;
+                int ai4 = 0;
+                int ai4Faction = 2;
+                int ai4Diff = 0;
+                int scroll = 0;  // first visible entry of kSkirmishSettingRows
                 int mode = 1;
                 int plan = 0;
                 int scrap = 1;
@@ -217,6 +240,9 @@ namespace BZROpenShim
                 std::deque<std::string> owned;   // text of the extra choices (stable addresses)
                 std::deque<Ship> extraShips;
                 void* values[RowCount] = {};
+                void* slotLabel[kSkirmishSlots] = {};
+                void* slotValue[kSkirmishSlots] = {};
+                int slotRow[kSkirmishSlots] = { -1, -1, -1, -1, -1, -1, -1, -1 };
                 void* status = nullptr;
                 void* thumb = nullptr;
                 std::string thumbTexture;  // what `thumb` shows now
@@ -470,6 +496,18 @@ namespace BZROpenShim
                 for (int i = 0; i < kAi2Count; ++i)
                     if (_stricmp(ai2.c_str(), kAi2Keys[i]) == 0)
                         s.ai2 = i;
+                s.ai3Faction = FactionOf(IniString("Ai3Recycler"), 2);
+                s.ai4Faction = FactionOf(IniString("Ai4Recycler"), 2);
+                s.ai3Diff = diffOf(IniString("Ai3Difficulty"));
+                s.ai4Diff = diffOf(IniString("Ai4Difficulty"));
+                const std::string ai3 = IniString("Ai3");
+                for (int i = 0; i < kAi2Count; ++i)
+                    if (_stricmp(ai3.c_str(), kAi2Keys[i]) == 0)
+                        s.ai3 = i;
+                const std::string ai4 = IniString("Ai4");
+                for (int i = 0; i < kAi2Count; ++i)
+                    if (_stricmp(ai4.c_str(), kAi2Keys[i]) == 0)
+                        s.ai4 = i;
                 const std::string mode = IniString("AiMode");
                 for (int i = 0; i < kModeCount; ++i)
                     if (_stricmp(mode.c_str(), kModes[i].key) == 0)
@@ -545,8 +583,13 @@ namespace BZROpenShim
             // picked on a map with too few spawn points for it.
             const char* NoteText()
             {
-                if (g_State.ai2 != 0 && !g_Maps.empty() && g_Maps[g_State.map].spawns < 3)
+                const unsigned spawns = g_Maps.empty() ? 0u : g_Maps[g_State.map].spawns;
+                if (g_State.ai2 != 0 && spawns < 3)
                     return ShimText("openshim_ui:skirmish_note_ai2_spawns", "This map has 2 spawns: no second AI.");
+                if (g_State.ai3 != 0 && spawns < 4)
+                    return ShimText("openshim_ui:skirmish_note_ai3_spawns", "This map has 3 spawns: no third AI.");
+                if (g_State.ai4 != 0 && spawns < 5)
+                    return ShimText("openshim_ui:skirmish_note_ai4_spawns", "This map has 4 spawns: no fourth AI.");
                 return ModeNote();
             }
 
@@ -566,6 +609,18 @@ namespace BZROpenShim
                                         : ShimText("openshim_ui:skirmish_ai2_off", "Off");
                 case RowAi2Faction: return s.ai2 == 0 ? std::string("-") : std::string(s.factions[s.ai2Faction].name);
                 case RowAi2Diff: return s.ai2 == 0 ? std::string("-") : std::string(DiffLabel(s.ai2Diff));
+                case RowAi3:
+                    return s.ai3 == 1   ? ShimText("openshim_ui:skirmish_ai2_ally", "Ally")
+                           : s.ai3 == 2 ? ShimText("openshim_ui:skirmish_ai2_enemy", "Enemy")
+                                        : ShimText("openshim_ui:skirmish_ai2_off", "Off");
+                case RowAi3Faction: return s.ai3 == 0 ? std::string("-") : std::string(s.factions[s.ai3Faction].name);
+                case RowAi3Diff: return s.ai3 == 0 ? std::string("-") : std::string(DiffLabel(s.ai3Diff));
+                case RowAi4:
+                    return s.ai4 == 1   ? ShimText("openshim_ui:skirmish_ai2_ally", "Ally")
+                           : s.ai4 == 2 ? ShimText("openshim_ui:skirmish_ai2_enemy", "Enemy")
+                                        : ShimText("openshim_ui:skirmish_ai2_off", "Off");
+                case RowAi4Faction: return s.ai4 == 0 ? std::string("-") : std::string(s.factions[s.ai4Faction].name);
+                case RowAi4Diff: return s.ai4 == 0 ? std::string("-") : std::string(DiffLabel(s.ai4Diff));
                 case RowScrap: return std::to_string(s.scraps[s.scrap]);
                 case RowShip:
                     return s.ship == 0 ? std::string(ShimText("openshim_ui:skirmish_ship_default", "Map default"))
@@ -691,6 +746,8 @@ namespace BZROpenShim
                 }
             }
 
+            void RefreshSlots();  // 1.1.0.150 (defined with the scrolling list below)
+
             void RefreshRow(int row)
             {
                 // Instrumentation (2026-12-24): log any row refresh that takes
@@ -706,7 +763,9 @@ namespace BZROpenShim
                     Shell::SetLabelText(g_State.values[row], ValueText(row).c_str());
                 if (row == RowShip)
                     RefreshShip();
-                if ((row == RowMode || row == RowAi2 || row == RowMap) && g_State.note)
+                if (row >= 0 && row < RowMap)
+                    RefreshSlots();
+                else if (g_State.note)
                     Shell::SetLabelText(g_State.note, NoteText());
                 QueryPerformanceCounter(&t1);
                 static LARGE_INTEGER rFreq = {};
@@ -729,12 +788,8 @@ namespace BZROpenShim
                 return ((value + step) % count + count) % count;
             }
 
-            template <int R>
-            void __cdecl OnCycle(int step)
+            void CycleRow(int R, int step)
             {
-                // Instrumentation (2026-12-24): the whole click handler timed.
-                LARGE_INTEGER c0, c1;
-                QueryPerformanceCounter(&c0);
                 State& s = g_State;
                 switch (R)
                 {
@@ -761,10 +816,67 @@ namespace BZROpenShim
                     if (s.ai2 != 0)
                         s.ai2Diff = Wrap(s.ai2Diff, step, kDiffCount);
                     break;
+                case RowAi3:
+                    s.ai3 = Wrap(s.ai3, step, kAi2Count);
+                    RefreshRow(RowAi3Faction);
+                    RefreshRow(RowAi3Diff);
+                    break;
+                case RowAi3Faction:
+                    if (s.ai3 != 0)
+                        s.ai3Faction = Wrap(s.ai3Faction, step, static_cast<int>(s.factions.size()));
+                    break;
+                case RowAi3Diff:
+                    if (s.ai3 != 0)
+                        s.ai3Diff = Wrap(s.ai3Diff, step, kDiffCount);
+                    break;
+                case RowAi4:
+                    s.ai4 = Wrap(s.ai4, step, kAi2Count);
+                    RefreshRow(RowAi4Faction);
+                    RefreshRow(RowAi4Diff);
+                    break;
+                case RowAi4Faction:
+                    if (s.ai4 != 0)
+                        s.ai4Faction = Wrap(s.ai4Faction, step, static_cast<int>(s.factions.size()));
+                    break;
+                case RowAi4Diff:
+                    if (s.ai4 != 0)
+                        s.ai4Diff = Wrap(s.ai4Diff, step, kDiffCount);
+                    break;
                 case RowScrap: s.scrap = Wrap(s.scrap, step, static_cast<int>(s.scraps.size())); break;
                 case RowShip: s.ship = Wrap(s.ship, step, static_cast<int>(s.ships.size()) + 1); break;
                 }
                 RefreshRow(R);
+            }
+
+            // A settings slot (0..7) holds the row at scroll + slot; its arrows
+            // cycle whatever row is in the slot now.
+            void CycleSlot(int slot, int step)
+            {
+                const int row = g_State.slotRow[slot];
+                if (row >= 0)
+                    CycleRow(row, step);
+            }
+
+            template <int K>
+            void __cdecl OnSlotPrev()
+            {
+                CycleSlot(K, -1);
+            }
+
+            template <int K>
+            void __cdecl OnSlotNext()
+            {
+                CycleSlot(K, 1);
+            }
+
+            template <int R>
+            void __cdecl OnCycle(int step)
+            {
+                // Instrumentation (2026-12-24): the whole click handler timed.
+                LARGE_INTEGER c0, c1;
+                QueryPerformanceCounter(&c0);
+                State& s = g_State;
+                CycleRow(R, step);
                 QueryPerformanceCounter(&c1);
                 static LARGE_INTEGER cFreq = {};
                 if (!cFreq.QuadPart)
@@ -823,6 +935,8 @@ namespace BZROpenShim
                 // as 0, Very Easy): both sides then use the game's difficulty.
                 const std::string aiDiff = std::to_string(s.aiDiff - 1);
                 const std::string ai2Diff = std::to_string(s.ai2Diff - 1);
+                const std::string ai3Diff = std::to_string(s.ai3Diff - 1);
+                const std::string ai4Diff = std::to_string(s.ai4Diff - 1);
                 const ShimConfigValue values[] = {
                     { "Skirmish", "PlayerRecycler", s.factions[s.player].recycler },
                     { "Skirmish", "AiRecycler", s.factions[s.ai].recycler },
@@ -830,6 +944,12 @@ namespace BZROpenShim
                     { "Skirmish", "Ai2", kAi2Keys[s.ai2] },
                     { "Skirmish", "Ai2Recycler", s.factions[s.ai2Faction].recycler },
                     { "Skirmish", "Ai2Difficulty", ai2Diff.c_str() },
+                    { "Skirmish", "Ai3", kAi2Keys[s.ai3] },
+                    { "Skirmish", "Ai3Recycler", s.factions[s.ai3Faction].recycler },
+                    { "Skirmish", "Ai3Difficulty", ai3Diff.c_str() },
+                    { "Skirmish", "Ai4", kAi2Keys[s.ai4] },
+                    { "Skirmish", "Ai4Recycler", s.factions[s.ai4Faction].recycler },
+                    { "Skirmish", "Ai4Difficulty", ai4Diff.c_str() },
                     { "Skirmish", "AiMode", kModes[s.mode].key },
                     { "Skirmish", "AiPlan", plan.c_str() },
                     { "Skirmish", "StartScrap", scrap.c_str() },
@@ -871,6 +991,12 @@ namespace BZROpenShim
                 case RowAi2: return ShimText("openshim_ui:skirmish_row_ai2", "Second AI");
                 case RowAi2Faction: return ShimText("openshim_ui:skirmish_row_ai2_faction", "Second AI faction");
                 case RowAi2Diff: return ShimText("openshim_ui:skirmish_row_ai2_diff", "Second AI difficulty");
+                case RowAi3: return ShimText("openshim_ui:skirmish_row_ai3", "Third AI");
+                case RowAi3Faction: return ShimText("openshim_ui:skirmish_row_ai3_faction", "Third AI faction");
+                case RowAi3Diff: return ShimText("openshim_ui:skirmish_row_ai3_diff", "Third AI difficulty");
+                case RowAi4: return ShimText("openshim_ui:skirmish_row_ai4", "Fourth AI");
+                case RowAi4Faction: return ShimText("openshim_ui:skirmish_row_ai4_faction", "Fourth AI faction");
+                case RowAi4Diff: return ShimText("openshim_ui:skirmish_row_ai4_diff", "Fourth AI difficulty");
                 case RowScrap: return ShimText("openshim_ui:skirmish_row_scrap", "Start scrap");
                 default: return ShimText("openshim_ui:skirmish_row_ship", "Starting ship");
                 }
@@ -930,6 +1056,55 @@ namespace BZROpenShim
                 return plate ? plate : panel;
             }
 
+            // 1.1.0.150: a scrolling settings slot (K = 0..7): label, value and
+            // arrows at the row's fixed y; its text comes from RefreshSlots.
+            template <int K>
+            void BuildSlot(const Containers& c)
+            {
+                const float y = kRowY + kRowPitch * static_cast<float>(K);
+                char name[48] = {};
+                _snprintf_s(name, _TRUNCATE, "OpenShimSkirmish_Label%d", K);
+                g_State.slotLabel[K] = Shell::AddLabel(c.settings, c.panel, name, Inset({ kRowX, y, kLabelW, kRowH }), "");
+                _snprintf_s(name, _TRUNCATE, "OpenShimSkirmish_Value%d", K);
+                g_State.slotValue[K] =
+                    Shell::AddLabel(c.settings, c.panel, name, Inset({ kValueX, y, kValueW, kRowH }), "");
+                AddArrows(c, c.settings, K, { kPrevX, y, kArrowW, kRowH }, { kNextX, y, kArrowW, kRowH }, &OnSlotPrev<K>,
+                          &OnSlotNext<K>);
+            }
+
+            // Every slot's label + value from the window at g_State.scroll, and
+            // the note (the option explanation) stays under the rows.
+            void RefreshSlots()
+            {
+                State& s = g_State;
+                for (int k = 0; k < kSkirmishSlots; ++k)
+                {
+                    const int idx = s.scroll + k;
+                    const int row = idx < kSkirmishSettingRowCount ? kSkirmishSettingRows[idx] : -1;
+                    s.slotRow[k] = row;
+                    if (s.slotLabel[k])
+                        Shell::SetLabelText(s.slotLabel[k], row < 0 ? "" : RowLabel(row));
+                    if (s.slotValue[k])
+                        Shell::SetLabelText(s.slotValue[k], row < 0 ? "" : ValueText(row).c_str());
+                }
+                if (s.note)
+                    Shell::SetLabelText(s.note, NoteText());
+            }
+
+            void __cdecl OnScrollUp()
+            {
+                if (g_State.scroll > 0)
+                    --g_State.scroll;
+                RefreshSlots();
+            }
+
+            void __cdecl OnScrollDown()
+            {
+                if (g_State.scroll < kSkirmishSettingRowCount - kSkirmishSlots)
+                    ++g_State.scroll;
+                RefreshSlots();
+            }
+
             bool BuildSkirmishScreen(void* screen)
             {
                 g_Launching = false;
@@ -952,14 +1127,24 @@ namespace BZROpenShim
 
                 AddHeader(c, c.settings, "OpenShimSkirmish_SettingsHeader", kSettingsBox,
                           ShimText("openshim_ui:skirmish_settings", "BATTLE"));
-                BuildRow<RowPlayer>(c);
-                BuildRow<RowAi>(c);
-                BuildRow<RowAiDiff>(c);
-                BuildRow<RowMode>(c);
-                BuildRow<RowScrap>(c);
-                BuildRow<RowAi2>(c);
-                BuildRow<RowAi2Faction>(c);
-                BuildRow<RowAi2Diff>(c);
+                BuildSlot<0>(c);
+                BuildSlot<1>(c);
+                BuildSlot<2>(c);
+                BuildSlot<3>(c);
+                BuildSlot<4>(c);
+                BuildSlot<5>(c);
+                BuildSlot<6>(c);
+                BuildSlot<7>(c);
+                {
+                    // The list scroll buttons in the BATTLE header (1.1.0.150).
+                    const float sx = kSettingsBox.x + kSettingsBox.w - 2.0f * kArrowW - 24.0f;
+                    Shell::AddButton(c.settings, c.panel, "OpenShimSkirmish_ScrollUp",
+                                     { sx, kSettingsBox.y + 2.0f, kArrowW, kHeaderH - 6.0f }, "^", *c.skin, 1.0f, 0.0f,
+                                     &OnScrollUp);
+                    Shell::AddButton(c.settings, c.panel, "OpenShimSkirmish_ScrollDown",
+                                     { sx + kArrowW + 8.0f, kSettingsBox.y + 2.0f, kArrowW, kHeaderH - 6.0f }, "v", *c.skin,
+                                     1.0f, 0.0f, &OnScrollDown);
+                }
                 g_State.note = Shell::AddLabel(c.settings, panel, "OpenShimSkirmish_Note", Inset(kNoteRect), "");
 
                 AddHeader(c, c.ship, "OpenShimSkirmish_ShipHeader", kShipBox,

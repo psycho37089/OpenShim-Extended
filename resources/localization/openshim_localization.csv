@@ -1067,6 +1067,8 @@ openshim_ui:skirmish_diff_3~Hard~~~~~~
 openshim_ui:skirmish_diff_4~Very Hard~~~~~~
 openshim_ui:skirmish_diff_game~Game setting~~~~~~
 openshim_ui:skirmish_note_ai2_spawns~This map has 2 spawns: no second AI.~~~~~~
+openshim_ui:skirmish_note_ai3_spawns~This map has 3 spawns: no third AI.~~~~~~
+openshim_ui:skirmish_note_ai4_spawns~This map has 4 spawns: no fourth AI.~~~~~~
 openshim_ui:skirmish_ai2_ally~Ally~~~~~~
 openshim_ui:skirmish_ai2_enemy~Enemy~~~~~~
 openshim_ui:skirmish_ai2_off~Off~~~~~~
@@ -1083,6 +1085,12 @@ openshim_ui:skirmish_row_mode~AI mode~~~~~~
 openshim_ui:skirmish_row_ai2~Second AI~~~~~~
 openshim_ui:skirmish_row_ai2_faction~Second AI faction~~~~~~
 openshim_ui:skirmish_row_ai2_diff~Second AI difficulty~~~~~~
+openshim_ui:skirmish_row_ai3~Third AI~~~~~~
+openshim_ui:skirmish_row_ai3_faction~Third AI faction~~~~~~
+openshim_ui:skirmish_row_ai3_diff~Third AI difficulty~~~~~~
+openshim_ui:skirmish_row_ai4~Fourth AI~~~~~~
+openshim_ui:skirmish_row_ai4_faction~Fourth AI faction~~~~~~
+openshim_ui:skirmish_row_ai4_diff~Fourth AI difficulty~~~~~~
 openshim_ui:skirmish_row_scrap~Start scrap~~~~~~
 openshim_ui:skirmish_row_ship~Starting ship~~~~~~
 openshim_ui:skirmish_title~SKIRMISH~~~~~~
