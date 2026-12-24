@@ -1,5 +1,7 @@
 # OpenShim installation and troubleshooting
 
+> **This is the OpenShim-Extended fork.** The Windows install path is the **install package** from [Releases](https://github.com/psycho37089/OpenShim-Extended/releases/latest): download `OpenShim-<version>-install.zip`, unzip, run `install.bat`, give it the game folder. `OpenShimSetup.exe` (described below) is upstream's installer and installs the upstream build, not this fork's.
+
 This guide supplements the [quick start](../README.md). It covers the complete matched runtime suite, Windows maintenance actions, Linux/Proton installation, standalone installs, and uninstall/cleanup choices.
 
 **Supported game version:** Battlezone 98 Redux **2.2.301**. Use the current [release](https://github.com/GrizzlyOne95/Battlezone98Redux_Shim/releases/latest) for normal play. A checkout of `main` may be newer than the latest release and is not automatically release-qualified.

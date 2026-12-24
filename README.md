@@ -28,17 +28,19 @@ An open-source native patch and compatibility layer for **Battlezone 98 Redux 2.
 
 ### Windows (Steam or GOG)
 
-1. Download and run [OpenShimSetup.exe](https://github.com/psycho37089/OpenShim-Extended/releases/latest/download/OpenShimSetup.exe) (this fork's build, not upstream's).
-2. Select an install folder (Steam, GOG, or a custom game path) and an action:
-   - **Install:** deploy the version embedded in the setup executable.
-   - **Repair:** restore missing/changed files at the *same* installed version, preserving existing `openshim.ini` and `net.ini`.
-   - **Update:** retrieve the latest published release; refuses downgrades. Use Repair for damaged files already at the latest version.
-   - **Uninstall:** restore the game files saved in `openshim\stock-backup\`, then remove OpenShim's DLLs and the `openshim\` folder; keep `openshim\openshim.ini`, player data and logs by default. By hand: delete `winmm.dll`, `bzloader.dll`, `plugins\openshim.dll`, `openshim\` and `logs\` (optionally copy `openshim\stock-backup\*` back to the game folder first). An unchecked cleanup option can also remove OpenShim settings, logs, dumps, and uploader data.
-3. Close the game before any of these actions. Start Redux normally afterward; no Windows launch option is needed.
+1. Close Battlezone 98 Redux.
+2. Download **`OpenShim-<version>-install.zip`** from [Releases](https://github.com/psycho37089/OpenShim-Extended/releases/latest) and unzip it.
+3. Run **`install.bat`** and give it your game folder — the one with `battlezone98redux.exe` — or copy the contents of `game\` into that folder yourself, merging and overwriting. `install.bat` also switches the game to windowed 1920x1080 (`Ogre.cfg`, backup kept as `Ogre.cfg.openshim.bak`).
+4. Launch the game normally. `logs\openshim.log` should show `BZR Open Shim <version>`; `logs\openshim_crash.log` should stay empty.
+5. **Updates:** subscribe to the [Steam Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3853755357) — it keeps the installed build updated automatically. Manual update: download `OpenShim-<version>-<date>.zip` from the same Releases page and copy it over the game folder.
 
-**Requires** the x86 [Visual C++ 2015-2022 Redistributable](https://aka.ms/vs/17/release/vc_redist.x86.exe). Without it the game closes the moment you press Play; the installer warns if it is missing.
+**A Workshop subscription alone cannot install the loader** (Windows only loads `winmm.dll` from the game folder): the first install, and any install after a clean game reinstall, must come from the install package. Other mods' installers — Campaign Reimagined's `install_windows.ps1` — install the **upstream** OpenShim build, not this one; run this install package after them.
 
-**Note:** Normal Install/Update can replace `net.ini` after backing up the old file; Repair preserves an existing one. The full cleanup option removes current-user OpenShim data shared across installations, but retains shared `net.ini`, `BZLogger.txt`, and unrelated mods.
+The package's `openshim\openshim.ini` is the tested default set. If you tuned your own `openshim\openshim.ini`, back it up first — installing replaces it.
+
+**Requires** the x86 [Visual C++ 2015-2022 Redistributable](https://aka.ms/vs/17/release/vc_redist.x86.exe). Without it the game closes the moment you press Play.
+
+**Uninstall:** delete `winmm.dll`, `bzloader.dll`, `plugins\openshim.dll` and the `openshim\` folder from the game folder.
 
 ### Linux (Steam/Proton)
 

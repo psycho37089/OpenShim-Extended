@@ -175,22 +175,22 @@ The OpenShim engine patch suite (build 1.1.0.129, upstream v1.0.0.90 base); ever
 
 [b]New in 1.1.0.129[/b]
 [list]
-[*][b]Extra Factories, Armories and Constructors[/b] — build past the four producer slots; the category rows count the copies ([b]1/3[/b]) and ALT steps through them ([b]2/3[/b], [b]3/3[/b]).
-[*][b]Vulkan (DXVK) rendering[/b] — an opt-in [b]Renderer[/b] option runs the DX11 renderer through DXVK/Vulkan; the DXVK files are included. Experimental: shell menus are less stable (missions are fine); switch back there (restart required).
-[*][b]Place anywhere[/b] — the preview goes green and builds on ground the game used to refuse with red.
-[*][b]Power means power[/b] — power-needing buildings refuse a spot outside every plant's range, and plant coverage is 1.5× stock.
+[*][b]Extra Factories, Armories and Constructors[/b] — producer slots past the four; the rows show [b]1/3[/b], ALT cycles the copies.
+[*][b]Vulkan (DXVK) rendering[/b] — a [b]Renderer[/b] option (Options → OpenShim → Video); experimental: shell menus less stable, missions fine (restart required).
+[*][b]Place anywhere[/b] — the preview builds on ground that used to be red.
+[*][b]Power means power[/b] — no deploying outside a plant's range; coverage 1.5× stock.
 [*][b]Falling enemies get shot at[/b] — armed units engage falling pilots and paratroopers on their own.
-[*][b]Howitzers fire by themselves[/b] — a deployed howitzer shells enemies in range, enemy artillery first.
-[*][b]Hunting units keep hunting[/b] — after a fight, an ammo/repair trip, or a blocked path they return to the hunt instead of standing around.
-[*][b]Smarter resupply[/b] — units collect landed repair/ammo pods nearby (120 m) before calling new ones; calm movers too.
-[*][b]Producers everywhere[/b] — the Factory, Armory and Constructor category keys select the off-page copies too, and ALT jumps to the next producer of that class.
-[*][b]Pilots keep fighting[/b] — a pilot (dropped from an APC or otherwise idle) keeps attacking what is in reach; with nothing to fight, or a dry rifle, it walks back to base.
-[*][b]Satellite box-drag across pages[/b] — a dragged box in the satellite view selects units beyond the visible page.
+[*][b]Howitzers fire by themselves[/b] — a deployed howitzer shells enemies in range.
+[*][b]Hunting units keep hunting[/b] — after a fight, a trip or a blocked path they return to the hunt.
+[*][b]Smarter resupply[/b] — units collect landed pods nearby (120 m) before calling new ones.
+[*][b]Producers everywhere[/b] — category keys reach the off-page copies; ALT steps to the next producer.
+[*][b]Pilots keep fighting[/b] — an idle pilot keeps attacking what is in reach, then walks home when dry.
+[*][b]Satellite box-drag across pages[/b] — a dragged box selects beyond the visible page.
 [*][b]A load guard[/b] — names runaway spawners in the log before they melt the frame.
-[*][b]Hunt for APCs[/b] — an APC's menu carries a 7th order: it hunts enemy buildings and units anywhere on the map, resuming after repairs.
+[*][b]Hunt for APCs[/b] — a 7th APC order hunts enemy buildings and units anywhere on the map.
 [*][b]Turrets stay put[/b] — deployed guns no longer chase falling pilots off their ground.
 [*][b]Wreckers answered[/b] — idle units of every team, yours and the AI's, move on an incoming Day Wrecker.
-[*][b]Armories all serve[/b] — repair and reload pods launch from the nearest armory of a unit's team, not only the first built.
+[*][b]Armories all serve[/b] — repair and reload pods launch from the nearest armory of a unit's team.
 [/list]
 
 [b]What this adds[/b]
@@ -215,15 +215,19 @@ The caps, regeneration and AI scaling are [b]single-player[/b] features; multipl
 [b]Requirements[/b]
 [list]
 [*]Battlezone 98 Redux 2.2.301 (Steam)
-[*][b]OpenShim installed once[/b] — a Workshop item cannot install the loader itself (Windows only loads winmm.dll from the game folder); after that this item keeps the build updated automatically.
+[*][b]OpenShim installed once[/b] — run the install package below one time; after that this item keeps the build updated automatically.
 [*]x86 Visual C++ 2015–2022 Redistributable (the 32-bit one; without it the game closes right after Play with no log)
 [/list]
 
 [b]Install[/b]
 [list]
-[*]This item cannot install itself: Windows only loads winmm.dll from the game folder, Install OpenShim once - the install package from [url=https://github.com/psycho37089/OpenShim-Extended/releases/latest]github.com/psycho37089/OpenShim-Extended/releases[/url] - then subscribe here.
-[*]Do [b]not[/b] tick this item in the in-game Mods menu — it is the shim itself, not a content mod, and with OpenShim installed it is picked up automatically. Enabling it without OpenShim crashes the game.
-[*]Features are switches on [b]Options → OpenShim Features[/b]. If it doesn't take (no logs\openshim.log), copy the OpenShim files from the install package onto the game folder and relaunch.
+[*][b]1.[/b] Download [b]OpenShim-(version)-install.zip[/b] from [url=https://github.com/psycho37089/OpenShim-Extended/releases/latest]github.com/psycho37089/OpenShim-Extended/releases[/url] and unzip it.
+[*][b]2.[/b] Close Battlezone 98 Redux. Run [b]install.bat[/b] and give it your game folder — the one with battlezone98redux.exe (or copy the contents of game\ into that folder yourself, merging and overwriting).
+[*][b]3.[/b] Launch the game. Subscribe to this item and it keeps the installed build updated.
+[*]This item cannot install itself: Windows only loads winmm.dll from the game folder, so the first install — and any install after a clean game reinstall — must come from the install package.
+[*]Other mods' installers (Campaign Reimagined's install script) install the [i]upstream[/i] OpenShim, not this build — run this install package after them.
+[*]Do [b]not[/b] tick this item in the in-game Mods menu — it is the shim itself, not a content mod. Enabling it without OpenShim crashes the game.
+[*]Features are switches on [b]Options → OpenShim Features[/b]. If it doesn't take (no logs\openshim.log), install again and relaunch.
 [/list]
 
 [b]Notes[/b]
