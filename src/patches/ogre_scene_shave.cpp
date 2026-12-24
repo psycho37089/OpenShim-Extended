@@ -62,6 +62,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <vector>
 
@@ -142,6 +143,70 @@ namespace BZROpenShim
             }
         }
 
+        // ---- S3 probe: Camera::_renderScene census -----------------------------
+        // Answers "how many scene-graph passes per frame and for which targets"
+        // (mission measurement 2026-12-23: root-_update calls 180-285/s at
+        // ~40 fps ~= 5-7 SceneManager::_updateSceneGraph passes per frame vs 1
+        // at the shell). Entry-detour of Camera::_renderScene (per viewport,
+        // called from RenderTarget::_updateAutoUpdatedViewports ->
+        // SceneManager::_renderScene -> _updateSceneGraph + _findVisibleObjects):
+        // counts calls and tallies distinct camera (this) / viewport (arg1) /
+        // caller return addresses; logged with the 5 s stats.
+        void* g_cameraRenderSceneTrampoline = nullptr;
+
+        std::atomic<uint64_t> g_renderSceneCalls{0};
+        uint32_t g_sceneCallers[6] = {};
+        uint32_t g_sceneCallerCounts[6] = {};
+        uint32_t g_sceneCameras[6] = {};
+        uint32_t g_sceneCameraCounts[6] = {};
+        uint32_t g_sceneViewports[6] = {};
+        uint32_t g_sceneViewportCounts[6] = {};
+
+        void RecordRenderScene(uint32_t camera, uint32_t viewport, uint32_t retaddr)
+        {
+            g_renderSceneCalls.fetch_add(1, std::memory_order_relaxed);
+            const auto bump = [](uint32_t* keys, uint32_t* counts, uint32_t key) {
+                for (int i = 0; i < 6; ++i)
+                {
+                    if (keys[i] == key)
+                    {
+                        counts[i]++;
+                        return;
+                    }
+                    if (keys[i] == 0)
+                    {
+                        keys[i] = key;
+                        counts[i] = 1;
+                        return;
+                    }
+                }
+            };
+            bump(g_sceneCameras, g_sceneCameraCounts, camera);
+            bump(g_sceneViewports, g_sceneViewportCounts, viewport);
+            bump(g_sceneCallers, g_sceneCallerCounts, retaddr);
+        }
+
+        // Entry state: ECX = Camera*, [esp] = return address, [esp+4] = Viewport*,
+        // [esp+8] = bool includeOverlays. pushad(32) + pushfd(4) = 36 bytes.
+        __declspec(naked) void HookCameraRenderScene()
+        {
+            __asm
+            {
+                pushad
+                pushfd
+                mov eax, dword ptr [esp + 36]
+                mov edx, dword ptr [esp + 40]
+                push eax
+                push edx
+                push ecx
+                call RecordRenderScene
+                add esp, 12
+                popfd
+                popad
+                jmp dword ptr [g_cameraRenderSceneTrampoline]
+            }
+        }
+
         // ---- S1 hook ----------------------------------------------------------
 
         void __fastcall HookSceneNodeUpdate(void* self, void* /*edx*/, uint8_t updateChildren, uint8_t parentHasChanged)
@@ -198,6 +263,25 @@ namespace BZROpenShim
                          static_cast<unsigned long long>(u), static_cast<unsigned long long>(u - s),
                          static_cast<unsigned long long>(s), u ? 100.0 * static_cast<double>(s) / static_cast<double>(u) : 0.0,
                          static_cast<unsigned long long>(b), static_cast<unsigned long long>(t));
+
+                const uint64_t rc = g_renderSceneCalls.load(std::memory_order_relaxed);
+                if (rc > 0)
+                {
+                    char detail[400];
+                    int used = 0;
+                    const auto append = [&](const char* tag, const uint32_t* k, const uint32_t* c) {
+                        used += snprintf(detail + used, sizeof(detail) - used, " %s=[", tag);
+                        for (int i = 0; i < 6 && k[i]; ++i)
+                            used += snprintf(detail + used, sizeof(detail) - used, "%s%#x x%u",
+                                             i ? " | " : "", k[i], c[i]);
+                        used += snprintf(detail + used, sizeof(detail) - used, "]");
+                    };
+                    append("cam", g_sceneCameras, g_sceneCameraCounts);
+                    append("vp", g_sceneViewports, g_sceneViewportCounts);
+                    append("caller", g_sceneCallers, g_sceneCallerCounts);
+                    LogShimA(LogLevel::Info, kComponent, "[OGRE SHAVE] Camera::_renderScene calls=%llu%s",
+                             static_cast<unsigned long long>(rc), detail);
+                }
             }
         }
 
@@ -241,10 +325,27 @@ namespace BZROpenShim
             return buf;
         }
 
+        // Executable trampoline: the copied prologue bytes + a jmp back to
+        // resumeAt (the instruction after the bytes the entry detour replaced).
+        void* AllocTrampoline(uint32_t source, size_t copiedLen, uint32_t resumeAt)
+        {
+            void* mem = VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+            if (!mem)
+                return nullptr;
+            std::memcpy(mem, reinterpret_cast<const void*>(source), copiedLen);
+            uint8_t* tail = static_cast<uint8_t*>(mem) + copiedLen;
+            tail[0] = 0xE9;
+            const int32_t rel = static_cast<int32_t>(resumeAt) - static_cast<int32_t>(reinterpret_cast<uintptr_t>(tail) + 5);
+            std::memcpy(tail + 1, &rel, 4);
+            FlushInstructionCache(GetCurrentProcess(), mem, copiedLen + 5);
+            return mem;
+        }
+
         bool Install(HMODULE ogre)
         {
             uint32_t sceneNodeUpdate = 0, nodeUpdate = 0, updateBounds = 0;
             uint32_t findVisible = 0, boundsChildrenHead = 0, visibleAdvance = 0;
+            uint32_t cameraRenderScene = 0;
             const HookEngine::EngineRow rows[] = {
                 {"OgreSceneNodeUpdate", &sceneNodeUpdate},
                 {"OgreNodeUpdate", &nodeUpdate},
@@ -252,6 +353,7 @@ namespace BZROpenShim
                 {"OgreSceneNodeFindVisibleObjects", &findVisible},
                 {"OgreSceneNodeBoundsChildrenHead", &boundsChildrenHead},
                 {"OgreSceneNodeVisibleChildrenAdvance", &visibleAdvance},
+                {"OgreCameraRenderScene", &cameraRenderScene},
             };
             if (!HookEngine::BindModuleRows("Ogre scene shave", ogre, rows))
                 return false;
@@ -264,10 +366,13 @@ namespace BZROpenShim
             const uint32_t visibleExport = exportAt(
                 ogre, "?_findVisibleObjects@SceneNode@Ogre@@UAEXPAVCamera@2@PAVRenderQueue@2@PAUVisibleObjectsBoundsInfo@2@_N33@Z");
             const uint32_t nodeUpdateExport = exportAt(ogre, "?_update@Node@Ogre@@UAEX_N0@Z");
+            const uint32_t cameraRenderExport = exportAt(
+                ogre, "?_renderScene@Camera@Ogre@@QAEXPAVViewport@2@_N@Z");
             if (JumpTargetOf(updateExport) != sceneNodeUpdate ||
                 JumpTargetOf(boundsExport) != updateBounds ||
                 JumpTargetOf(visibleExport) != findVisible ||
-                JumpTargetOf(nodeUpdateExport) != nodeUpdate)
+                JumpTargetOf(nodeUpdateExport) != nodeUpdate ||
+                JumpTargetOf(cameraRenderExport) != cameraRenderScene)
             {
                 LogShimA(LogLevel::Warn, kComponent,
                          "[OGRE SHAVE] rows do not match the OgreMain exports; left stock");
@@ -302,6 +407,23 @@ namespace BZROpenShim
             {
                 LogShimA(LogLevel::Warn, kComponent, "[OGRE SHAVE] could not patch SceneNode::_update; left stock");
                 return false;
+            }
+
+            // S3 probe: Camera::_renderScene entry detour (first 5 bytes are
+            // whole instructions: push ebp; mov ebp,esp; push -1; trampoline
+            // resumes at +5).
+            g_cameraRenderSceneTrampoline = AllocTrampoline(cameraRenderScene, 5, cameraRenderScene + 5);
+            if (!g_cameraRenderSceneTrampoline)
+            {
+                LogShimA(LogLevel::Warn, kComponent, "[OGRE SHAVE] no trampoline for Camera::_renderScene; probe off");
+                return true;
+            }
+            std::vector<uint8_t> renderPayload = JmpPayload(cameraRenderScene,
+                static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&HookCameraRenderScene)), 5);
+            if (!WriteCode(cameraRenderScene, renderPayload.data(), renderPayload.size()))
+            {
+                LogShimA(LogLevel::Warn, kComponent, "[OGRE SHAVE] could not patch Camera::_renderScene; probe off");
+                return true;
             }
             return true;
         }

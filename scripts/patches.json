@@ -10079,6 +10079,15 @@
       "rva": "0x003DC9A9",
       "expected": "8B 36 8B 55 0C 3B F7 75 DE",
       "identity": "_findVisibleObjects children-recursion loop advance (Ogre 1.10.12): mov esi,[esi] (next map node, 2 bytes); mov edx,[ebp+0xC] (reload RenderQueue, 3 bytes); cmp esi,edi (children header); jne 0x103DC990. The 5 bytes (mov+mov) are replaced by the S2 jmp to StubVisibleChildrenAdvance which redoes them, prefetches the next child object's line and mWorldAABB line, then jumps to 0x3DC9AE (cmp esi,edi)."
+    },
+    {
+      "name": "OgreCameraRenderScene",
+      "module": "OgreMain.dll",
+      "time_date_stamp": "0x5866BF6A",
+      "size_of_image": "0x00A65000",
+      "rva": "0x000EE0A0",
+      "expected": "55 8B EC 6A FF 68 08 9D 65 10 64 A1 00 00 00 00 50 83 EC 14",
+      "identity": "Camera::_renderScene(Viewport*, bool) body (export ?_renderScene@Camera@Ogre@@QAEXPAVViewport@2@_N@Z at 0x12AB2 is the jmp thunk to this rva), Ogre 1.10.12: per-viewport scene render entry, called from RenderTarget::_updateAutoUpdatedViewports -> RenderSystem::_updateAllRenderTargets -> Root::renderOneFrame; calls SceneManager::_renderScene (0x3B4390) which runs _updateSceneGraph (root SceneNode::_update -> _updateBounds) and _findVisibleObjects. First 5 bytes (push ebp; mov ebp,esp; push -1) are whole instructions, so the loader-scene-shave S3 probe detours the entry with a trampoline to count calls and tally camera/viewport/caller. this=ECX (Camera*), [esp+4]=Viewport*, [esp+8]=bool includeOverlays."
     }
   ],
   "globals": [
