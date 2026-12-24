@@ -1089,6 +1089,9 @@ openshim_ui:skirmish_row_ai3_diff~Third AI difficulty~~~~~~
 openshim_ui:skirmish_row_ai4~Fourth AI~~~~~~
 openshim_ui:skirmish_row_ai4_faction~Fourth AI faction~~~~~~
 openshim_ui:skirmish_row_ai4_diff~Fourth AI difficulty~~~~~~
+openshim_ui:skirmish_row_ai2_mode~Second AI mode~~~~~~
+openshim_ui:skirmish_row_ai3_mode~Third AI mode~~~~~~
+openshim_ui:skirmish_row_ai4_mode~Fourth AI mode~~~~~~
 openshim_ui:skirmish_row_scrap~Start scrap~~~~~~
 openshim_ui:skirmish_row_ship~Starting ship~~~~~~
 openshim_ui:skirmish_title~SKIRMISH~~~~~~

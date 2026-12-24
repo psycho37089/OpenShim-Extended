@@ -182,12 +182,15 @@ namespace BZROpenShim
                 RowAi2,
                 RowAi2Faction,
                 RowAi2Diff,
+                RowAi2Mode,
                 RowAi3,
                 RowAi3Faction,
                 RowAi3Diff,
+                RowAi3Mode,
                 RowAi4,
                 RowAi4Faction,
                 RowAi4Diff,
+                RowAi4Mode,
                 RowMap,
                 RowShip,
                 RowCount
@@ -226,6 +229,9 @@ namespace BZROpenShim
                 int ai4 = 0;
                 int ai4Faction = 2;
                 int ai4Diff = 0;
+                int ai2Mode = 1;  // 1.1.0.154: each extra AI's own AI mode (0 basic, 1 dynamic, 2 advanced)
+                int ai3Mode = 1;
+                int ai4Mode = 1;
                 int scroll = 0;  // first visible entry of `order`
                 std::vector<int> order;  // settings rows this map offers
                 int mode = 1;
@@ -514,6 +520,15 @@ namespace BZROpenShim
                 for (int i = 0; i < kAi2Count; ++i)
                     if (_stricmp(ai4.c_str(), kAi2Keys[i]) == 0)
                         s.ai4 = i;
+                const auto aiModeOf = [&](const std::string& v) {
+                    for (int i = 0; i < kModeCount; ++i)
+                        if (_stricmp(v.c_str(), kModes[i].key) == 0)
+                            return i;
+                    return s.mode;  // first time: follow the first AI's mode
+                };
+                s.ai2Mode = aiModeOf(IniString("Ai2Mode"));
+                s.ai3Mode = aiModeOf(IniString("Ai3Mode"));
+                s.ai4Mode = aiModeOf(IniString("Ai4Mode"));
                 const std::string mode = IniString("AiMode");
                 for (int i = 0; i < kModeCount; ++i)
                     if (_stricmp(mode.c_str(), kModes[i].key) == 0)
@@ -623,6 +638,9 @@ namespace BZROpenShim
                                         : ShimText("openshim_ui:skirmish_ai2_off", "Off");
                 case RowAi4Faction: return s.ai4 == 0 ? std::string("-") : std::string(s.factions[s.ai4Faction].name);
                 case RowAi4Diff: return s.ai4 == 0 ? std::string("-") : std::string(DiffLabel(s.ai4Diff));
+                case RowAi2Mode: return kModes[s.ai2Mode].label;
+                case RowAi3Mode: return kModes[s.ai3Mode].label;
+                case RowAi4Mode: return kModes[s.ai4Mode].label;
                 case RowScrap: return std::to_string(s.scraps[s.scrap]);
                 case RowShip:
                     return s.ship == 0 ? std::string(ShimText("openshim_ui:skirmish_ship_default", "Map default"))
@@ -847,6 +865,9 @@ namespace BZROpenShim
                     if (s.ai4 != 0)
                         s.ai4Diff = Wrap(s.ai4Diff, step, kDiffCount);
                     break;
+                case RowAi2Mode: s.ai2Mode = Wrap(s.ai2Mode, step, kModeCount); break;
+                case RowAi3Mode: s.ai3Mode = Wrap(s.ai3Mode, step, kModeCount); break;
+                case RowAi4Mode: s.ai4Mode = Wrap(s.ai4Mode, step, kModeCount); break;
                 case RowScrap: s.scrap = Wrap(s.scrap, step, static_cast<int>(s.scraps.size())); break;
                 case RowShip: s.ship = Wrap(s.ship, step, static_cast<int>(s.ships.size()) + 1); break;
                 }
@@ -955,6 +976,9 @@ namespace BZROpenShim
                     { "Skirmish", "Ai4", kAi2Keys[s.ai4] },
                     { "Skirmish", "Ai4Recycler", s.factions[s.ai4Faction].recycler },
                     { "Skirmish", "Ai4Difficulty", ai4Diff.c_str() },
+                    { "Skirmish", "Ai2Mode", kModes[s.ai2Mode].key },
+                    { "Skirmish", "Ai3Mode", kModes[s.ai3Mode].key },
+                    { "Skirmish", "Ai4Mode", kModes[s.ai4Mode].key },
                     { "Skirmish", "AiMode", kModes[s.mode].key },
                     { "Skirmish", "AiPlan", plan.c_str() },
                     { "Skirmish", "StartScrap", scrap.c_str() },
@@ -1002,6 +1026,9 @@ namespace BZROpenShim
                 case RowAi4: return ShimText("openshim_ui:skirmish_row_ai4", "Fourth AI");
                 case RowAi4Faction: return ShimText("openshim_ui:skirmish_row_ai4_faction", "Fourth AI faction");
                 case RowAi4Diff: return ShimText("openshim_ui:skirmish_row_ai4_diff", "Fourth AI difficulty");
+                case RowAi2Mode: return ShimText("openshim_ui:skirmish_row_ai2_mode", "Second AI mode");
+                case RowAi3Mode: return ShimText("openshim_ui:skirmish_row_ai3_mode", "Third AI mode");
+                case RowAi4Mode: return ShimText("openshim_ui:skirmish_row_ai4_mode", "Fourth AI mode");
                 case RowScrap: return ShimText("openshim_ui:skirmish_row_scrap", "Start scrap");
                 default: return ShimText("openshim_ui:skirmish_row_ship", "Starting ship");
                 }
@@ -1089,14 +1116,14 @@ namespace BZROpenShim
                 // AI mode before AI difficulty (difficulty only sets what things
                 // cost; the mode is what the AI does).
                 static const int kBase[] = { RowScrap, RowPlayer, RowAi, RowMode, RowAiDiff,
-                                             RowAi2, RowAi2Faction, RowAi2Diff };
-                static const int kThird[] = { RowAi3, RowAi3Faction, RowAi3Diff };
-                static const int kFourth[] = { RowAi4, RowAi4Faction, RowAi4Diff };
-                s.order.assign(kBase, kBase + 8);
+                                             RowAi2, RowAi2Faction, RowAi2Diff, RowAi2Mode };
+                static const int kThird[] = { RowAi3, RowAi3Faction, RowAi3Diff, RowAi3Mode };
+                static const int kFourth[] = { RowAi4, RowAi4Faction, RowAi4Diff, RowAi4Mode };
+                s.order.assign(kBase, kBase + 9);
                 if (spawns >= 4)
-                    s.order.insert(s.order.end(), kThird, kThird + 3);
+                    s.order.insert(s.order.end(), kThird, kThird + 4);
                 if (spawns >= 5)
-                    s.order.insert(s.order.end(), kFourth, kFourth + 3);
+                    s.order.insert(s.order.end(), kFourth, kFourth + 4);
                 const int maxScroll = static_cast<int>(s.order.size()) - kSkirmishSlots;
                 if (s.scroll > maxScroll)
                     s.scroll = maxScroll;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Steam Workshop upload folder for the OpenShim 1.1.0.153 build.
+"""Build the Steam Workshop upload folder for the OpenShim 1.1.0.154 build.
 
 Layout mirrors the Campaign Reimagined item (item 3686673790) so the game-side
 auto-copy and OpenShim's own updater/asset-sync understand it:
@@ -30,7 +30,7 @@ REPO = args.repo
 CRITEM = args.cr_item
 OUT = args.out
 ITEM = os.path.join(OUT, "openshim")
-VERSION = "1.1.0.153"
+VERSION = "1.1.0.154"
 
 def sha256(path):
     h = hashlib.sha256()
@@ -171,9 +171,9 @@ with open(P("OPENSHIM_PIN.txt"), "w", newline="\r\n") as f:
 
 DESCRIPTION_TEXT = r"""[b]OpenShim — extended caps, regeneration, and an AI that builds big.[/b]
 
-The OpenShim engine patch suite (build 1.1.0.153, upstream v1.0.0.90 base); every switch lives on the [b]Options → OpenShim Features[/b] page.
+The OpenShim engine patch suite (build 1.1.0.154, upstream v1.0.0.90 base); every switch lives on the [b]Options → OpenShim Features[/b] page.
 
-[b]New in 1.1.0.153[/b]
+[b]New in 1.1.0.154[/b]
 [list]
 [*][b]The AI grows[/b] — factories first (up to 6, free geysers map-wide), armories 2, silos at the scrap cap (6), barracks at the pilot cap (6), stronger over time.
 [*][b]Scavengers survive by default[/b] — smart pathing, threat avoidance and stuck escape for every team.
@@ -303,7 +303,7 @@ with open(f"{OUT}/Upload-README.txt", "w", newline="\r\n", encoding="utf-8") as 
         "What is inside (mirrors the Campaign Reimagined item layout, so the game-side\r\n"
         "auto-copy and OpenShim's own updater/asset-sync understand it):\r\n"
         "  winmm.dll, bzloader.dll, openshim.dll, bzfile_replace_helper.exe, bzfile.dll   loose bootstrap\r\n"
-        "  OpenShimManifest.lua          formatVersion 3, version 1.1.0.153, sha256+size for every payload\r\n"
+        "  OpenShimManifest.lua          formatVersion 3, version 1.1.0.154, sha256+size for every payload\r\n"
         "  *.payload                     the support files the runtime stages (patches.json, net.ini, ini...)\r\n"
         "  openshim/renderer/enhanced/   renderer asset set (118 files)\r\n"
         "  OpenShimPayload/ui/           custom widget asset set (29 files)\r\n"

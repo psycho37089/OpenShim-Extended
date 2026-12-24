@@ -132,6 +132,10 @@ namespace BZROpenShim
                     int team = 0;
                     char recycler[16] = "cvrecy";
                     int difficulty = -1;
+                    // 1.1.0.154: this AI's own AI mode (Ai2Mode/Ai3Mode/Ai4Mode):
+                    // aip (native plan), units (plan builds, aiCore leads) or
+                    // full (aiCore only, no plan).
+                    AiMode aiMode = AiMode::Units;
                 };
                 ExtraAi extra[kExtraAiSlots];
             };
@@ -286,6 +290,7 @@ namespace BZROpenShim
                 static const char* const kRecKeys[Config::kExtraAiSlots] = { "Ai2Recycler", "Ai3Recycler", "Ai4Recycler" };
                 static const char* const kDiffKeys[Config::kExtraAiSlots] = { "Ai2Difficulty", "Ai3Difficulty", "Ai4Difficulty" };
                 static const int kDefaultTeam[Config::kExtraAiSlots] = { 3, 4, 5 };
+                static const char* const kAiModeKeys[Config::kExtraAiSlots] = { "Ai2Mode", "Ai3Mode", "Ai4Mode" };
                 for (int s = 0; s < Config::kExtraAiSlots; ++s)
                 {
                     Config::ExtraAi& e = g_Config.extra[s];
@@ -303,6 +308,11 @@ namespace BZROpenShim
                     if (e.team == g_Config.aiTeam)
                         e.team = kDefaultTeam[s];
                     ReadString(ini.c_str(), kRecKeys[s], "cvrecy", e.recycler);
+                    char extraMode[16] = {};
+                    ReadString(ini.c_str(), kAiModeKeys[s], "units", extraMode);
+                    e.aiMode = _stricmp(extraMode, "aip") == 0     ? Config::AiMode::Aip
+                             : _stricmp(extraMode, "full") == 0    ? Config::AiMode::Full
+                                                                    : Config::AiMode::Units;
                 }
             }
 
@@ -335,6 +345,25 @@ namespace BZROpenShim
                 if (g_Config.aiMode != Config::AiMode::Full)
                     return true;
                 return !Hooks::AreSkirmishScriptsServed();
+            }
+
+            // 1.1.0.154: an extra AI's own AI mode decides whether its team gets
+            // the build plan (full mode leaves the team to aiCore only).
+            bool UsePlanFor(int s)
+            {
+                if (g_Config.extra[s].aiMode != Config::AiMode::Full)
+                    return true;
+                return !Hooks::AreSkirmishScriptsServed();
+            }
+
+            const char* ExtraAiModeLabel(int s)
+            {
+                switch (g_Config.extra[s].aiMode)
+                {
+                case Config::AiMode::Aip: return "Basic AI";
+                case Config::AiMode::Full: return "Advanced AI";
+                default: return "Dynamic AI";
+                }
             }
 
             // AiPlan "auto" (or the old default inst01.aip, which builds CCA
@@ -1543,9 +1572,10 @@ namespace BZROpenShim
                     static const char* const kEnemyNames[Config::kExtraAiSlots] = { "Second enemy AI", "Third enemy AI", "Fourth enemy AI" };
                     static const char* const kAllyNames[Config::kExtraAiSlots] = { "Allied AI", "Allied third AI", "Allied fourth AI" };
                     const char* rec = FactionName(g_Config.extra[s].recycler);
-                    n += sprintf_s(text + n, sizeof(text) - n, "%s: %s, %s. Units and buildings left: %d (peak %d)\r\n",
+                    n += sprintf_s(text + n, sizeof(text) - n, "%s: %s, %s, %s. Units and buildings left: %d (peak %d)\r\n",
                                    ExtraEnemy(s) ? kEnemyNames[s] : kAllyNames[s], rec ? rec : g_Config.extra[s].recycler,
-                                   DifficultyLabel(g_Config.extra[s].difficulty), extraLeft[s], g_PeakExtra[s]);
+                                   ExtraAiModeLabel(s), DifficultyLabel(g_Config.extra[s].difficulty), extraLeft[s],
+                                   g_PeakExtra[s]);
                 }
                 if (g_RespawnBound)
                     n += sprintf_s(text + n, sizeof(text) - n, "Respawns: %u\r\n", g_Respawns);
@@ -1869,6 +1899,12 @@ namespace BZROpenShim
                             {
                                 if (!g_ExtraActive[s])
                                     continue;
+                                if (!UsePlanFor(s))
+                                {
+                                    LogShimA(LogLevel::Info, kComponent,
+                                             "AI mode full for team %d: no plan (aiCore builds)", g_Config.extra[s].team);
+                                    continue;
+                                }
                                 const bool ok2 = SafeSetAip(ResolvedExtraPlan(s), g_Config.extra[s].team);
                                 LogShimA(LogLevel::Info, kComponent, "SetAIP(%s, %d) %s", ResolvedExtraPlan(s),
                                          g_Config.extra[s].team, ok2 ? "called" : "faulted");
@@ -1890,7 +1926,7 @@ namespace BZROpenShim
                         if (!g_ExtraActive[s] || g_ExtraDeployHandled[s] || !AiProducerDeployed(team))
                             continue;
                         g_ExtraDeployHandled[s] = true;
-                        const bool usePlan = UsePlan();
+                        const bool usePlan = UsePlanFor(s);
                         const bool ok = SafeSetScrap(team, AiStartScrap(g_Config.extra[s].difficulty)) &&
                                         SafeSetPilot(team, kStartPilots) &&
                                         (!usePlan || SafeSetAip(ResolvedExtraPlan(s), team));
