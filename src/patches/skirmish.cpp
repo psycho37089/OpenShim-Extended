@@ -125,14 +125,15 @@ namespace BZROpenShim
                 // slots; a slot needs a free spawn point (the map's pspwn_1
                 // count: player + first AI + one per slot).
                 enum class Ai2 { Off, Ally, Enemy };
-                // 1.1.0.155: [Skirmish] Ai1: the first AI's relation - enemy
-                // (default) or ally (with the player, for watching it build).
-                Ai2 ai1 = Ai2::Enemy;
+                // 1.1.0.156: [Skirmish] Ai1: the first AI's team number. The
+                // player is team 1; an AI whose team is 1 is the player's ally,
+                // same-team AIs are allies, every other team is hostile.
+                int aiGroup = 2;
                 static constexpr int kExtraAiSlots = 3;
                 struct ExtraAi
                 {
-                    Ai2 mode = Ai2::Off;
-                    int team = 0;
+                    int group = 0;  // 1.1.0.156: team number; 0 = off
+                    int team = 0;   // engine team id (3, 4, 5)
                     char recycler[16] = "cvrecy";
                     int difficulty = -1;
                     // 1.1.0.154: this AI's own AI mode (Ai2Mode/Ai3Mode/Ai4Mode):
@@ -288,10 +289,31 @@ namespace BZROpenShim
                     return (d >= 0 && d <= 4) ? d : -1;
                 };
                 g_Config.aiDifficulty = difficulty("AiDifficulty");
+                // 1.1.0.156: [Skirmish] Ai1/Ai2/Ai3/Ai4 are team numbers now:
+                // 0 = off (extra AIs), 1 = the player's team (an ally). Legacy
+                // words still read: ally = 1, enemy = 2, off = 0.
+                const auto teamOf = [](const char* v, int fallback) {
+                    if (!v || !*v)
+                        return fallback;
+                    if (_stricmp(v, "off") == 0)
+                        return 0;
+                    if (_stricmp(v, "ally") == 0)
+                        return 1;
+                    if (_stricmp(v, "enemy") == 0)
+                        return 2;
+                    if (v[0] >= '0' && v[0] <= '9')
+                    {
+                        const int n = atoi(v);
+                        return (n >= 0 && n <= 15) ? n : fallback;
+                    }
+                    return fallback;
+                };
                 {
                     char ai1[16] = {};
-                    ReadString(ini.c_str(), "Ai1", "enemy", ai1);
-                    g_Config.ai1 = _stricmp(ai1, "ally") == 0 ? Config::Ai2::Ally : Config::Ai2::Enemy;
+                    ReadString(ini.c_str(), "Ai1", "2", ai1);
+                    g_Config.aiGroup = teamOf(ai1, 2);
+                    if (g_Config.aiGroup < 1)
+                        g_Config.aiGroup = 2;
                 }
                 static const char* const kModeKeys[Config::kExtraAiSlots] = { "Ai2", "Ai3", "Ai4" };
                 static const char* const kTeamKeys[Config::kExtraAiSlots] = { "Ai2Team", "Ai3Team", "Ai4Team" };
@@ -305,9 +327,7 @@ namespace BZROpenShim
                     e.difficulty = difficulty(kDiffKeys[s]);
                     char mode[16] = {};
                     ReadString(ini.c_str(), kModeKeys[s], "off", mode);
-                    e.mode = _stricmp(mode, "ally") == 0    ? Config::Ai2::Ally
-                           : _stricmp(mode, "enemy") == 0   ? Config::Ai2::Enemy
-                                                            : Config::Ai2::Off;
+                    e.group = teamOf(mode, 0);
                     const int team = static_cast<int>(GetPrivateProfileIntA("Skirmish", kTeamKeys[s], kDefaultTeam[s], ini.c_str()));
                     e.team = (team >= 2 && team <= 15 && team != g_Config.aiTeam) ? team : kDefaultTeam[s];
                     for (int q = 0; q < s; ++q)
@@ -324,8 +344,8 @@ namespace BZROpenShim
                 }
             }
 
-            bool ExtraOn(int s) { return g_Config.extra[s].mode != Config::Ai2::Off; }
-            bool ExtraEnemy(int s) { return g_Config.extra[s].mode == Config::Ai2::Enemy; }
+            bool ExtraOn(int s) { return g_Config.extra[s].group > 0; }
+            bool ExtraEnemy(int s) { return g_Config.extra[s].group > 1; }  // any team but the player's
             const char* ExtraName(int s)
             {
                 static const char* const kNames[Config::kExtraAiSlots] = { "second", "third", "fourth" };
@@ -1060,16 +1080,24 @@ namespace BZROpenShim
 
             bool ApplyAlliances()
             {
+                // 1.1.0.156: team numbers. The player is team 1; the first AI
+                // and each active extra AI carry their own team number. AIs of
+                // one team are allies; every other pair stays hostile, whatever
+                // their faction.
                 bool ok = true;
-                if (g_Config.ai1 == Config::Ai2::Ally)
-                    ok = SafeAlly(kPlayerTeam, g_Config.aiTeam) && ok;
-                for (int s = 0; s < Config::kExtraAiSlots; ++s)
+                constexpr int kCount = 2 + Config::kExtraAiSlots;
+                const int ids[kCount] = { kPlayerTeam, g_Config.aiTeam, g_Config.extra[0].team,
+                                          g_Config.extra[1].team, g_Config.extra[2].team };
+                const int teams[kCount] = { 1, g_Config.aiGroup, g_ExtraActive[0] ? g_Config.extra[0].group : 0,
+                                            g_ExtraActive[1] ? g_Config.extra[1].group : 0,
+                                            g_ExtraActive[2] ? g_Config.extra[2].group : 0 };
+                for (int i = 0; i < kCount; ++i)
                 {
-                    if (g_Config.extra[s].mode == Config::Ai2::Ally)
-                        ok = SafeAlly(kPlayerTeam, g_Config.extra[s].team) && ok;
-                    else if (g_Config.extra[s].mode == Config::Ai2::Enemy &&
-                             g_Config.ai1 != Config::Ai2::Ally)  // an allied first AI is no ally of an enemy extra
-                        ok = SafeAlly(g_Config.aiTeam, g_Config.extra[s].team) && ok;
+                    if (teams[i] <= 0)
+                        continue;
+                    for (int j = i + 1; j < kCount; ++j)
+                        if (teams[j] > 0 && teams[i] == teams[j])
+                            ok = SafeAlly(ids[i], ids[j]) && ok;
                 }
                 return ok;
             }
@@ -1577,7 +1605,7 @@ namespace BZROpenShim
                 for (int s = 0; s < Config::kExtraAiSlots; ++s)
                     anyExtraEnemy = anyExtraEnemy || (g_ExtraActive[s] && ExtraEnemy(s));
                 const char* ai1Label =
-                    g_Config.ai1 == Config::Ai2::Ally ? "Allied AI" : (anyExtraEnemy ? "Enemy AI" : "AI");
+                    g_Config.aiGroup == 1 ? "Allied AI" : (anyExtraEnemy ? "Enemy AI" : "AI");
                 n += sprintf_s(text + n, sizeof(text) - n, "%s: %s, %s, %s. Units and buildings left: %d (peak %d)\r\n",
                                ai1Label, ai ? ai : g_Config.aiRecycler, AiModeLabel(),
                                DifficultyLabel(g_Config.aiDifficulty), aiLeft, g_PeakAi);
@@ -1674,7 +1702,7 @@ namespace BZROpenShim
                     return;
                 // A second enemy counts toward the win; an allied AI does not
                 // count either way (losing your own producers loses).
-                int enemyProducers = g_Config.ai1 == Config::Ai2::Ally ? 0 : aiProducers;
+                int enemyProducers = g_Config.aiGroup > 1 ? aiProducers : 0;
                 for (int s = 0; s < Config::kExtraAiSlots; ++s)
                     if (g_ExtraActive[s] && ExtraEnemy(s))
                         enemyProducers += extraProducers[s];

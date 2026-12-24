@@ -221,7 +221,7 @@ namespace BZROpenShim
                 int player = 0;
                 int ai = 1;
                 int aiDiff = 0;
-                int ai1 = 2;  // 1.1.0.155: first AI relation - 1 ally, 2 enemy (kAi2Keys values)
+                int ai1Team = 2;  // 1.1.0.156: team numbers - player is team 1; AIs pick 1..N (N = map spawns)
                 int ai2 = 0;
                 int ai2Faction = 2;
                 int ai2Diff = 0;
@@ -505,24 +505,32 @@ namespace BZROpenShim
                     return (d >= 0 && d <= 4 && v.find_first_not_of("0123456789") == std::string::npos) ? d + 1 : 0;
                 };
                 s.aiDiff = diffOf(IniString("AiDifficulty"));
-                s.ai1 = _stricmp(IniString("Ai1").c_str(), "ally") == 0 ? 1 : 2;
+                // 1.1.0.156: team numbers (0 = off for the extra AIs, 1 = the
+                // player's team = ally). Legacy ally/enemy/off values still read.
+                const auto teamOf = [](const std::string& v, int fallback) {
+                    if (v.empty())
+                        return fallback;
+                    if (_stricmp(v.c_str(), "off") == 0)
+                        return 0;
+                    if (_stricmp(v.c_str(), "ally") == 0)
+                        return 1;
+                    if (_stricmp(v.c_str(), "enemy") == 0)
+                        return 2;
+                    if (v.find_first_not_of("0123456789") == std::string::npos)
+                        return atoi(v.c_str());
+                    return fallback;
+                };
+                s.ai1Team = teamOf(IniString("Ai1"), 2);
+                if (s.ai1Team < 1)
+                    s.ai1Team = 2;
                 s.ai2Diff = diffOf(IniString("Ai2Difficulty"));
-                const std::string ai2 = IniString("Ai2");
-                for (int i = 0; i < kAi2Count; ++i)
-                    if (_stricmp(ai2.c_str(), kAi2Keys[i]) == 0)
-                        s.ai2 = i;
+                s.ai2 = teamOf(IniString("Ai2"), 0);
                 s.ai3Faction = FactionOf(IniString("Ai3Recycler"), 2);
                 s.ai4Faction = FactionOf(IniString("Ai4Recycler"), 2);
                 s.ai3Diff = diffOf(IniString("Ai3Difficulty"));
                 s.ai4Diff = diffOf(IniString("Ai4Difficulty"));
-                const std::string ai3 = IniString("Ai3");
-                for (int i = 0; i < kAi2Count; ++i)
-                    if (_stricmp(ai3.c_str(), kAi2Keys[i]) == 0)
-                        s.ai3 = i;
-                const std::string ai4 = IniString("Ai4");
-                for (int i = 0; i < kAi2Count; ++i)
-                    if (_stricmp(ai4.c_str(), kAi2Keys[i]) == 0)
-                        s.ai4 = i;
+                s.ai3 = teamOf(IniString("Ai3"), 0);
+                s.ai4 = teamOf(IniString("Ai4"), 0);
                 const auto aiModeOf = [&](const std::string& v) {
                     for (int i = 0; i < kModeCount; ++i)
                         if (_stricmp(v.c_str(), kModes[i].key) == 0)
@@ -620,28 +628,23 @@ namespace BZROpenShim
                 {
                 case RowMap: return g_Maps[s.map].label;
                 case RowPlayer: return s.factions[s.player].name;
-                case RowAiRel:
-                    return s.ai1 == 1 ? ShimText("openshim_ui:skirmish_ai2_ally", "Ally")
-                                      : ShimText("openshim_ui:skirmish_ai2_enemy", "Enemy");
+                case RowAiRel: return std::string("Team ") + std::to_string(s.ai1Team);
                 case RowAi: return s.factions[s.ai].name;
                 case RowMode: return kModes[s.mode].label;
                 case RowAiDiff: return DiffLabel(s.aiDiff);
                 case RowAi2:
-                    return s.ai2 == 1   ? ShimText("openshim_ui:skirmish_ai2_ally", "Ally")
-                           : s.ai2 == 2 ? ShimText("openshim_ui:skirmish_ai2_enemy", "Enemy")
-                                        : ShimText("openshim_ui:skirmish_ai2_off", "Off");
+                    return s.ai2 == 0 ? std::string(ShimText("openshim_ui:skirmish_ai2_off", "Off"))
+                                      : std::string("Team ") + std::to_string(s.ai2);
                 case RowAi2Faction: return s.ai2 == 0 ? std::string("-") : std::string(s.factions[s.ai2Faction].name);
                 case RowAi2Diff: return s.ai2 == 0 ? std::string("-") : std::string(DiffLabel(s.ai2Diff));
                 case RowAi3:
-                    return s.ai3 == 1   ? ShimText("openshim_ui:skirmish_ai2_ally", "Ally")
-                           : s.ai3 == 2 ? ShimText("openshim_ui:skirmish_ai2_enemy", "Enemy")
-                                        : ShimText("openshim_ui:skirmish_ai2_off", "Off");
+                    return s.ai3 == 0 ? std::string(ShimText("openshim_ui:skirmish_ai2_off", "Off"))
+                                      : std::string("Team ") + std::to_string(s.ai3);
                 case RowAi3Faction: return s.ai3 == 0 ? std::string("-") : std::string(s.factions[s.ai3Faction].name);
                 case RowAi3Diff: return s.ai3 == 0 ? std::string("-") : std::string(DiffLabel(s.ai3Diff));
                 case RowAi4:
-                    return s.ai4 == 1   ? ShimText("openshim_ui:skirmish_ai2_ally", "Ally")
-                           : s.ai4 == 2 ? ShimText("openshim_ui:skirmish_ai2_enemy", "Enemy")
-                                        : ShimText("openshim_ui:skirmish_ai2_off", "Off");
+                    return s.ai4 == 0 ? std::string(ShimText("openshim_ui:skirmish_ai2_off", "Off"))
+                                      : std::string("Team ") + std::to_string(s.ai4);
                 case RowAi4Faction: return s.ai4 == 0 ? std::string("-") : std::string(s.factions[s.ai4Faction].name);
                 case RowAi4Diff: return s.ai4 == 0 ? std::string("-") : std::string(DiffLabel(s.ai4Diff));
                 case RowAi2Mode: return kModes[s.ai2Mode].label;
@@ -814,6 +817,14 @@ namespace BZROpenShim
                 return ((value + step) % count + count) % count;
             }
 
+            // 1.1.0.156: how many teams the picked map holds (its spawn points;
+            // a 4-spawn map offers teams 1-4, a 3-spawn map 1-3).
+            int TeamCount()
+            {
+                const unsigned spawns = g_Maps.empty() ? 0u : g_Maps[g_State.map].spawns;
+                return spawns >= 1 ? static_cast<int>(spawns) : 2;
+            }
+
             void CycleRow(int R, int step)
             {
                 State& s = g_State;
@@ -829,12 +840,17 @@ namespace BZROpenShim
                     s.ship = 0;  // ships are per faction
                     RefreshRow(RowShip);
                     break;
-                case RowAiRel: s.ai1 = s.ai1 == 1 ? 2 : 1; break;
+                case RowAiRel:
+                {
+                    const int n = TeamCount();
+                    s.ai1Team = ((s.ai1Team - 1 + step) % n + n) % n + 1;
+                    break;
+                }
                 case RowAi: s.ai = Wrap(s.ai, step, static_cast<int>(s.factions.size())); break;
                 case RowMode: s.mode = Wrap(s.mode, step, kModeCount); break;
                 case RowAiDiff: s.aiDiff = Wrap(s.aiDiff, step, kDiffCount); break;
                 case RowAi2:
-                    s.ai2 = Wrap(s.ai2, step, kAi2Count);
+                    s.ai2 = Wrap(s.ai2, step, TeamCount() + 1);
                     RefreshRow(RowAi2Faction);
                     RefreshRow(RowAi2Diff);
                     break;
@@ -847,7 +863,7 @@ namespace BZROpenShim
                         s.ai2Diff = Wrap(s.ai2Diff, step, kDiffCount);
                     break;
                 case RowAi3:
-                    s.ai3 = Wrap(s.ai3, step, kAi2Count);
+                    s.ai3 = Wrap(s.ai3, step, TeamCount() + 1);
                     RefreshRow(RowAi3Faction);
                     RefreshRow(RowAi3Diff);
                     break;
@@ -860,7 +876,7 @@ namespace BZROpenShim
                         s.ai3Diff = Wrap(s.ai3Diff, step, kDiffCount);
                     break;
                 case RowAi4:
-                    s.ai4 = Wrap(s.ai4, step, kAi2Count);
+                    s.ai4 = Wrap(s.ai4, step, TeamCount() + 1);
                     RefreshRow(RowAi4Faction);
                     RefreshRow(RowAi4Diff);
                     break;
@@ -970,18 +986,22 @@ namespace BZROpenShim
                 const std::string ai2Diff = std::to_string(s.ai2Diff - 1);
                 const std::string ai3Diff = std::to_string(s.ai3Diff - 1);
                 const std::string ai4Diff = std::to_string(s.ai4Diff - 1);
+                const std::string ai1Team = std::to_string(s.ai1Team);
+                const std::string ai2Team = std::to_string(s.ai2);
+                const std::string ai3Team = std::to_string(s.ai3);
+                const std::string ai4Team = std::to_string(s.ai4);
                 const ShimConfigValue values[] = {
                     { "Skirmish", "PlayerRecycler", s.factions[s.player].recycler },
-                    { "Skirmish", "Ai1", kAi2Keys[s.ai1] },
+                    { "Skirmish", "Ai1", ai1Team.c_str() },
                     { "Skirmish", "AiRecycler", s.factions[s.ai].recycler },
                     { "Skirmish", "AiDifficulty", aiDiff.c_str() },
-                    { "Skirmish", "Ai2", kAi2Keys[s.ai2] },
+                    { "Skirmish", "Ai2", ai2Team.c_str() },
                     { "Skirmish", "Ai2Recycler", s.factions[s.ai2Faction].recycler },
                     { "Skirmish", "Ai2Difficulty", ai2Diff.c_str() },
-                    { "Skirmish", "Ai3", kAi2Keys[s.ai3] },
+                    { "Skirmish", "Ai3", ai3Team.c_str() },
                     { "Skirmish", "Ai3Recycler", s.factions[s.ai3Faction].recycler },
                     { "Skirmish", "Ai3Difficulty", ai3Diff.c_str() },
-                    { "Skirmish", "Ai4", kAi2Keys[s.ai4] },
+                    { "Skirmish", "Ai4", ai4Team.c_str() },
                     { "Skirmish", "Ai4Recycler", s.factions[s.ai4Faction].recycler },
                     { "Skirmish", "Ai4Difficulty", ai4Diff.c_str() },
                     { "Skirmish", "Ai2Mode", kModes[s.ai2Mode].key },
@@ -1022,17 +1042,17 @@ namespace BZROpenShim
                 {
                 case RowMap: return ShimText("openshim_ui:skirmish_row_map", "Map");
                 case RowPlayer: return ShimText("openshim_ui:skirmish_row_player", "Your faction");
-                case RowAiRel: return ShimText("openshim_ui:skirmish_row_ai_rel", "First AI");
+                case RowAiRel: return ShimText("openshim_ui:skirmish_row_ai_rel", "First AI team");
                 case RowAi: return ShimText("openshim_ui:skirmish_row_ai", "First AI faction");
                 case RowAiDiff: return ShimText("openshim_ui:skirmish_row_ai_diff", "First AI difficulty");
                 case RowMode: return ShimText("openshim_ui:skirmish_row_mode", "First AI mode");
-                case RowAi2: return ShimText("openshim_ui:skirmish_row_ai2", "Second AI");
+                case RowAi2: return ShimText("openshim_ui:skirmish_row_ai2", "Second AI team");
                 case RowAi2Faction: return ShimText("openshim_ui:skirmish_row_ai2_faction", "Second AI faction");
                 case RowAi2Diff: return ShimText("openshim_ui:skirmish_row_ai2_diff", "Second AI difficulty");
-                case RowAi3: return ShimText("openshim_ui:skirmish_row_ai3", "Third AI");
+                case RowAi3: return ShimText("openshim_ui:skirmish_row_ai3", "Third AI team");
                 case RowAi3Faction: return ShimText("openshim_ui:skirmish_row_ai3_faction", "Third AI faction");
                 case RowAi3Diff: return ShimText("openshim_ui:skirmish_row_ai3_diff", "Third AI difficulty");
-                case RowAi4: return ShimText("openshim_ui:skirmish_row_ai4", "Fourth AI");
+                case RowAi4: return ShimText("openshim_ui:skirmish_row_ai4", "Fourth AI team");
                 case RowAi4Faction: return ShimText("openshim_ui:skirmish_row_ai4_faction", "Fourth AI faction");
                 case RowAi4Diff: return ShimText("openshim_ui:skirmish_row_ai4_diff", "Fourth AI difficulty");
                 case RowAi2Mode: return ShimText("openshim_ui:skirmish_row_ai2_mode", "Second AI mode");
@@ -1133,6 +1153,19 @@ namespace BZROpenShim
                     s.order.insert(s.order.end(), kThird, kThird + 4);
                 if (spawns >= 5)
                     s.order.insert(s.order.end(), kFourth, kFourth + 4);
+                // 1.1.0.156: team numbers clamp to the map's team count (its
+                // spawn points).
+                const int teamCount = spawns >= 1 ? static_cast<int>(spawns) : 2;
+                if (s.ai1Team < 1)
+                    s.ai1Team = 1;
+                if (s.ai1Team > teamCount)
+                    s.ai1Team = teamCount;
+                if (s.ai2 > teamCount)
+                    s.ai2 = teamCount;
+                if (s.ai3 > teamCount)
+                    s.ai3 = teamCount;
+                if (s.ai4 > teamCount)
+                    s.ai4 = teamCount;
                 const int maxScroll = static_cast<int>(s.order.size()) - kSkirmishSlots;
                 if (s.scroll > maxScroll)
                     s.scroll = maxScroll;
