@@ -73,6 +73,7 @@ namespace BZROpenShim
             constexpr size_t kPositionOffset = 0x28;
 
             constexpr size_t kTeamScrapOffset = 0x16C;    // xor 0x33333333
+            constexpr size_t kTeamScrapMaxOffset = 0x170; // maxScrap (Team::AddScrap clamps to it; team_regen.cpp)
             constexpr size_t kTeamPilotsOffset = 0x174;
             constexpr size_t kTeamPilotsMaxOffset = 0x178;
             constexpr uint32_t kTeamScrapXor = 0x33333333u;
@@ -99,6 +100,7 @@ namespace BZROpenShim
                 int factories = 0;          // ODF stem *muf (expansion, 2026-12-23)
                 int armories = 0;           // ODF stem *slf
                 int silos = 0;              // ODF stem *silo (scrap silo)
+                int barracks = 0;           // ODF stem *barr (pilot cap: 10 + 5 each)
                 int freeGeysers = 0;        // geyser census: free geysers map-wide
                 Vec3 own[kMaxTrackedPositions];
                 int ownCount = 0;
@@ -124,10 +126,16 @@ namespace BZROpenShim
                 int buildingsLost = 0;
                 DWORD lastUnitLossTick = 0;
                 DWORD lastBuildingLossTick = 0;
+                // Economy-ceiling streaks (2026-12-24): consecutive scans at the
+                // scrap / pilot cap; kCeilingScans of them = "keeps hitting it".
+                int scrapCeilingStreak = 0;
+                int pilotCeilingStreak = 0;
             };
 
             bool g_Enabled = false;
             uint32_t g_LastAiTable = 0;
+            float g_TimeGrowth = 1.0f;
+            DWORD g_MissionStartTick = 0;
             DWORD g_LastScan = 0;
             DWORD g_LastApply = 0;
             int g_ScansSinceLog = 0;
@@ -249,6 +257,8 @@ namespace BZROpenShim
                             ++out.armories;
                         if (std::strstr(name, "silo") != nullptr)
                             ++out.silos;
+                        if (std::strstr(name, "barr") != nullptr)
+                            ++out.barracks;
                         if (hasPos && out.ownCount < kMaxTrackedPositions)
                             out.own[out.ownCount++] = pos;
                         // Base contacts (2026-12-24): only static objects (buildings,
@@ -418,6 +428,7 @@ namespace BZROpenShim
                 int scavengers;
                 int turrets;
                 const TeamState* state;
+                float growth;               // TimeGrowthFactor: scales every plan want with match time
             };
 
             bool ApplyWantCallback(const AiPlanScale::PlanWant& want, void* vctx)
@@ -448,6 +459,10 @@ namespace BZROpenShim
                 int target = static_cast<int>(base * f + 0.5f);
                 if (target < 1)
                     target = 1;
+                // Time growth (2026-12-24): the longer the match runs the stronger
+                // the AI grows - every plan want scales by the growth factor.
+                if (ctx->growth > 1.0f)
+                    target = static_cast<int>(static_cast<float>(target) * ctx->growth + 0.5f);
 
                 // Banking (v1.0.0.103, user's live match): while saving for the
                 // next unit, close the discretionary wants - extra scavengers
@@ -487,8 +502,15 @@ namespace BZROpenShim
                         }
                         else if (std::strstr(pname, "silo") != nullptr)
                         {
-                            target = ExpansionSiloWant(target, ctx->state->silos, !ctx->bank->threatened,
-                                                       ctx->state->scrap, EconomyEmergency(*ctx->state));
+                            target = ExpansionSiloWant(target, ctx->state->silos,
+                                                       ctx->state->scrapAtCeiling != 0, !ctx->bank->threatened,
+                                                       EconomyEmergency(*ctx->state));
+                        }
+                        else if (std::strstr(pname, "barr") != nullptr)
+                        {
+                            target = ExpansionBarracksWant(target, ctx->state->barracks,
+                                                           ctx->state->pilotsAtCeiling != 0, !ctx->bank->threatened,
+                                                           EconomyEmergency(*ctx->state));
                         }
                     }
                 }
@@ -496,9 +518,10 @@ namespace BZROpenShim
                 return true;
             }
 
-            bool ReadTeamResources(int team, int& scrap, int& pilots, int& pilotsMax)
+            bool ReadTeamResources(int team, int& scrap, int& scrapMax, int& pilots, int& pilotsMax)
             {
                 scrap = 0;
+                scrapMax = 0;
                 pilots = 0;
                 pilotsMax = 0;
                 const uintptr_t table = EngineGlobals::TeamPointerTable();
@@ -513,6 +536,7 @@ namespace BZROpenShim
                     scrap = static_cast<int>(
                         *reinterpret_cast<const uint32_t*>(teamPtr + kTeamScrapOffset) ^
                         kTeamScrapXor);
+                    scrapMax = *reinterpret_cast<const int*>(teamPtr + kTeamScrapMaxOffset);
                     pilots = *reinterpret_cast<const int*>(teamPtr + kTeamPilotsOffset);
                     pilotsMax = *reinterpret_cast<const int*>(teamPtr + kTeamPilotsMaxOffset);
                 }
@@ -525,7 +549,7 @@ namespace BZROpenShim
 
             void ApplyFactors(uint32_t teamAI, const TeamRuntime& rt)
             {
-                ApplyCtx ctx{ &rt.applied, &rt.bank, rt.state.scavengers, rt.state.turrets, &rt.state };
+                ApplyCtx ctx{ &rt.applied, &rt.bank, rt.state.scavengers, rt.state.turrets, &rt.state, g_TimeGrowth };
                 AiPlanScale::VisitTeamPlanWants(teamAI, &ApplyWantCallback, &ctx);
             }
 
@@ -537,8 +561,14 @@ namespace BZROpenShim
                 ScanArenaForTeam(team, scan);
                 scan.freeGeysers = CountFreeGeysers(census);
 
-                int scrap = 0, pilots = 0, pilotsMax = 0;
-                ReadTeamResources(static_cast<int>(team), scrap, pilots, pilotsMax);
+                int scrap = 0, scrapMax = 0, pilots = 0, pilotsMax = 0;
+                ReadTeamResources(static_cast<int>(team), scrap, scrapMax, pilots, pilotsMax);
+                // Ceilings (2026-12-24): scrap at Team::maxScrap, pilots at maxPilot;
+                // kCeilingScans scans in a row = "keeps hitting the ceiling".
+                const bool scrapAtCeil = scrapMax > 0 && scrap >= scrapMax;
+                rt.scrapCeilingStreak = scrapAtCeil ? rt.scrapCeilingStreak + 1 : 0;
+                const bool pilotsAtCeil = pilotsMax > 0 && pilots >= pilotsMax;
+                rt.pilotCeilingStreak = pilotsAtCeil ? rt.pilotCeilingStreak + 1 : 0;
 
                 // Base contacts only (buildings + turrets): enemies meeting the
                 // army away from home no longer count as a threat to the base.
@@ -561,6 +591,10 @@ namespace BZROpenShim
                 st.factories = scan.factories;
                 st.armories = scan.armories;
                 st.silos = scan.silos;
+                st.barracks = scan.barracks;
+                st.scrapMax = scrapMax;
+                st.scrapAtCeiling = rt.scrapCeilingStreak >= kCeilingScans ? 1 : 0;
+                st.pilotsAtCeiling = rt.pilotCeilingStreak >= kCeilingScans ? 1 : 0;
                 st.freeGeysers = scan.freeGeysers;
                 st.scavengersWanted = rt.wants.scavengersWanted;
                 st.turretsWanted = rt.wants.turretsWanted;
@@ -617,7 +651,7 @@ namespace BZROpenShim
 
                 if (logThisScan)
                 {
-                    Log(L"[AICOMM] team %u (%hs): scrap %d pilots %d/%d scav %d/%d turr %d/%d army %d/%d contacts %d age %us -> econ %.2f def %.2f off %.2f (bank %d thr %d bldg %d cnst %d geys %d fac %d arm %d silo %d)%hs\n",
+                    Log(L"[AICOMM] team %u (%hs): scrap %d pilots %d/%d scav %d/%d turr %d/%d army %d/%d contacts %d age %us -> econ %.2f def %.2f off %.2f (bank %d thr %d bldg %d cnst %d geys %d fac %d arm %d silo %d barr %d smax %d ceil %d%d)%hs\n",
                         team,
                         DifficultyLabel(difficulty),
                         st.scrap,
@@ -642,6 +676,10 @@ namespace BZROpenShim
                         st.factories,
                         st.armories,
                         st.silos,
+                        st.barracks,
+                        st.scrapMax,
+                        st.scrapAtCeiling,
+                        st.pilotsAtCeiling,
                         EconomyEmergency(st) ? " INCOME-EMERGENCY" : "");
                 }
             }
@@ -686,7 +724,12 @@ namespace BZROpenShim
                     g_Runtime[t] = TeamRuntime{};
                 g_LastAiTable = table;
                 g_LastScan = 0;
+                g_MissionStartTick = now;
+                g_TimeGrowth = 1.0f;
             }
+            if (g_MissionStartTick == 0)
+                g_MissionStartTick = now;
+            g_TimeGrowth = TimeGrowthFactor(static_cast<int>((now - g_MissionStartTick) / 60000u));
 
             const bool scanDue = (g_LastScan == 0 || now - g_LastScan >= kScanPeriodMs);
             if (scanDue)

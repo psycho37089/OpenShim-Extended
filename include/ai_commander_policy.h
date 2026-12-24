@@ -53,7 +53,17 @@ namespace BZROpenShim
             int factories = 0;
             int armories = 0;
             int silos = 0;
+            int barracks = 0;
             int freeGeysers = 0;
+
+            // Economy ceilings (2026-12-24): the team's scrap cap (Team+0x170
+            // maxScrap) and the pilot cap (Team+0x178 maxPilot = 10 + 5 per
+            // barracks). scrapAtCeiling / pilotsAtCeiling are true after
+            // kCeilingScans consecutive scans at the cap ("keeps hitting it") -
+            // the silo and barracks expansion wants read them.
+            int scrapMax = 0;
+            int scrapAtCeiling = 0;
+            int pilotsAtCeiling = 0;
 
             // Contacts at the BASE in the recent window (see collector): enemies
             // within kContactRadius of an own building or turret. Enemies meeting
@@ -345,10 +355,34 @@ namespace BZROpenShim
         // Values are ESTIMATES (tuning knobs); reference costs from the shipped
         // ODFs: factory scrapCost 10 (svmuf.odf), armory 6 (svslf.odf).
         // 30, not 100 (2026-12-24): the live watch held scrap at 7-10 with the base wanting; a 100 reserve never opened. 30 buys 3+ producers (factory 10, armory 6, silo 4) and the income-emergency check still holds expansion off when poor.
+        // 30, not 100 (2026-12-24): the live watch held scrap at 7-10 with the
+        // base wanting; a 100 reserve never opened. 30 buys 3+ producers
+        // (factory 10, armory 6, silo 4) and the income-emergency check still
+        // holds expansion off when poor.
         inline constexpr int kExpansionSurplusScrap = 30;
-        inline constexpr int kExpansionMaxFactories = 6;   // raised 2026-12-24: grow and keep building
-        inline constexpr int kExpansionMaxArmories = 5;
+        // Growth rules (user ask 2026-12-24): factories are the priority growth
+        // (one per free geyser, up to 6); armories stop at 2; silos come only
+        // when scrap keeps hitting the scrap cap (up to 6); barracks only when
+        // pilots keep hitting the pilot cap (up to 6).
+        inline constexpr int kExpansionMaxFactories = 6;
+        inline constexpr int kExpansionMaxArmories = 2;
+        inline constexpr int kExpansionMaxSilos = 6;
+        inline constexpr int kExpansionMaxBarracks = 6;
+        inline constexpr int kCeilingScans = 2;                   // consecutive scans at a cap = "keeps hitting"
         inline constexpr float kGeyserClaimCm = 6000.0f;          // "in use" radius, the ScrapRegen default (60 m)
+
+        // Time growth (user ask 2026-12-24 "the longer the player waits the AI
+        // needs to get stronger"): every plan want is scaled by this factor as
+        // the match runs. ESTIMATES (tuning): +1.0x per 30 minutes, capped 2.0x.
+        inline constexpr float kTimeGrowthPerMin = 1.0f / 30.0f;
+        inline constexpr float kTimeGrowthMax = 2.0f;
+        inline float TimeGrowthFactor(int elapsedMinutes)
+        {
+            if (elapsedMinutes <= 0)
+                return 1.0f;
+            const float g = 1.0f + kTimeGrowthPerMin * static_cast<float>(elapsedMinutes);
+            return g > kTimeGrowthMax ? kTimeGrowthMax : g;
+        }
 
         // 1 = factory, 2 = armory, 0 = neither (ODF stems: *muf / *slf).
         inline int ProducerClassOfName(const char* name)
@@ -379,19 +413,33 @@ namespace BZROpenShim
             return desired;
         }
 
-        // Silos (expansion ask 2026-12-23): while calm, outside an emergency and
-        // with scrap past the reserve, want one more scrap silo (scrapHold 20,
-        // scrapCost 4 per the shipped sbsilo.odf) up to the cap; the plan target
-        // returns when the condition stops. Values are ESTIMATES (tuning knobs).
-        inline constexpr int kExpansionMaxSilos = 5;
-
-        inline int ExpansionSiloWant(int planTarget, int owned, bool calm, int scrap, bool emergency)
+        // Silos (2026-12-24): only while scrap keeps hitting the scrap cap
+        // (scrapAtCeiling from the collector), calm, no income emergency: one
+        // more scrap silo (scrapHold 20, scrapCost 4 per sbsilo.odf) up to 6.
+        // A silo raises the cap, so a full bank repeats the want until the cap
+        // stops being hit.
+        inline int ExpansionSiloWant(int planTarget, int owned, bool scrapAtCeiling, bool calm, bool emergency)
         {
-            if (!calm || emergency || scrap < kExpansionSurplusScrap)
+            if (!calm || emergency || !scrapAtCeiling)
                 return planTarget;
             int desired = owned + 1;
             if (desired > kExpansionMaxSilos)
                 desired = kExpansionMaxSilos;
+            if (desired < planTarget)
+                desired = planTarget;
+            return desired;
+        }
+
+        // Barracks (2026-12-24): only while pilots keep hitting the pilot cap
+        // (pilotsAtCeiling), calm, no income emergency: one more barracks
+        // (sbbarr; maxPilot = 10 + 5 per barracks) up to 6.
+        inline int ExpansionBarracksWant(int planTarget, int owned, bool pilotsAtCeiling, bool calm, bool emergency)
+        {
+            if (!calm || emergency || !pilotsAtCeiling)
+                return planTarget;
+            int desired = owned + 1;
+            if (desired > kExpansionMaxBarracks)
+                desired = kExpansionMaxBarracks;
             if (desired < planTarget)
                 desired = planTarget;
             return desired;

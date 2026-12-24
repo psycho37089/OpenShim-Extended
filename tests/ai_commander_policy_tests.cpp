@@ -351,15 +351,33 @@ namespace
         CHECK(ExpansionProducerWant(1, 1, 4, 1, true, kExpansionSurplusScrap, false) == 2);
         CHECK(ExpansionProducerWant(1, 1, 4, 1, true, kExpansionSurplusScrap - 1, false) == 1);
 
-        // Silos: one more while calm, rich and outside an emergency, capped.
-        CHECK(ExpansionSiloWant(1, 1, false, 400, false) == 1);
-        CHECK(ExpansionSiloWant(1, 1, true, 400, true) == 1);
-        CHECK(ExpansionSiloWant(1, 1, true, kExpansionSurplusScrap - 1, false) == 1);
-        CHECK(ExpansionSiloWant(1, 1, true, 400, false) == 2);
-        CHECK(ExpansionSiloWant(1, 3, true, 400, false) == 4);
-        CHECK(ExpansionSiloWant(1, kExpansionMaxSilos, true, 400, false) == kExpansionMaxSilos);
-        CHECK(ExpansionSiloWant(1, 0, true, 400, false) == 1);
-        CHECK(ExpansionSiloWant(2, 0, true, 400, false) == 2);  // never below plan
+        // Silos (2026-12-24): only while scrap keeps hitting the cap, calm, no
+        // emergency: one more per scan, capped at 6.
+        CHECK(ExpansionSiloWant(1, 1, false, true, false) == 1);    // no ceiling hit -> plan
+        CHECK(ExpansionSiloWant(1, 1, true, false, false) == 1);    // not calm
+        CHECK(ExpansionSiloWant(1, 1, true, true, true) == 1);      // income emergency
+        CHECK(ExpansionSiloWant(1, 1, true, true, false) == 2);
+        CHECK(ExpansionSiloWant(1, kExpansionMaxSilos, true, true, false) == kExpansionMaxSilos);
+        CHECK(ExpansionSiloWant(1, 0, true, true, false) == 1);
+        CHECK(ExpansionSiloWant(2, 0, true, true, false) == 2);     // never below plan
+        CHECK(kExpansionMaxSilos == 6);
+        // Armories stop at 2 (user ask 2026-12-24); factories keep growing.
+        CHECK(kExpansionMaxArmories == 2);
+        CHECK(kExpansionMaxFactories == 6);
+
+        // Barracks (2026-12-24): only while pilots keep hitting the pilot cap.
+        CHECK(ExpansionBarracksWant(1, 1, false, true, false) == 1);
+        CHECK(ExpansionBarracksWant(1, 1, true, false, false) == 1);
+        CHECK(ExpansionBarracksWant(1, 1, true, true, true) == 1);
+        CHECK(ExpansionBarracksWant(1, 1, true, true, false) == 2);
+        CHECK(ExpansionBarracksWant(1, kExpansionMaxBarracks, true, true, false) == kExpansionMaxBarracks);
+        CHECK(kExpansionMaxBarracks == 6);
+
+        // Time growth (user ask 2026-12-24): +1.0x per 30 min, capped 2.0x.
+        CHECK(TimeGrowthFactor(0) == 1.0f);
+        CHECK(TimeGrowthFactor(15) == 1.5f);
+        CHECK(TimeGrowthFactor(30) == 2.0f);
+        CHECK(TimeGrowthFactor(600) == 2.0f);
     }
 }
 
