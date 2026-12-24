@@ -408,6 +408,7 @@
     <ClCompile Include="src\patches\precise_timestep.cpp" />
     <ClCompile Include="src\patches\armory_repair_pick.cpp" />
     <ClCompile Include="src\patches\armory_spread.cpp" />
+    <ClCompile Include="src\patches\ogre_scene_shave.cpp" />
     <ClCompile Include="src\patches\satellite_terrain_style.cpp" />
     <ClCompile Include="src\patches\remote_object_smoothing.cpp" />
     <ClCompile Include="src\patches\mouse_every_frame.cpp" />

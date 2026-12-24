@@ -1,0 +1,331 @@
+// Ogre scene-graph shave — S1 clean-subtree skip + S2 children-loop prefetch.
+//
+// What the profile says (live big fight 2026-12-23, stack sampler 40,820
+// samples): the frame thread spends ~12% in OgreSceneNode.cpp (Ogre 1.10.12,
+// OgreMain TimeDateStamp 0x5866BF6A SizeOfImage 0xA65000):
+//   - SceneNode::_updateBounds 0x103DCA90: the children AABB merge loop
+//     (hot at 0x3DCC23/0x3DCC2C: load child ptr [eax+0x20], add 0x14C,
+//     load child null enum [edx+0x18], test)  ~6.6%
+//   - SceneNode::_findVisibleObjects 0x103DC920: the children recursion loop
+//     (hot at 0x3DC996/0x3DC99E: push args + call [eax+0x150])  ~6%
+// Both hot spots are the std::map child iteration: dependent loads
+// (map node -> child pointer -> child AABB/vtable) = cache misses. The root
+// scene node is the caller in every sampled chain (SceneManager::
+// _updateSceneGraph 0x3B8760 -> root->_update(true,false) ->
+// SceneNode::_update 0x103DCA60 -> Node::_update 0x102A8730 + [_updateBounds];
+// SceneManager::_findVisibleObjects 0x3B31B0 -> root->_findVisibleObjects).
+//
+// S1 - clean-subtree skip. Ogre 1.10 SceneNode::_update is
+//        Node::_update(updateChildren, parentHasChanged);
+//        _updateBounds();                       // UNCONDITIONAL
+//   Node::_update already tracks everything that can dirty a subtree:
+//     mNeedParentUpdate [this+0x34]  (node transform changed / needUpdate)
+//     mNeedChildUpdate  [this+0x35]  (full children recursion due)
+//     mChildrenToUpdate set [this+0x28]  (selected dirty children)
+//     the parentHasChanged argument
+//   When none of those is set, no child transform was updated this call and
+//   the node's own transform did not change, so its merged world AABB is
+//   unchanged and _updateBounds can be skipped. Attached MovableObjects are
+//   the one un-flagged input: Ogre 1.10's getWorldBoundingBox(true) has no
+//   out-of-date flag (it re-derives getBoundingBox() x parent transform on
+//   every call, so an object's local box could change without node flags e.g.
+//   skeleton bounds). Nodes WITH attached objects therefore always recompute;
+//   only object-less nodes (the root and group nodes) take the skip.
+//   The whole SceneNode::_update body (0x1E bytes) is replaced by a jmp to
+//   HookSceneNodeUpdate, which makes the same two calls under the gate and
+//   also logs running counters.
+//
+// S2 - prefetch in the two children loops (naked stubs, jmp in / jmp back):
+//   (a) _updateBounds children loop head 0x3DCC20: the 9 bytes
+//       "mov edx,[eax+0x20]; add edx,0x14C" become a jmp to
+//       StubBoundsChildrenHead, which redoes them, looks one map node ahead
+//       ([eax] = next node, end = [edi+8]) and prefetches the next node
+//       line and the next child's mWorldAABB lines, then jumps to 0x3DCC29.
+//   (b) _findVisibleObjects children advance 0x3DC9A9: the 5 bytes
+//       "mov esi,[esi]; mov edx,[ebp+0xC]" become a jmp to
+//       StubVisibleChildrenAdvance, which redoes them and prefetches the
+//       next child object's first line and AABB line, then jumps to
+//       0x3DC9AE.
+//
+// Rows: module_addresses entries in scripts/patches.json, verified by
+// BindModuleRows (module name + TimeDateStamp + SizeOfImage + guard bytes);
+// export thunks are checked to land on the recorded bodies before patching.
+//
+// Config: on by default; OPENSHIM_DISABLE_OGRE_SCENE_SHAVE=1 leaves it stock.
+#include "ogre_scene_shave.h"
+#include "bool_token.h"
+#include "hook_engine.h"
+#include "shim_log.h"
+
+#include <Windows.h>
+#include <intrin.h>
+
+#include <atomic>
+#include <cstdint>
+#include <cstring>
+#include <vector>
+
+namespace BZROpenShim
+{
+    namespace
+    {
+        constexpr char kComponent[] = "ogre-scene";
+
+        // Ogre 1.10.12 Node / SceneNode layout (verified in Node::_update
+        // 0x102A8730 and SceneNode::_updateBounds 0x103DCA90):
+        //   +0x08  mChildren            (std::map header pointer)
+        //   +0x28  mChildrenToUpdate    (std::set header pointer)
+        //   +0x34  mNeedParentUpdate    (byte)
+        //   +0x35  mNeedChildUpdate     (byte)
+        //   +0x36  mParentNotified      (byte)
+        //   +0x120 mObjectsByName       (std::map header pointer)
+        //   +0x14C mWorldAABB min xyz / +0x158 max xyz / +0x164 null enum
+        constexpr uint32_t kChildrenToUpdateOffset = 0x28;
+        constexpr uint32_t kNeedParentUpdateOffset = 0x34;
+        constexpr uint32_t kNeedChildUpdateOffset = 0x35;
+        constexpr uint32_t kObjectsByNameOffset = 0x120;
+
+        using FnNodeUpdate = void(__fastcall*)(void* self, void* edx, uint8_t updateChildren, uint8_t parentHasChanged);
+        using FnUpdateBounds = void(__fastcall*)(void* self, void* edx);
+
+        FnNodeUpdate g_nodeUpdate = nullptr;
+        FnUpdateBounds g_updateBounds = nullptr;
+        uint32_t g_backBoundsChildrenHead = 0;   // 0x3DCC29: mov ecx,[edx+0x18]
+        uint32_t g_backVisibleAdvance = 0;       // 0x3DC9AE: cmp esi,edi
+
+        std::atomic<uint64_t> g_updates{0};
+        std::atomic<uint64_t> g_skips{0};
+        std::atomic<uint64_t> g_cleanWithObjects{0};
+        std::atomic<uint64_t> g_topLevel{0};   // root _update calls = _updateSceneGraph calls
+        int g_depth = 0;                         // re-entrancy depth (main thread only)
+        LONGLONG g_lastLog = 0;
+
+        // ---- S2 stubs (naked) -------------------------------------------------
+
+        // Entered with eax = current map node, edi = this; must leave edx =
+        // child + 0x14C and jump to 0x3DCC29. May clobber ecx (reloaded at
+        // 0x3DCC29 with mov ecx,[edx+0x18]). Eax/esi/ebp/esp preserved.
+        __declspec(naked) void StubBoundsChildrenHead()
+        {
+            __asm
+            {
+                mov edx, dword ptr [eax + 0x20]
+                add edx, 0x14C
+                mov ecx, dword ptr [eax]
+                cmp ecx, dword ptr [edi + 8]
+                je done
+                prefetcht0 [ecx]
+                mov ecx, dword ptr [ecx + 0x20]
+                prefetcht0 [ecx + 0x14C]
+                prefetcht0 [ecx + 0x164]
+            done:
+                jmp dword ptr [g_backBoundsChildrenHead]
+            }
+        }
+
+        // Entered with esi = current map node, edi = children header, ebp =
+        // _findVisibleObjects frame. Redoes the replaced 5 bytes, prefetches
+        // the next child's object line and AABB line, jumps to 0x3DC9AE.
+        __declspec(naked) void StubVisibleChildrenAdvance()
+        {
+            __asm
+            {
+                mov esi, dword ptr [esi]
+                mov edx, dword ptr [ebp + 0xC]
+                cmp esi, edi
+                je done
+                mov ecx, dword ptr [esi + 0x20]
+                prefetcht0 [ecx]
+                prefetcht0 [ecx + 0x14C]
+            done:
+                jmp dword ptr [g_backVisibleAdvance]
+            }
+        }
+
+        // ---- S1 hook ----------------------------------------------------------
+
+        void __fastcall HookSceneNodeUpdate(void* self, void* /*edx*/, uint8_t updateChildren, uint8_t parentHasChanged)
+        {
+            const uint8_t* obj = static_cast<const uint8_t*>(self);
+
+            // Dirty test BEFORE Node::_update clears the flags.
+            bool dirty = obj[kNeedParentUpdateOffset] != 0 || parentHasChanged != 0;
+            if (!dirty && updateChildren != 0)
+            {
+                dirty = obj[kNeedChildUpdateOffset] != 0;
+                if (!dirty)
+                {
+                    const void* setHead = *reinterpret_cast<const void* const*>(obj + kChildrenToUpdateOffset);
+                    dirty = setHead != nullptr && *static_cast<const void* const*>(setHead) != setHead;
+                }
+            }
+
+            bool skip = false;
+            if (!dirty)
+            {
+                const void* mapHead = *reinterpret_cast<const void* const*>(obj + kObjectsByNameOffset);
+                const bool hasObjects = mapHead != nullptr && *static_cast<const void* const*>(mapHead) != mapHead;
+                skip = !hasObjects;
+                if (hasObjects)
+                    g_cleanWithObjects.fetch_add(1, std::memory_order_relaxed);
+            }
+
+            const bool topLevel = (g_depth == 0);
+            g_depth++;
+            g_nodeUpdate(self, nullptr, updateChildren, parentHasChanged);
+
+            g_depth--;
+            if (topLevel)
+                g_topLevel.fetch_add(1, std::memory_order_relaxed);
+
+            if (skip)
+                g_skips.fetch_add(1, std::memory_order_relaxed);
+            else
+                g_updateBounds(self, nullptr);
+
+            g_updates.fetch_add(1, std::memory_order_relaxed);
+
+            const LONGLONG now = GetTickCount64();
+            if (now - g_lastLog >= 5000)
+            {
+                g_lastLog = now;
+                const uint64_t u = g_updates.load(std::memory_order_relaxed);
+                const uint64_t s = g_skips.load(std::memory_order_relaxed);
+                const uint64_t b = g_cleanWithObjects.load(std::memory_order_relaxed);
+                const uint64_t t = g_topLevel.load(std::memory_order_relaxed);
+                LogShimA(LogLevel::Info, kComponent,
+                         "[OGRE SHAVE] SceneNode::_update calls=%llu bounds=%llu clean-skips=%llu (%.1f%%) clean-with-objects=%llu root-updates=%llu",
+                         static_cast<unsigned long long>(u), static_cast<unsigned long long>(u - s),
+                         static_cast<unsigned long long>(s), u ? 100.0 * static_cast<double>(s) / static_cast<double>(u) : 0.0,
+                         static_cast<unsigned long long>(b), static_cast<unsigned long long>(t));
+            }
+        }
+
+        // ---- install ----------------------------------------------------------
+
+        bool Disabled()
+        {
+            char value[16] = {};
+            const DWORD n = GetEnvironmentVariableA("OPENSHIM_DISABLE_OGRE_SCENE_SHAVE", value,
+                                                    static_cast<DWORD>(sizeof(value)));
+            return n > 0 && n < sizeof(value) && BoolToken::IsTruthy(value, n);
+        }
+
+        uint32_t JumpTargetOf(uint32_t thunk)
+        {
+            if (!thunk || *reinterpret_cast<const uint8_t*>(thunk) != 0xE9)
+                return 0;
+            int32_t rel = 0;
+            std::memcpy(&rel, reinterpret_cast<const void*>(thunk + 1), 4);
+            return thunk + 5 + static_cast<uint32_t>(rel);
+        }
+
+        bool WriteCode(uint32_t site, const void* data, size_t len)
+        {
+            DWORD oldProtect = 0;
+            if (!VirtualProtect(reinterpret_cast<void*>(site), len, PAGE_EXECUTE_READWRITE, &oldProtect))
+                return false;
+            std::memcpy(reinterpret_cast<void*>(site), data, len);
+            FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<void*>(site), len);
+            DWORD ignored = 0;
+            VirtualProtect(reinterpret_cast<void*>(site), len, oldProtect, &ignored);
+            return true;
+        }
+
+        std::vector<uint8_t> JmpPayload(uint32_t site, uint32_t target, size_t len)
+        {
+            std::vector<uint8_t> buf(len, 0x90);
+            buf[0] = 0xE9;
+            const int32_t rel = static_cast<int32_t>(target) - static_cast<int32_t>(site + 5);
+            std::memcpy(&buf[1], &rel, 4);
+            return buf;
+        }
+
+        bool Install(HMODULE ogre)
+        {
+            uint32_t sceneNodeUpdate = 0, nodeUpdate = 0, updateBounds = 0;
+            uint32_t findVisible = 0, boundsChildrenHead = 0, visibleAdvance = 0;
+            const HookEngine::EngineRow rows[] = {
+                {"OgreSceneNodeUpdate", &sceneNodeUpdate},
+                {"OgreNodeUpdate", &nodeUpdate},
+                {"OgreSceneNodeUpdateBounds", &updateBounds},
+                {"OgreSceneNodeFindVisibleObjects", &findVisible},
+                {"OgreSceneNodeBoundsChildrenHead", &boundsChildrenHead},
+                {"OgreSceneNodeVisibleChildrenAdvance", &visibleAdvance},
+            };
+            if (!HookEngine::BindModuleRows("Ogre scene shave", ogre, rows))
+                return false;
+
+            const auto exportAt = [](HMODULE module, const char* name) -> uint32_t {
+                return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(GetProcAddress(module, name)));
+            };
+            const uint32_t updateExport = exportAt(ogre, "?_update@SceneNode@Ogre@@UAEX_N0@Z");
+            const uint32_t boundsExport = exportAt(ogre, "?_updateBounds@SceneNode@Ogre@@UAEXXZ");
+            const uint32_t visibleExport = exportAt(
+                ogre, "?_findVisibleObjects@SceneNode@Ogre@@UAEXPAVCamera@2@PAVRenderQueue@2@PAUVisibleObjectsBoundsInfo@2@_N33@Z");
+            const uint32_t nodeUpdateExport = exportAt(ogre, "?_update@Node@Ogre@@UAEX_N0@Z");
+            if (JumpTargetOf(updateExport) != sceneNodeUpdate ||
+                JumpTargetOf(boundsExport) != updateBounds ||
+                JumpTargetOf(visibleExport) != findVisible ||
+                JumpTargetOf(nodeUpdateExport) != nodeUpdate)
+            {
+                LogShimA(LogLevel::Warn, kComponent,
+                         "[OGRE SHAVE] rows do not match the OgreMain exports; left stock");
+                return false;
+            }
+
+            g_nodeUpdate = reinterpret_cast<FnNodeUpdate>(static_cast<uintptr_t>(nodeUpdate));
+            g_updateBounds = reinterpret_cast<FnUpdateBounds>(static_cast<uintptr_t>(updateBounds));
+            g_backBoundsChildrenHead = boundsChildrenHead + 9;
+            g_backVisibleAdvance = visibleAdvance + 5;
+
+            // S1: replace SceneNode::_update's whole 0x1E-byte body with a jmp.
+            const uint32_t hookUpdate = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&HookSceneNodeUpdate));
+            const uint32_t stubBounds = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&StubBoundsChildrenHead));
+            const uint32_t stubVisible = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&StubVisibleChildrenAdvance));
+
+            // S2 first (so a failure leaves the update function stock), then S1.
+            std::vector<uint8_t> headPayload = JmpPayload(boundsChildrenHead, stubBounds, 9);
+            if (!WriteCode(boundsChildrenHead, headPayload.data(), headPayload.size()))
+            {
+                LogShimA(LogLevel::Warn, kComponent, "[OGRE SHAVE] could not patch the bounds child loop; left stock");
+                return false;
+            }
+            std::vector<uint8_t> advancePayload = JmpPayload(visibleAdvance, stubVisible, 5);
+            if (!WriteCode(visibleAdvance, advancePayload.data(), advancePayload.size()))
+            {
+                LogShimA(LogLevel::Warn, kComponent, "[OGRE SHAVE] could not patch the visible child advance; left stock");
+                return false;
+            }
+            std::vector<uint8_t> updatePayload = JmpPayload(sceneNodeUpdate, hookUpdate, 0x1E);
+            if (!WriteCode(sceneNodeUpdate, updatePayload.data(), updatePayload.size()))
+            {
+                LogShimA(LogLevel::Warn, kComponent, "[OGRE SHAVE] could not patch SceneNode::_update; left stock");
+                return false;
+            }
+            return true;
+        }
+    }
+
+    void InstallOgreSceneShaveIfPossible()
+    {
+        static bool attempted = false;
+        if (attempted)
+            return;
+        HMODULE ogre = GetModuleHandleA("OgreMain.dll");
+        if (!ogre)
+            return;
+        attempted = true;
+
+        if (Disabled())
+        {
+            LogShimA(LogLevel::Info, kComponent, "[OGRE SHAVE] disabled by OPENSHIM_DISABLE_OGRE_SCENE_SHAVE");
+            return;
+        }
+        if (Install(ogre))
+        {
+            LogShimA(LogLevel::Info, kComponent,
+                     "[OGRE SHAVE] installed: SceneNode::_update clean-subtree skip + 2 children-loop prefetch stubs");
+        }
+    }
+}

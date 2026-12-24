@@ -10025,6 +10025,60 @@
       "rva": "0x0009E9E0",
       "expected": "55 8B EC 51 83 3D ?? ?? ?? ?? 00 74 31 A1 ?? ?? ?? ?? 83 C9 FF 83 C0 14 F0 0F C1 08 49 75 1F",
       "identity": "atexit destructor of the function-local static shared pointer in the function at RVA 0x58EF0 (this, stage, enabled, texture), which registers it at RVA 0x58F30 and stores the last bound texture in it at RVA 0x58F92. Its object and counted-rep words are the abs32 operands at +0x6 and +0xE. Every logged exit crash at OgreMain+0x3883C0 runs through this destructor at DLL detach."
+    },
+    {
+      "name": "OgreSceneNodeUpdate",
+      "module": "OgreMain.dll",
+      "time_date_stamp": "0x5866BF6A",
+      "size_of_image": "0x00A65000",
+      "rva": "0x003DCA60",
+      "expected": "55 8B EC 56 FF 75 0C 8B F1 FF 75 08 E8 A7 9D C5 FF 8B 06 8B CE FF 90 4C 01 00 00 5E 5D C2 08 00",
+      "identity": "SceneNode::_update(bool updateChildren, bool parentHasChanged) body, OgreMain.dll Ogre 1.10.12 (TimeDateStamp 0x5866BF6A, SizeOfImage 0xA65000), verified via its export thunk (?_update@SceneNode@Ogre@@UAEX_N0@Z -> this rva): push ebp; mov ebp,esp; push esi; push [ebp+0xC] (parentHasChanged); mov esi,ecx; push [ebp+8] (updateChildren); call 0x102A8730 Node::_update (rel32 FFC59DA7); mov eax,[esi]; mov ecx,esi; call [eax+0x14C] (_updateBounds); pop esi; pop ebp; ret 8. 0x1E bytes total. Loader-scene-shave S1 replaces the whole body with a jmp to its clean-skip hook."
+    },
+    {
+      "name": "OgreNodeUpdate",
+      "module": "OgreMain.dll",
+      "time_date_stamp": "0x5866BF6A",
+      "size_of_image": "0x00A65000",
+      "rva": "0x002A8730",
+      "expected": "55 8B EC 51 53 8B D9 89 5D FC 80 7B 34 00 C6 43 36 00 75 07",
+      "identity": "Node::_update(bool updateChildren, bool parentHasChanged) real body, Ogre 1.10.12 (export ?_update@Node@Ogre@@UAEX_N0@Z at 0x36818 is the jmp thunk to this rva). Reads the dirty flags the S1 clean-skip hook tests: byte [this+0x34] mNeedParentUpdate (recompute transform if set or parentHasChanged), byte [this+0x35] mNeedChildUpdate (full children recursion), byte [this+0x36] mParentNotified (cleared at entry), std::set mChildrenToUpdate header pointer at [this+0x28] (empty when [head]==head). Children called through vtable slot 0xCC (_update)."
+    },
+    {
+      "name": "OgreSceneNodeUpdateBounds",
+      "module": "OgreMain.dll",
+      "time_date_stamp": "0x5866BF6A",
+      "size_of_image": "0x00A65000",
+      "rva": "0x003DCA90",
+      "expected": "55 8B EC 83 EC 18 56 57 8B F9 8B 87 20 01 00 00 C7 87 64 01 00 00 00 00",
+      "identity": "SceneNode::_updateBounds(void) virtual body (export ?_updateBounds@SceneNode@Ogre@@UAEXXZ -> this rva), Ogre 1.10.12. Resets mWorldAABB at [this+0x14C..0x160] (null enum [this+0x164]=0), merges getWorldBoundingBox(true) for every object in the std::map [this+0x120] (calls vtable+0x10), then merges every child's mWorldAABB over the std::map [this+0x8] (loop 0x3DCC20..0x3DCD71; hot 0x3DCC23/0x3DCC2C). Called by SceneNode::_update via vtable slot 0x14C."
+    },
+    {
+      "name": "OgreSceneNodeFindVisibleObjects",
+      "module": "OgreMain.dll",
+      "time_date_stamp": "0x5866BF6A",
+      "size_of_image": "0x00A65000",
+      "rva": "0x003DC920",
+      "expected": "55 8B EC 51 53 8B D9 8B 4D 08 6A 00 89 5D FC 8B 11 8D 83 4C",
+      "identity": "SceneNode::_findVisibleObjects(Camera*, RenderQueue*, VisibleObjectsBoundsInfo*, bool includeChildren, bool displayNodes, bool onlyShadowCasters) virtual body (export ?_findVisibleObjects@SceneNode@Ogre@@UAEX... -> this rva), Ogre 1.10.12: cam->isVisible(mWorldAABB) via vtable+0x1AC (lea eax,[ebx+0x14C]); processVisibleObject for each object of the map [this+0x120] (call 0x1000F8C6); children recursion over the map [this+0x8] (loop 0x3DC990..0x3DC9B0, call child vtable+0x150; hot 0x3DC996/0x3DC99E). Used by the loader-scene-shave export validation."
+    },
+    {
+      "name": "OgreSceneNodeBoundsChildrenHead",
+      "module": "OgreMain.dll",
+      "time_date_stamp": "0x5866BF6A",
+      "size_of_image": "0x00A65000",
+      "rva": "0x003DCC20",
+      "expected": "8B 50 20 81 C2 4C 01 00 00 8B 4A 18 85 C9",
+      "identity": "_updateBounds children-merge loop head (Ogre 1.10.12): mov edx,[eax+0x20] (child from map node); add edx,0x14C (child mWorldAABB); mov ecx,[edx+0x18] (null enum); test ecx,ecx. 9 bytes (mov+add) are replaced by the S2 jmp to StubBoundsChildrenHead which redoes them, prefetches the next map node / next child AABB lines, then jumps to 0x3DCC29 (mov ecx,[edx+0x18]). Eax = map node, edi = this; loop tail 0x3DCD6C mov eax,[eax]; cmp eax,[edi+8]; jne 0x103DCC20."
+    },
+    {
+      "name": "OgreSceneNodeVisibleChildrenAdvance",
+      "module": "OgreMain.dll",
+      "time_date_stamp": "0x5866BF6A",
+      "size_of_image": "0x00A65000",
+      "rva": "0x003DC9A9",
+      "expected": "8B 36 8B 55 0C 3B F7 75 DE",
+      "identity": "_findVisibleObjects children-recursion loop advance (Ogre 1.10.12): mov esi,[esi] (next map node, 2 bytes); mov edx,[ebp+0xC] (reload RenderQueue, 3 bytes); cmp esi,edi (children header); jne 0x103DC990. The 5 bytes (mov+mov) are replaced by the S2 jmp to StubVisibleChildrenAdvance which redoes them, prefetches the next child object's line and mWorldAABB line, then jumps to 0x3DC9AE (cmp esi,edi)."
     }
   ],
   "globals": [
