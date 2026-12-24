@@ -99,9 +99,11 @@ namespace BZROpenShim
                 int factories = 0;          // ODF stem *muf (expansion, 2026-12-23)
                 int armories = 0;           // ODF stem *slf
                 int silos = 0;              // ODF stem *silo (scrap silo)
-                int freeGeysersNear = 0;    // geyser census: unclaimed geysers within reach of the base
+                int freeGeysers = 0;        // geyser census: free geysers map-wide
                 Vec3 own[kMaxTrackedPositions];
                 int ownCount = 0;
+                Vec3 base[kMaxTrackedPositions];   // own buildings, turrets, mines: the base, not the army
+                int baseCount = 0;
                 Vec3 enemy[kMaxTrackedPositions];
                 int enemyCount = 0;
             };
@@ -229,7 +231,8 @@ namespace BZROpenShim
                         if (name[0] == '\0')
                             continue;
 
-                        switch (ClassifyName(name))
+                        const Role role = ClassifyName(name);
+                        switch (role)
                         {
                         case Role::Scavenger: ++out.scavengers; break;
                         case Role::Constructor: ++out.constructors; break;
@@ -248,6 +251,14 @@ namespace BZROpenShim
                             ++out.silos;
                         if (hasPos && out.ownCount < kMaxTrackedPositions)
                             out.own[out.ownCount++] = pos;
+                        // Base contacts (2026-12-24): only static objects (buildings,
+                        // turrets) count as "the base" for the threat memory, so an
+                        // army fighting away from home no longer keeps the commander
+                        // threatened (the 2026-12-23 watch: thr=1 for a whole match
+                        // while its army fought; the calm-gated expansion never ran).
+                        if (hasPos && (role == Role::Building || role == Role::Turret) &&
+                            out.baseCount < kMaxTrackedPositions)
+                            out.base[out.baseCount++] = pos;
                     }
                     else if (hasPos && out.enemyCount < kMaxTrackedPositions)
                     {
@@ -256,19 +267,19 @@ namespace BZROpenShim
                 }
             }
 
-            int CountContacts(const TeamScan& scan)
+            int CountContacts(const Vec3* ownPoints, int ownPointCount, const TeamScan& scan)
             {
-                if (scan.ownCount == 0 || scan.enemyCount == 0)
+                if (ownPointCount == 0 || scan.enemyCount == 0)
                     return 0;
                 const float radius2 = kContactRadiusCm * kContactRadiusCm;
                 int contacts = 0;
                 for (int e = 0; e < scan.enemyCount; ++e)
                 {
-                    for (int o = 0; o < scan.ownCount; ++o)
+                    for (int o = 0; o < ownPointCount; ++o)
                     {
-                        const float dx = scan.enemy[e].x - scan.own[o].x;
-                        const float dy = scan.enemy[e].y - scan.own[o].y;
-                        const float dz = scan.enemy[e].z - scan.own[o].z;
+                        const float dx = scan.enemy[e].x - ownPoints[o].x;
+                        const float dy = scan.enemy[e].y - ownPoints[o].y;
+                        const float dz = scan.enemy[e].z - ownPoints[o].z;
                         if (dx * dx + dy * dy + dz * dz <= radius2)
                         {
                             ++contacts;
@@ -283,9 +294,8 @@ namespace BZROpenShim
             // Same geyser identity the ScrapRegen option documents: map objects
             // labelled "geyser" (ODF eggeizr1). A geyser is claimed while a
             // recycler, factory or armory of ANY team stands within
-            // kGeyserClaimCm, and counted for expansion when free and within
-            // kExpansionGeyserNearCm of an own object. One arena pass per scan,
-            // shared by every team.
+            // kGeyserClaimCm and counts for expansion when free. One arena pass
+            // per scan, shared by every team.
             struct GeyserCensus
             {
                 static constexpr int kMaxGeysers = 128;
@@ -357,10 +367,14 @@ namespace BZROpenShim
                 }
             }
 
-            int CountFreeGeysersNear(const GeyserCensus& census, const TeamScan& own)
+            // Every geyser that is free map-wide (no producer of any team within
+            // kGeyserClaimCm). Map-wide on purpose (2026-12-24): with ScrapRegen
+            // a producer on a geyser trickles scrap, so each open geyser is an
+            // income source - the user asked the AI to "see any open geysers and
+            // think that's a source of scrap because of the regen".
+            int CountFreeGeysers(const GeyserCensus& census)
             {
                 const float claim2 = kGeyserClaimCm * kGeyserClaimCm;
-                const float near2 = kExpansionGeyserNearCm * kExpansionGeyserNearCm;
                 int free = 0;
                 for (int g = 0; g < census.geyserCount; ++g)
                 {
@@ -372,17 +386,7 @@ namespace BZROpenShim
                         if (dx * dx + dz * dz <= claim2)
                             claimed = true;
                     }
-                    if (claimed)
-                        continue;
-                    bool isNear = false;
-                    for (int o = 0; o < own.ownCount && !isNear; ++o)
-                    {
-                        const float dx = own.own[o].x - census.gx[g];
-                        const float dz = own.own[o].z - census.gz[g];
-                        if (dx * dx + dz * dz <= near2)
-                            isNear = true;
-                    }
-                    if (isNear)
+                    if (!claimed)
                         ++free;
                 }
                 return free;
@@ -477,7 +481,7 @@ namespace BZROpenShim
                         {
                             const int cap = producerClass == 1 ? kExpansionMaxFactories : kExpansionMaxArmories;
                             const int owned = producerClass == 1 ? ctx->state->factories : ctx->state->armories;
-                            target = ExpansionProducerWant(target, owned, cap, ctx->state->freeGeysersNear,
+                            target = ExpansionProducerWant(target, owned, cap, ctx->state->freeGeysers,
                                                            !ctx->bank->threatened, ctx->state->scrap,
                                                            EconomyEmergency(*ctx->state));
                         }
@@ -531,12 +535,14 @@ namespace BZROpenShim
                 TeamRuntime& rt = g_Runtime[team];
                 TeamScan scan;
                 ScanArenaForTeam(team, scan);
-                scan.freeGeysersNear = CountFreeGeysersNear(census, scan);
+                scan.freeGeysers = CountFreeGeysers(census);
 
                 int scrap = 0, pilots = 0, pilotsMax = 0;
                 ReadTeamResources(static_cast<int>(team), scrap, pilots, pilotsMax);
 
-                const int contacts = CountContacts(scan);
+                // Base contacts only (buildings + turrets): enemies meeting the
+                // army away from home no longer count as a threat to the base.
+                const int contacts = CountContacts(scan.base, scan.baseCount, scan);
                 if (contacts > 0)
                 {
                     rt.lastContactTick = now;
@@ -555,7 +561,7 @@ namespace BZROpenShim
                 st.factories = scan.factories;
                 st.armories = scan.armories;
                 st.silos = scan.silos;
-                st.freeGeysersNear = scan.freeGeysersNear;
+                st.freeGeysers = scan.freeGeysers;
                 st.scavengersWanted = rt.wants.scavengersWanted;
                 st.turretsWanted = rt.wants.turretsWanted;
                 st.armyWanted = rt.wants.armyWanted;
@@ -632,7 +638,7 @@ namespace BZROpenShim
                         rt.bank.threatened ? 1 : 0,
                         st.buildings,
                         scan.constructors,
-                        st.freeGeysersNear,
+                        st.freeGeysers,
                         st.factories,
                         st.armories,
                         st.silos,

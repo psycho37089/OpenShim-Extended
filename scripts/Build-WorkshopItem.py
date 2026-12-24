@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Steam Workshop upload folder for the OpenShim 1.1.0.136 build.
+"""Build the Steam Workshop upload folder for the OpenShim 1.1.0.137 build.
 
 Layout mirrors the Campaign Reimagined item (item 3686673790) so the game-side
 auto-copy and OpenShim's own updater/asset-sync understand it:
@@ -30,7 +30,7 @@ REPO = args.repo
 CRITEM = args.cr_item
 OUT = args.out
 ITEM = os.path.join(OUT, "openshim")
-VERSION = "1.1.0.136"
+VERSION = "1.1.0.137"
 
 def sha256(path):
     h = hashlib.sha256()
@@ -171,11 +171,11 @@ with open(P("OPENSHIM_PIN.txt"), "w", newline="\r\n") as f:
 
 DESCRIPTION_TEXT = r"""[b]OpenShim — extended caps, regeneration, and an AI that builds big.[/b]
 
-The OpenShim engine patch suite (build 1.1.0.136, upstream v1.0.0.90 base); every switch lives on the [b]Options → OpenShim Features[/b] page.
+The OpenShim engine patch suite (build 1.1.0.137, upstream v1.0.0.90 base); every switch lives on the [b]Options → OpenShim Features[/b] page.
 
-[b]New in 1.1.0.136[/b]
+[b]New in 1.1.0.137[/b]
 [list]
-[*][b]The AI expands[/b] — surplus scrap buys factories, armories at free geysers and up to 3 silos.
+[*][b]The AI expands[/b] — surplus scrap buys factories and armories at any free geyser on the map, and up to 5 silos; base-only threat memory.
 [*][b]Scavengers survive by default[/b] — smart pathing, threat avoidance and stuck escape on for every team.
 [*][b]SKIRMISH screen text fixed[/b] — the 1.1.0.130 scene-graph gate that hid the words is off again.
 [*][b]Extra Factories, Armories and Constructors[/b] — producer slots past the four; rows show [b]1/3[/b], ALT cycles.
@@ -302,7 +302,7 @@ with open(f"{OUT}/Upload-README.txt", "w", newline="\r\n", encoding="utf-8") as 
         "What is inside (mirrors the Campaign Reimagined item layout, so the game-side\r\n"
         "auto-copy and OpenShim's own updater/asset-sync understand it):\r\n"
         "  winmm.dll, bzloader.dll, openshim.dll, bzfile_replace_helper.exe, bzfile.dll   loose bootstrap\r\n"
-        "  OpenShimManifest.lua          formatVersion 3, version 1.1.0.136, sha256+size for every payload\r\n"
+        "  OpenShimManifest.lua          formatVersion 3, version 1.1.0.137, sha256+size for every payload\r\n"
         "  *.payload                     the support files the runtime stages (patches.json, net.ini, ini...)\r\n"
         "  openshim/renderer/enhanced/   renderer asset set (118 files)\r\n"
         "  OpenShimPayload/ui/           custom widget asset set (29 files)\r\n"

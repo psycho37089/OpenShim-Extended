@@ -336,7 +336,7 @@ namespace
         // No expansion while not calm, in an emergency, without surplus or without a free geyser.
         CHECK(ExpansionProducerWant(1, 1, 4, 5, false, 400, false) == 1);
         CHECK(ExpansionProducerWant(1, 1, 4, 5, true, 400, true) == 1);
-        CHECK(ExpansionProducerWant(1, 1, 4, 5, true, 50, false) == 1);
+        CHECK(ExpansionProducerWant(1, 1, 4, 5, true, kExpansionSurplusScrap - 1, false) == 1);
         CHECK(ExpansionProducerWant(1, 1, 4, 0, true, 400, false) == 1);
 
         // Calm + surplus + free geysers: the want rises with the free geysers, capped.
@@ -354,9 +354,10 @@ namespace
         // Silos: one more while calm, rich and outside an emergency, capped.
         CHECK(ExpansionSiloWant(1, 1, false, 400, false) == 1);
         CHECK(ExpansionSiloWant(1, 1, true, 400, true) == 1);
-        CHECK(ExpansionSiloWant(1, 1, true, 50, false) == 1);
+        CHECK(ExpansionSiloWant(1, 1, true, kExpansionSurplusScrap - 1, false) == 1);
         CHECK(ExpansionSiloWant(1, 1, true, 400, false) == 2);
-        CHECK(ExpansionSiloWant(1, 3, true, 400, false) == 3);
+        CHECK(ExpansionSiloWant(1, 3, true, 400, false) == 4);
+        CHECK(ExpansionSiloWant(1, kExpansionMaxSilos, true, 400, false) == kExpansionMaxSilos);
         CHECK(ExpansionSiloWant(1, 0, true, 400, false) == 1);
         CHECK(ExpansionSiloWant(2, 0, true, 400, false) == 2);  // never below plan
     }

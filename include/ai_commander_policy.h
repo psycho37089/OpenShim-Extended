@@ -42,19 +42,24 @@ namespace BZROpenShim
             int turretsWanted = 0;
             int armyWanted = 0;
 
-            // Expansion inputs (live ask 2026-12-23): own producer buildings
-            // (factory = ODF stem with "muf", armory = stem with "slf") and the
-            // free geysers near the base, filled by the collector's geyser
-            // census (a geyser counts free while no team's recycler, factory or
-            // armory stands within kGeyserClaimCm of it, and near while within
-            // kExpansionGeyserNearCm of an own object).
+            // Expansion inputs (live ask 2026-12-23, widened 2026-12-24): own
+            // producer buildings (factory = ODF stem with "muf", armory = stem
+            // with "slf") and ALL free geysers on the map, filled by the
+            // collector's geyser census (a geyser counts free while no team's
+            // recycler, factory or armory stands within kGeyserClaimCm of it).
+            // Map-wide on purpose: with [Gameplay] ScrapRegen a producer on a
+            // geyser trickles scrap, so every open geyser is income ("it should
+            // see any open geysers and think that's a source of scrap").
             int factories = 0;
             int armories = 0;
             int silos = 0;
-            int freeGeysersNear = 0;
+            int freeGeysers = 0;
 
-            // Contacts near the base in the recent window (see collector).
-            int contactsNearBase = 0;     // seen enemies within kContactRadius of any own object
+            // Contacts at the BASE in the recent window (see collector): enemies
+            // within kContactRadius of an own building or turret. Enemies meeting
+            // the army away from home do not count (2026-12-24: the whole-match
+            // thr=1 watch that kept the calm-gated expansion off).
+            int contactsNearBase = 0;
             int contactsAgeMs = 1 << 30;  // since the newest such contact; huge = none ever
 
             // Recent losses, fed by the collector from count drops between
@@ -335,14 +340,14 @@ namespace BZROpenShim
         // carried 24 geysers and the economy wants were already met. While the
         // base is calm, the economy is not in an emergency and scrap has piled
         // past the reserve, the commander raises the plan's PRODUCER wants
-        // (factory "muf", armory "slf") toward one more per free geyser near
-        // the base, up to a cap - the engine builds from the same wants.
+        // (factory "muf", armory "slf") toward one more per free geyser on the
+        // map, up to a cap - the engine builds from the same wants.
         // Values are ESTIMATES (tuning knobs); reference costs from the shipped
         // ODFs: factory scrapCost 10 (svmuf.odf), armory 6 (svslf.odf).
-        inline constexpr int kExpansionSurplusScrap = 100; // scrap above which expansion is bought
-        inline constexpr int kExpansionMaxFactories = 4;
-        inline constexpr int kExpansionMaxArmories = 3;
-        inline constexpr float kExpansionGeyserNearCm = 20000.0f; // free geyser within 200 m of an own object
+        // 30, not 100 (2026-12-24): the live watch held scrap at 7-10 with the base wanting; a 100 reserve never opened. 30 buys 3+ producers (factory 10, armory 6, silo 4) and the income-emergency check still holds expansion off when poor.
+        inline constexpr int kExpansionSurplusScrap = 30;
+        inline constexpr int kExpansionMaxFactories = 6;   // raised 2026-12-24: grow and keep building
+        inline constexpr int kExpansionMaxArmories = 5;
         inline constexpr float kGeyserClaimCm = 6000.0f;          // "in use" radius, the ScrapRegen default (60 m)
 
         // 1 = factory, 2 = armory, 0 = neither (ODF stems: *muf / *slf).
@@ -378,7 +383,7 @@ namespace BZROpenShim
         // with scrap past the reserve, want one more scrap silo (scrapHold 20,
         // scrapCost 4 per the shipped sbsilo.odf) up to the cap; the plan target
         // returns when the condition stops. Values are ESTIMATES (tuning knobs).
-        inline constexpr int kExpansionMaxSilos = 3;
+        inline constexpr int kExpansionMaxSilos = 5;
 
         inline int ExpansionSiloWant(int planTarget, int owned, bool calm, int scrap, bool emergency)
         {
