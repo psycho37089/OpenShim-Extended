@@ -678,6 +678,10 @@ namespace BZROpenShim
 
             void RefreshRow(int row)
             {
+                // Instrumentation (2026-12-24): log any row refresh that takes
+                // 100 ms or more (label set, thumbnail, ship preview, notes).
+                LARGE_INTEGER t0, t1;
+                QueryPerformanceCounter(&t0);
                 if (row == RowMap)
                 {
                     RefreshThumb();
@@ -689,6 +693,14 @@ namespace BZROpenShim
                     RefreshShip();
                 if ((row == RowMode || row == RowAi2 || row == RowMap) && g_State.note)
                     Shell::SetLabelText(g_State.note, NoteText());
+                QueryPerformanceCounter(&t1);
+                static LARGE_INTEGER rFreq = {};
+                if (!rFreq.QuadPart)
+                    QueryPerformanceFrequency(&rFreq);
+                const double ms = 1000.0 * static_cast<double>(t1.QuadPart - t0.QuadPart) /
+                                  static_cast<double>(rFreq.QuadPart);
+                if (ms >= 100.0)
+                    Log(L"[SKIRMISHUI] SLOW RefreshRow %d %.0f ms\n", row, ms);
             }
 
             void RefreshAll()
@@ -705,6 +717,9 @@ namespace BZROpenShim
             template <int R>
             void __cdecl OnCycle(int step)
             {
+                // Instrumentation (2026-12-24): the whole click handler timed.
+                LARGE_INTEGER c0, c1;
+                QueryPerformanceCounter(&c0);
                 State& s = g_State;
                 switch (R)
                 {
@@ -735,6 +750,15 @@ namespace BZROpenShim
                 case RowShip: s.ship = Wrap(s.ship, step, static_cast<int>(s.ships.size()) + 1); break;
                 }
                 RefreshRow(R);
+                QueryPerformanceCounter(&c1);
+                static LARGE_INTEGER cFreq = {};
+                if (!cFreq.QuadPart)
+                    QueryPerformanceFrequency(&cFreq);
+                const double ms = 1000.0 * static_cast<double>(c1.QuadPart - c0.QuadPart) /
+                                  static_cast<double>(cFreq.QuadPart);
+                if (ms >= 100.0)
+                    Log(L"[SKIRMISHUI] SLOW cycle row %d step %d %.0f ms (ship %d of %u)\n", static_cast<int>(R), step,
+                        ms, s.ship, static_cast<unsigned>(s.ships.size()));
             }
 
             template <int R>
@@ -994,6 +1018,23 @@ namespace BZROpenShim
 
             void OnSkirmishTick(void*)
             {
+                // Instrumentation (2026-12-24): a stall in the shell frame loop shows
+                // as a long gap between ticks. Log gaps of 500 ms and more.
+                static LARGE_INTEGER s_Freq = {};
+                static LARGE_INTEGER s_Last = {};
+                if (!s_Freq.QuadPart)
+                    QueryPerformanceFrequency(&s_Freq);
+                LARGE_INTEGER now;
+                QueryPerformanceCounter(&now);
+                if (s_Last.QuadPart)
+                {
+                    const double gap = 1000.0 * static_cast<double>(now.QuadPart - s_Last.QuadPart) /
+                                       static_cast<double>(s_Freq.QuadPart);
+                    if (gap >= 500.0)
+                        Log(L"[SKIRMISHUI] SLOW tick gap %.0f ms (ship %d of %u, player %d)\n", gap, g_State.ship,
+                            static_cast<unsigned>(g_State.ships.size()), g_State.player);
+                }
+                s_Last = now;
                 VehiclePreview::Tick();
             }
 

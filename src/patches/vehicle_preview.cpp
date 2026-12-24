@@ -143,6 +143,18 @@ namespace BZROpenShim
                 Log(L"[VEHPREVIEW] %ls\n", line);
             }
 
+            // Instrumentation (2026-12-24, Black Dogs pilot stall hunt): every
+            // step of Show / Hide / Tick is timed; anything at or above
+            // kSlowLogMs is logged as a "[VEHPREVIEW] SLOW ..." line.
+            inline constexpr double kSlowLogMs = 100.0;
+            double QpcMs(const LARGE_INTEGER& a, const LARGE_INTEGER& b)
+            {
+                static LARGE_INTEGER freq = {};
+                if (!freq.QuadPart)
+                    QueryPerformanceFrequency(&freq);
+                return 1000.0 * static_cast<double>(b.QuadPart - a.QuadPart) / static_cast<double>(freq.QuadPart);
+            }
+
             size_t PrivateKb()
             {
                 using FnInfo = BOOL(WINAPI*)(HANDLE, PROCESS_MEMORY_COUNTERS_EX*, DWORD);
@@ -406,13 +418,22 @@ namespace BZROpenShim
             {
                 if (!g_Ours)
                     return;
+                LARGE_INTEGER h0, h1, h2;
+                QueryPerformanceCounter(&h0);
                 SetShown(g_View, false);
+                QueryPerformanceCounter(&h1);
                 if (!g_HasModel || g_Faulted)
                     return;
+                const std::string hidden = g_Stem;
                 g_HasModel = false;
                 g_Stem.clear();
-                if (const DWORD code = DestroyModelSeh())
-                    Fault(L"model destroy", code);
+                const DWORD destroyCode = DestroyModelSeh();
+                QueryPerformanceCounter(&h2);
+                if (destroyCode)
+                    Fault(L"model destroy", destroyCode);
+                if (QpcMs(h0, h1) >= kSlowLogMs || QpcMs(h1, h2) >= kSlowLogMs)
+                    Log(L"[VEHPREVIEW] SLOW Hide %hs: SetShown(false) %.1f ms, DestroyModelSeh %.1f ms\n",
+                        hidden.c_str(), QpcMs(h0, h1), QpcMs(h1, h2));
             }
 
             DWORD BuildSeh(const char* stem, bool& built)
@@ -438,11 +459,21 @@ namespace BZROpenShim
                     return false;
                 if (g_HasModel && stem == g_Stem)
                 {
+                    LARGE_INTEGER a0, a1;
+                    QueryPerformanceCounter(&a0);
                     SetShown(g_View, true);
                     ZeroInputActive(g_View);
+                    QueryPerformanceCounter(&a1);
+                    if (QpcMs(a0, a1) >= kSlowLogMs)
+                        Log(L"[VEHPREVIEW] SLOW Show same-stem SetShown+ZeroInput %.1f ms (stem %hs)\n", QpcMs(a0, a1),
+                            stem.c_str());
                     return true;
                 }
-                if (stem.empty() || !DesReader::ImageExists(stem + ".mesh"))
+                LARGE_INTEGER t0, t1, t2, t3, t4, t5;
+                QueryPerformanceCounter(&t0);
+                const bool haveMesh = !stem.empty() && DesReader::ImageExists(stem + ".mesh");
+                QueryPerformanceCounter(&t1);
+                if (!haveMesh)
                 {
                     Hide();
                     Decide(L"declined: no %hs.mesh; picture shown", stem.c_str());
@@ -454,18 +485,21 @@ namespace BZROpenShim
                 // Arm the DX11 shell guards here, on the engine thread,
                 // before the model build; on DX9 this is a no-op.
                 RenderProfiles::Exports::EnsureShellRenderGuards();
+                QueryPerformanceCounter(&t2);
                 LARGE_INTEGER frequency, start, end;
                 QueryPerformanceFrequency(&frequency);
                 QueryPerformanceCounter(&start);
                 bool built = false;
                 const DWORD code = BuildSeh(stem.c_str(), built);
                 QueryPerformanceCounter(&end);
+                QueryPerformanceCounter(&t3);
                 if (code)
                 {
                     Fault(L"model build", code);
                     return false;
                 }
                 g_HasModel = true;  // the slots hold whatever the build made; Hide clears them
+                const std::string previous = g_Stem;
                 g_Stem = stem;
                 if (!built)
                 {
@@ -476,10 +510,18 @@ namespace BZROpenShim
                 ++g_Builds;
                 g_Fitted = false;
                 SetShown(g_View, true);
+                QueryPerformanceCounter(&t4);
                 ZeroInputActive(g_View);
+                QueryPerformanceCounter(&t5);
                 Decide(L"shows %hs (build %.2f ms)", stem.c_str(),
                        1000.0 * static_cast<double>(end.QuadPart - start.QuadPart) /
                            static_cast<double>(frequency.QuadPart));
+                if (QpcMs(t0, t1) >= kSlowLogMs || QpcMs(t1, t2) >= kSlowLogMs || QpcMs(t2, t3) >= kSlowLogMs ||
+                    QpcMs(t3, t4) >= kSlowLogMs || QpcMs(t4, t5) >= kSlowLogMs)
+                    Log(L"[VEHPREVIEW] SLOW Show %hs (prev %hs): ImageExists %.1f ms, guards %.1f ms, BuildSeh %.1f ms, "
+                        L"SetShown %.1f ms, ZeroInput %.1f ms, total %.1f ms\n",
+                        stem.c_str(), previous.c_str(), QpcMs(t0, t1), QpcMs(t1, t2), QpcMs(t2, t3), QpcMs(t3, t4),
+                        QpcMs(t4, t5), QpcMs(t0, t5));
                 return true;
             }
 
@@ -525,11 +567,16 @@ namespace BZROpenShim
             {
                 if (!g_Ours || !g_HasModel || g_Faulted)
                     return;
+                LARGE_INTEGER t0, t1, t2, t3;
+                QueryPerformanceCounter(&t0);
                 if (const DWORD code = UpdateSeh())
                 {
                     Fault(L"per-frame update", code);
                     return;
                 }
+                QueryPerformanceCounter(&t1);
+                if (QpcMs(t0, t1) >= kSlowLogMs)
+                    Log(L"[VEHPREVIEW] SLOW Tick UpdateSeh %.1f ms (stem %hs)\n", QpcMs(t0, t1), g_Stem.c_str());
                 if (g_Fitted)
                     return;
                 g_Fitted = true;
@@ -540,6 +587,9 @@ namespace BZROpenShim
                     Fault(L"camera fit", code);
                     return;
                 }
+                QueryPerformanceCounter(&t2);
+                if (QpcMs(t1, t2) >= kSlowLogMs)
+                    Log(L"[VEHPREVIEW] SLOW Tick FitSeh %.1f ms (stem %hs)\n", QpcMs(t1, t2), g_Stem.c_str());
                 // Re-place the camera at the fitted distance now, not next frame.
                 if (fit.ok)
                     if (const DWORD code = UpdateSeh())
@@ -547,6 +597,9 @@ namespace BZROpenShim
                         Fault(L"per-frame update", code);
                         return;
                     }
+                QueryPerformanceCounter(&t3);
+                if (QpcMs(t2, t3) >= kSlowLogMs)
+                    Log(L"[VEHPREVIEW] SLOW Tick refit UpdateSeh %.1f ms (stem %hs)\n", QpcMs(t2, t3), g_Stem.c_str());
                 if (fit.ok)
                     Decide(L"fit %hs: distance %.1f (stock %.1f), node y %.2f", g_Stem.c_str(), fit.distance,
                            stockDistance, fit.nodeY);
