@@ -1007,8 +1007,10 @@ namespace BZROpenShim::Hooks
                 g_SquadFormationSpacing = 22.0f;
             g_SquadCombatAiEnabled = ReadBoolConfig("Gameplay", "SquadCombatAi", false);
             g_SquadFocusFireEnabled = ReadBoolConfig("Gameplay", "SquadFocusFire", false);
-            g_ScavengerThreatAvoidanceEnabled = ReadBoolConfig("Gameplay", "ScavengerThreatAvoidance", false);
-            g_SmartStuckRecoveryEnabled = ReadBoolConfig("Gameplay", "SmartStuckRecovery", false);
+            // Ships ON (default when the key is absent): scavenger survival, AI
+            // teams included (the hooks are team-agnostic).
+            g_ScavengerThreatAvoidanceEnabled = ReadBoolConfig("Gameplay", "ScavengerThreatAvoidance", true);
+            g_SmartStuckRecoveryEnabled = ReadBoolConfig("Gameplay", "SmartStuckRecovery", true);
             g_ConfigRead = true;
         }
 

@@ -785,10 +785,12 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::LiveEngineToggle,
       "Paints your own ship in single player at the high Enhanced render quality (DX11); "
       "other units and network games keep stock paint." },
-    // Absent key = off, so defaultIndex 1 selects "0" (Off).
+    // Ships ON: absent key = defaultIndex 0 selects "1" (On). Scavenger survival
+    // is an AI-parity feature (the AI's scavengers get the same benefit), so it
+    // is on out of the box; "Reset to Stock" still writes "0".
     { "Smart Scavengers", "SinglePlayer", "SmartScavengerPathing",
       kShimSettingsScavengerAltKeys, 1,
-      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::GlobalImprovement,
       "Smarter scavenger pathing to scrap; built scavengers start at once and idle 0.5 s "
       "instead of 5 s. Single player only." },
@@ -1169,13 +1171,15 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       ShimSettingApplyGroup::GlobalImprovement,
       "Player combat squads prefer enemies already targeted by nearby squadmates instead "
       "of splitting fire. Single player / MP gate lift." },
+    // Ships ON (defaultIndex 0 = "1"): scavenger survival, AI teams included.
     { "Scav Threat Avoid", "Gameplay", "ScavengerThreatAvoidance", nullptr, 0,
-      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::GlobalImprovement,
       "Scavengers remember danger zones after taking fire, retreat proactively from nearby "
       "enemies, and avoid scrap in danger zones. Single player / MP gate lift." },
+    // Ships ON (defaultIndex 0 = "1"): scavenger survival, AI teams included.
     { "Smart Stuck Escape", "Gameplay", "SmartStuckRecovery", nullptr, 0,
-      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::GlobalImprovement,
       "Replaces blind straight-back reversing on rock wedges with escalating turn/strafe "
       "escape arcs and blacklists wedged scrap. Single player / MP gate lift." },

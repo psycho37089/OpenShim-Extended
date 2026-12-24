@@ -424,7 +424,9 @@ namespace BZROpenShim
             g_SmartReticleRangeOwnedByBridge = false;
             g_SmartReticleRange = g_SmartReticleRangeBaseline;
 
-            g_SmartScavengerPathingEnabled = false;
+            // Ships ON (default when the key is absent): scavenger survival is an
+            // AI-parity feature and the AI's scavengers get the same benefit.
+            g_SmartScavengerPathingEnabled = true;
             if (TryGetUserConfigBool(kUserConfigSinglePlayerSection, "SmartScavengerPathing", value) ||
                 TryGetUserConfigBool(kUserConfigSinglePlayerSection, "ScavengerPathing", value))
             {
