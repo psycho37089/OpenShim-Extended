@@ -30,5 +30,10 @@ namespace BZROpenShim
         // exist from the first rebuild so the index has them; Skirmish
         // rewrites them with the game's numbers right before the mission ends.
         std::string SkirmishServedDirNarrow();
+        // The mounted Campaign Reimagined content folder (empty when not
+        // found). The shell's Ogre material set comes from BZ_ASSETS only, so
+        // a caller that shows CR meshes needs this to parse CR's own
+        // *.material scripts.
+        std::string CrRootDirNarrow();
     }
 }

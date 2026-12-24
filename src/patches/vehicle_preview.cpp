@@ -11,6 +11,7 @@
 #include "database_content_resources.h"
 #include "des_reader.h"
 #include "engine_globals.h"
+#include "global_cr_assets.h"
 #include "hook_engine.h"
 #include "lobby_briefing_policy.h"
 #include "ogre_runtime.h"
@@ -453,10 +454,86 @@ namespace BZROpenShim
             }
 
             // True when the model of `stem` is up; false leaves the picture to the caller.
+            // ---- Mod material scripts (2026-12-24) ----
+            // The shell's Ogre material set is built from BZ_ASSETS only: the
+            // engine parses pc/materials (168) + pc/materials/TRO (76) into the
+            // Modable group at startup and never parses a mounted mod's own
+            // *.material scripts (live proof 2026-12-24: the Ogre log shows 244
+            // scripts in Modable, none of Campaign Reimagined's 420). A preview
+            // of a mod mesh (CR overrides) then gets "Can't assign material
+            // CRWX_CockpitGlass / avtank_nacjet / *_hpmount / bvheadlight00 /
+            // CRV/*HullPaint / cra_pilot_*" and the submesh falls back to the
+            // shaderless default material - white pilots, grey jets - and the
+            // fallback draw throws D3D11 vertex-declaration exceptions.
+            // One-time fix: register the mounted mod folder as a resource
+            // location in its own group and let Ogre parse its scripts - the
+            // same three ResourceGroupManager calls the chunk payload
+            // registration uses. The root is taken from GlobalCrAssets
+            // (Campaign Reimagined's folder; empty when none is mounted).
+            bool EnsureModMaterialScripts()
+            {
+                static bool s_Attempted = false;
+                static bool s_Ok = false;
+                if (s_Attempted)
+                    return s_Ok;
+                s_Attempted = true;
+                try
+                {
+                    const std::string modRoot = CrRootDirNarrow();
+                    if (modRoot.empty())
+                        return false;
+                    static FnOgreGetResourceGroupManager getResourceGroupManager =
+                        ResolveOgreProc<FnOgreGetResourceGroupManager>(
+                            "?getSingletonPtr@ResourceGroupManager@Ogre@@SAPAV12@XZ");
+                    static FnOgreResourceGroupExists resourceGroupExists =
+                        ResolveOgreProc<FnOgreResourceGroupExists>(
+                            "?resourceGroupExists@ResourceGroupManager@Ogre@@QAE_NABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z");
+                    static FnOgreCreateResourceGroup createResourceGroup =
+                        ResolveOgreProc<FnOgreCreateResourceGroup>(
+                            "?createResourceGroup@ResourceGroupManager@Ogre@@QAEXABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@_N@Z");
+                    static FnOgreAddResourceLocation addResourceLocation =
+                        ResolveOgreProc<FnOgreAddResourceLocation>(
+                            "?addResourceLocation@ResourceGroupManager@Ogre@@QAEXABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@00_N1@Z");
+                    static FnOgreInitialiseResourceGroup initialiseResourceGroup =
+                        ResolveOgreProc<FnOgreInitialiseResourceGroup>(
+                            "?initialiseResourceGroup@ResourceGroupManager@Ogre@@QAEXABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z");
+                    if (!getResourceGroupManager || !resourceGroupExists || !createResourceGroup ||
+                        !addResourceLocation || !initialiseResourceGroup)
+                    {
+                        Log(L"[VEHPREVIEW] mod material scripts: Ogre resource manager symbols missing\n");
+                        return false;
+                    }
+                    void* manager = getResourceGroupManager();
+                    if (!manager)
+                        return false;
+                    const std::string group = "OpenShimModMaterials";
+                    if (!resourceGroupExists(manager, group))
+                        createResourceGroup(manager, group, false);
+                    addResourceLocation(manager, modRoot, "FileSystem", group, false, false);
+                    initialiseResourceGroup(manager, group);
+                    s_Ok = true;
+                    Log(L"[VEHPREVIEW] mod material scripts parsed from %hs (group %hs)\n", modRoot.c_str(),
+                        group.c_str());
+                }
+                catch (const std::exception& e)
+                {
+                    Log(L"[VEHPREVIEW] mod material scripts: exception %hs\n", e.what());
+                }
+                catch (...)
+                {
+                    Log(L"[VEHPREVIEW] mod material scripts: unknown exception\n");
+                }
+                return s_Ok;
+            }
+
             bool Show(const std::string& stem)
             {
                 if (!g_Ours || g_Faulted)
                     return false;
+                // First preview of the session: Ogre has no material script of
+                // the mounted mod yet, so a mod mesh's own materials would be
+                // refused (white pilots). Parse them once, before the build.
+                EnsureModMaterialScripts();
                 if (g_HasModel && stem == g_Stem)
                 {
                     LARGE_INTEGER a0, a1;

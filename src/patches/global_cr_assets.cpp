@@ -742,5 +742,12 @@ namespace BZROpenShim
         {
             return AreSkirmishAipsServed() ? g_AipDirNarrow : std::string();
         }
+
+        std::string CrRootDirNarrow()
+        {
+            if (g_CrRootNarrow.empty())
+                g_CrRootNarrow = DiscoverCrRootNarrow();
+            return g_CrRootNarrow;
+        }
     }
 }
