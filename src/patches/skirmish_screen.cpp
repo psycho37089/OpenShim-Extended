@@ -193,14 +193,14 @@ namespace BZROpenShim
                 RowCount
             };
             // 1.1.0.150: the settings box is a scrolling list. 8 slots (the
-            // rows that fit above the note) show a window of these 14 rows;
-            // the scroll buttons in the box header move the window. The note
+            // rows that fit above the note) show a window of g_State.order,
+            // which RebuildOrder() builds from the picked map's spawn points
+            // (1.1.0.151): the original 8 rows (with the second AI, as the
+            // stock screen always showed it), plus the third AI rows on a
+            // map with 4 spawns and the fourth AI rows on one with 5. The
+            // scroll buttons in the box header move the window; the note
             // (the option explanation) stays where it is.
             constexpr int kSkirmishSlots = 8;
-            constexpr int kSkirmishSettingRowCount = 14;
-            const int kSkirmishSettingRows[kSkirmishSettingRowCount] = {
-                RowPlayer, RowAi, RowAiDiff, RowMode, RowScrap, RowAi2, RowAi2Faction, RowAi2Diff,
-                RowAi3, RowAi3Faction, RowAi3Diff, RowAi4, RowAi4Faction, RowAi4Diff };
 
 
             // Difficulty choices: 0 = the game's own setting (key left out),
@@ -226,7 +226,8 @@ namespace BZROpenShim
                 int ai4 = 0;
                 int ai4Faction = 2;
                 int ai4Diff = 0;
-                int scroll = 0;  // first visible entry of kSkirmishSettingRows
+                int scroll = 0;  // first visible entry of `order`
+                std::vector<int> order;  // settings rows this map offers
                 int mode = 1;
                 int plan = 0;
                 int scrap = 1;
@@ -256,6 +257,7 @@ namespace BZROpenShim
                 bool previewOpen = false;
             };
             State g_State;
+            void RebuildOrder();
             void* g_IaScreen = nullptr;
             bool g_Active = false;
             bool g_GaveUp = false;
@@ -481,6 +483,7 @@ namespace BZROpenShim
                 for (size_t i = 0; i < g_Maps.size(); ++i)
                     if (_stricmp(map.c_str(), g_Maps[i].stem.c_str()) == 0)
                         s.map = static_cast<int>(i);
+                RebuildOrder();
                 s.player = FactionOf(IniString("PlayerRecycler"), 0);
                 s.ai = FactionOf(IniString("AiRecycler"), 1);
                 s.ai2Faction = FactionOf(IniString("Ai2Recycler"), 2);
@@ -793,7 +796,10 @@ namespace BZROpenShim
                 State& s = g_State;
                 switch (R)
                 {
-                case RowMap: s.map = Wrap(s.map, step, static_cast<int>(g_Maps.size())); break;
+                case RowMap:
+                    s.map = Wrap(s.map, step, static_cast<int>(g_Maps.size()));
+                    RebuildOrder();
+                    break;
                 case RowPlayer:
                     s.player = Wrap(s.player, step, static_cast<int>(s.factions.size()));
                     RebuildShips();
@@ -1072,15 +1078,40 @@ namespace BZROpenShim
                           &OnSlotNext<K>);
             }
 
+            // 1.1.0.151: the rows the settings box offers for the picked map.
+            // Two spawns: the original screen (its 8 rows, second AI included,
+            // with the note when it does not fit). Four spawns add the third AI
+            // rows; five add the fourth AI rows.
+            void RebuildOrder()
+            {
+                State& s = g_State;
+                const unsigned spawns = g_Maps.empty() ? 0u : g_Maps[s.map].spawns;
+                static const int kBase[] = { RowPlayer, RowAi, RowAiDiff, RowMode, RowScrap,
+                                             RowAi2, RowAi2Faction, RowAi2Diff };
+                static const int kThird[] = { RowAi3, RowAi3Faction, RowAi3Diff };
+                static const int kFourth[] = { RowAi4, RowAi4Faction, RowAi4Diff };
+                s.order.assign(kBase, kBase + 8);
+                if (spawns >= 4)
+                    s.order.insert(s.order.end(), kThird, kThird + 3);
+                if (spawns >= 5)
+                    s.order.insert(s.order.end(), kFourth, kFourth + 3);
+                const int maxScroll = static_cast<int>(s.order.size()) - kSkirmishSlots;
+                if (s.scroll > maxScroll)
+                    s.scroll = maxScroll;
+                if (s.scroll < 0)
+                    s.scroll = 0;
+            }
+
             // Every slot's label + value from the window at g_State.scroll, and
             // the note (the option explanation) stays under the rows.
             void RefreshSlots()
             {
                 State& s = g_State;
+                const int count = static_cast<int>(s.order.size());
                 for (int k = 0; k < kSkirmishSlots; ++k)
                 {
                     const int idx = s.scroll + k;
-                    const int row = idx < kSkirmishSettingRowCount ? kSkirmishSettingRows[idx] : -1;
+                    const int row = idx < count ? s.order[idx] : -1;
                     s.slotRow[k] = row;
                     if (s.slotLabel[k])
                         Shell::SetLabelText(s.slotLabel[k], row < 0 ? "" : RowLabel(row));
@@ -1100,7 +1131,7 @@ namespace BZROpenShim
 
             void __cdecl OnScrollDown()
             {
-                if (g_State.scroll < kSkirmishSettingRowCount - kSkirmishSlots)
+                if (g_State.scroll < static_cast<int>(g_State.order.size()) - kSkirmishSlots)
                     ++g_State.scroll;
                 RefreshSlots();
             }
