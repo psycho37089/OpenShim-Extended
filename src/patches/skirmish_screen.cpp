@@ -875,6 +875,17 @@ namespace BZROpenShim
                                                    ShimText("openshim_ui:back", "Back"), Shell::kSkinTopCorner, 1.0f,
                                                    kBackTextOffset, &OnBackClicked) != nullptr;
                 RefreshAll();
+                // Build diagnostic (1.1.0.134): the shipped screen came up with its
+                // painted panel but no label text; record what the build produced.
+                {
+                    int haveValues = 0;
+                    for (int r = 0; r < RowCount; ++r)
+                        if (g_State.values[r])
+                            ++haveValues;
+                    Log(L"[SKIRMISHUI] build: values %d/%d note %d status %d thumb %d preview %d back %d painted %d\n",
+                        haveValues, static_cast<int>(RowCount), g_State.note ? 1 : 0, g_State.status ? 1 : 0,
+                        g_State.thumb ? 1 : 0, g_State.previewOpen ? 1 : 0, back ? 1 : 0, painted ? 1 : 0);
+                }
                 return back;
             }
 

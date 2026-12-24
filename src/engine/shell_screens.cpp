@@ -622,12 +622,19 @@ namespace BZROpenShim::ShellScreens
             return nullptr;
         void* memory = AllocWidget(kUiTextSize);
         if (!memory)
+        {
+            Log(L"[SHELLUI] AddLabel %hs: widget allocation failed\n", name ? name : "?");
             return nullptr;
+        }
         const float scale = WidgetLayoutScale(layoutParent);
         void* label = g_BzrFn_LabelCtor(memory, name, r.x * scale, r.y * scale, r.w * scale, r.h * scale,
                                       flags, layoutParent, 0);
         if (!label)
+        {
+            Log(L"[SHELLUI] AddLabel %hs: label ctor returned null (rect %.0fx%.0f @%.0f,%.0f)\n",
+                name ? name : "?", r.w * scale, r.h * scale, r.x * scale, r.y * scale);
             return nullptr;
+        }
         g_BzrFn_AddChild(container, label, 0);
         // Native fonts already use min(viewport width/640, height/480).
         // Unlike view bounds they therefore already follow this 4:3 fit;
