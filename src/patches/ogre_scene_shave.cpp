@@ -94,10 +94,14 @@ namespace BZROpenShim
         uint32_t g_backBoundsChildrenHead = 0;   // 0x3DCC29: mov ecx,[edx+0x18]
         uint32_t g_backVisibleAdvance = 0;       // 0x3DC9AE: cmp esi,edi
 
-        std::atomic<uint64_t> g_updates{0};
-        std::atomic<uint64_t> g_skips{0};
-        std::atomic<uint64_t> g_cleanWithObjects{0};
-        std::atomic<uint64_t> g_topLevel{0};   // root _update calls = _updateSceneGraph calls
+        // 1.1.0.169: plain counters, not std::atomic - the hook runs on the
+        // render thread only (same as g_depth and the stats read below);
+        // atomic fetch_add compiled to lock xadd on every SceneNode::_update
+        // call (millions per session).
+        uint64_t g_updates = 0;
+        uint64_t g_skips = 0;
+        uint64_t g_cleanWithObjects = 0;
+        uint64_t g_topLevel = 0;   // root _update calls = _updateSceneGraph calls
         int g_depth = 0;                         // re-entrancy depth (main thread only)
         LONGLONG g_lastLog = 0;
 
@@ -125,7 +129,7 @@ namespace BZROpenShim
         // row is 0x103DCA60, so the return address sits 0x242D5 below it).
         // Other root->_update callers (UI node sync) keep the full cascade.
         uint32_t g_s3RootUpdateReturn = 0;
-        std::atomic<uint64_t> g_s3Skips{0};
+        uint64_t g_s3Skips = 0;
 
         // ---- S2 stubs (naked) -------------------------------------------------
 
@@ -180,7 +184,7 @@ namespace BZROpenShim
         // caller return addresses; logged with the 5 s stats.
         void* g_cameraRenderSceneTrampoline = nullptr;
 
-        std::atomic<uint64_t> g_renderSceneCalls{0};
+        uint64_t g_renderSceneCalls = 0;
         uint32_t g_sceneCallers[6] = {};
         uint32_t g_sceneCallerCounts[6] = {};
         uint32_t g_sceneCameras[6] = {};
@@ -190,7 +194,7 @@ namespace BZROpenShim
 
         void RecordRenderScene(uint32_t camera, uint32_t viewport, uint32_t retaddr)
         {
-            g_renderSceneCalls.fetch_add(1, std::memory_order_relaxed);
+            ++g_renderSceneCalls;
             const auto bump = [](uint32_t* keys, uint32_t* counts, uint32_t key) {
                 for (int i = 0; i < 6; ++i)
                 {
@@ -250,7 +254,7 @@ namespace BZROpenShim
                 const uint32_t epoch = root ? *reinterpret_cast<const uint32_t*>(root + kRootNextFrameOffset) : 0;
                 if (epoch != 0 && epoch == g_s3Epoch && self == g_s3Node)
                 {
-                    g_s3Skips.fetch_add(1, std::memory_order_relaxed);
+                    ++g_s3Skips;
                     return;
                 }
                 g_s3Epoch = epoch;
@@ -276,7 +280,7 @@ namespace BZROpenShim
                 const bool hasObjects = mapHead != nullptr && *static_cast<const void* const*>(mapHead) != mapHead;
                 skip = !hasObjects;
                 if (hasObjects)
-                    g_cleanWithObjects.fetch_add(1, std::memory_order_relaxed);
+                    ++g_cleanWithObjects;
             }
 
             g_depth++;
@@ -284,24 +288,24 @@ namespace BZROpenShim
 
             g_depth--;
             if (topLevel)
-                g_topLevel.fetch_add(1, std::memory_order_relaxed);
+                ++g_topLevel;
 
             if (skip)
-                g_skips.fetch_add(1, std::memory_order_relaxed);
+                ++g_skips;
             else
                 g_updateBounds(self, nullptr);
 
-            g_updates.fetch_add(1, std::memory_order_relaxed);
+            ++g_updates;
 
             const LONGLONG now = GetTickCount64();
             if (now - g_lastLog >= 5000)
             {
                 g_lastLog = now;
-                const uint64_t u = g_updates.load(std::memory_order_relaxed);
-                const uint64_t s = g_skips.load(std::memory_order_relaxed);
-                const uint64_t b = g_cleanWithObjects.load(std::memory_order_relaxed);
-                const uint64_t t = g_topLevel.load(std::memory_order_relaxed);
-                const uint64_t s3 = g_s3Skips.load(std::memory_order_relaxed);
+                const uint64_t u = g_updates;
+                const uint64_t s = g_skips;
+                const uint64_t b = g_cleanWithObjects;
+                const uint64_t t = g_topLevel;
+                const uint64_t s3 = g_s3Skips;
                 LogShimA(LogLevel::Info, kComponent,
                          "[OGRE SHAVE] SceneNode::_update calls=%llu bounds=%llu clean-skips=%llu (%.1f%%) clean-with-objects=%llu root-updates=%llu s3-skips=%llu",
                          static_cast<unsigned long long>(u), static_cast<unsigned long long>(u - s),
@@ -309,7 +313,7 @@ namespace BZROpenShim
                          static_cast<unsigned long long>(b), static_cast<unsigned long long>(t),
                          static_cast<unsigned long long>(s3));
 
-                const uint64_t rc = g_renderSceneCalls.load(std::memory_order_relaxed);
+                const uint64_t rc = g_renderSceneCalls;
                 if (rc > 0)
                 {
                     char detail[400];
