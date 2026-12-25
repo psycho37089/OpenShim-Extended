@@ -1398,6 +1398,15 @@ namespace BZROpenShim::Hooks
             }
         }
 
+        // 1.1.0.186: shim-issued Go To marks. The player's own move orders are
+        // left exactly as the engine handles them (no detour, no yield, no
+        // re-plan - placing units next to each other keeps them there); only
+        // the orders the shim itself issues (service walks: auto resupply,
+        // retreats, pod walks, scrap nudges) may be re-routed. NoteShimGoToOrder
+        // is defined after UnitTrack below.
+        const ULONGLONG kShimGoToFreshMs = 20000;
+        void NoteShimGoToOrder(void* obj, float x, float z);
+
         bool SafeSetCommandWhere(void* obj, int what, const float (&pos)[3], uint32_t param)
         {
             if (!g_FnNavSetCommandWhere || !obj)
@@ -1409,6 +1418,8 @@ namespace BZROpenShim::Hooks
                 // BUILD has a destination (RigProcess drops a where-less
                 // BUILD, FUN_0049dc90 lines 64-74).
                 g_FnNavSetCommandWhere(obj, what, pos, param, 0u);
+                if (what == 3) // kCmdGoToPosition (Policy::kCmdGoToPosition)
+                    NoteShimGoToOrder(obj, pos[0], pos[2]);
                 return true;
             }
             __except (EXCEPTION_EXECUTE_HANDLER)
@@ -2753,6 +2764,9 @@ namespace BZROpenShim::Hooks
             ULONGLONG underFireUntilMs;
             ULONGLONG drySinceMs;
             int detourSide;     // last sidestep side (+1/-1) for the path layer
+            ULONGLONG shimGoToMs; // last Go To issued by the shim itself (1.1.0.186)
+            float shimGoToX;
+            float shimGoToZ;
             int savedWhat;      // the targeted order an override pulled us off
             uint32_t savedWho;  // its target handle; 0 = nothing captured
             ULONGLONG savedSinceMs;
@@ -2775,6 +2789,19 @@ namespace BZROpenShim::Hooks
             track = UnitTrack{};
             track.handle = handle;
             return track;
+        }
+
+        void NoteShimGoToOrder(void* obj, float x, float z)
+        {
+            if (!obj)
+                return;
+            const uint32_t handle = SafeGetHandle(obj);
+            if (handle == 0)
+                return;
+            UnitTrack& track = UnitTrackFor(handle);
+            track.shimGoToMs = GetTickCount64();
+            track.shimGoToX = x;
+            track.shimGoToZ = z;
         }
 
         // Remembers the unit's current targeted order before an override
@@ -3087,6 +3114,12 @@ namespace BZROpenShim::Hooks
                 !ReadInt(reinterpret_cast<uintptr_t>(blocker) + kObjectTeamOffset, blockerTeam) ||
                 moverTeam != blockerTeam)
                 return false; // only friendly units move aside
+            // 1.1.0.186: the player's own units never yield - the player places
+            // them where they want them.
+            int humanTeam = 0;
+            if (user && ReadInt(reinterpret_cast<uintptr_t>(user) + kObjectTeamOffset, humanTeam) &&
+                humanTeam != 0 && blockerTeam == humanTeam)
+                return false;
             int cur = 0, pend = 0;
             if (!ReadInt(reinterpret_cast<uintptr_t>(blocker) + kCurCmdWhatOffset, cur) ||
                 !ReadInt(reinterpret_cast<uintptr_t>(blocker) + RtsPlacement::kPendingRecordOffset +
@@ -4608,6 +4641,22 @@ namespace BZROpenShim::Hooks
                 if (!ReadCurrentDest(obj, what, dx, dz) || what != kCmdGoToPosition)
                     continue;
                 UnitTrack& track = UnitTrackFor(handle);
+                // 1.1.0.186: on the player's own team only the orders the shim
+                // issued (service walks) are re-routed; the player's manual
+                // move orders (what/who clicked) stay stock - no detour, no
+                // re-plan, no sidestep, so units placed next to each other stay.
+                int moverTeam = 0, humanTeam = 0;
+                if (user && ReadInt(reinterpret_cast<uintptr_t>(user) + kObjectTeamOffset, humanTeam) &&
+                    humanTeam != 0 &&
+                    ReadInt(reinterpret_cast<uintptr_t>(obj) + kObjectTeamOffset, moverTeam) &&
+                    moverTeam == humanTeam)
+                {
+                    const bool shimOrder = track.shimGoToMs != 0 &&
+                                           (now - track.shimGoToMs) <= kShimGoToFreshMs &&
+                                           PPath::DistSq(dx, dz, track.shimGoToX, track.shimGoToZ) <= 25.0f;
+                    if (!shimOrder)
+                        continue;
+                }
                 if (!PPath::PathStalled(track.lastMoveMs, now))
                     continue;
                 if (PathResumeFor(handle) != nullptr)
