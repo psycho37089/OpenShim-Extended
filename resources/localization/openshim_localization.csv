@@ -1074,6 +1074,7 @@ openshim_ui:skirmish_sp_only~Skirmish is single player only.~~~~~~
 openshim_ui:skirmish_write_failed~Could not save openshim.ini.~~~~~~
 openshim_ui:skirmish_row_map~Map~~~~~~
 openshim_ui:skirmish_row_player~Your faction~~~~~~
+openshim_ui:skirmish_row_player_team~Your team~~~~~~
 openshim_ui:skirmish_row_ai_rel~First AI team~~~~~~
 openshim_ui:skirmish_row_ai~First AI faction~~~~~~
 openshim_ui:skirmish_row_ai_diff~First AI difficulty~~~~~~

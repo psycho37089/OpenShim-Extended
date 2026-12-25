@@ -175,6 +175,7 @@ namespace BZROpenShim
             enum Row
             {
                 RowPlayer,
+                RowPlayerTeam,
                 RowAiRel,
                 RowAi,
                 RowAiDiff,
@@ -219,6 +220,7 @@ namespace BZROpenShim
             {
                 int map = 0;
                 int player = 0;
+                int playerTeam = 1;  // 1.1.0.158: the player's team number (1..N)
                 int ai = 1;
                 int aiDiff = 0;
                 int ai1Team = 2;  // 1.1.0.156: team numbers - player is team 1; AIs pick 1..N (N = map spawns)
@@ -520,6 +522,9 @@ namespace BZROpenShim
                         return atoi(v.c_str());
                     return fallback;
                 };
+                s.playerTeam = teamOf(IniString("PlayerTeam"), 1);
+                if (s.playerTeam < 1)
+                    s.playerTeam = 1;
                 s.ai1Team = teamOf(IniString("Ai1"), 2);
                 if (s.ai1Team < 1)
                     s.ai1Team = 2;
@@ -627,6 +632,7 @@ namespace BZROpenShim
                 {
                 case RowMap: return g_Maps[s.map].label;
                 case RowPlayer: return s.factions[s.player].name;
+                case RowPlayerTeam: return std::string("Team ") + std::to_string(s.playerTeam);
                 case RowAiRel: return std::string("Team ") + std::to_string(s.ai1Team);
                 case RowAi: return s.factions[s.ai].name;
                 case RowMode: return kModes[s.mode].label;
@@ -839,6 +845,12 @@ namespace BZROpenShim
                     s.ship = 0;  // ships are per faction
                     RefreshRow(RowShip);
                     break;
+                case RowPlayerTeam:
+                {
+                    const int n = TeamCount();
+                    s.playerTeam = ((s.playerTeam - 1 + step) % n + n) % n + 1;
+                    break;
+                }
                 case RowAiRel:
                 {
                     const int n = TeamCount();
@@ -985,12 +997,14 @@ namespace BZROpenShim
                 const std::string ai2Diff = std::to_string(s.ai2Diff - 1);
                 const std::string ai3Diff = std::to_string(s.ai3Diff - 1);
                 const std::string ai4Diff = std::to_string(s.ai4Diff - 1);
+                const std::string playerTeamStr = std::to_string(s.playerTeam);
                 const std::string ai1Team = std::to_string(s.ai1Team);
                 const std::string ai2Team = std::to_string(s.ai2);
                 const std::string ai3Team = std::to_string(s.ai3);
                 const std::string ai4Team = std::to_string(s.ai4);
                 const ShimConfigValue values[] = {
                     { "Skirmish", "PlayerRecycler", s.factions[s.player].recycler },
+                    { "Skirmish", "PlayerTeam", playerTeamStr.c_str() },
                     { "Skirmish", "Ai1", ai1Team.c_str() },
                     { "Skirmish", "AiRecycler", s.factions[s.ai].recycler },
                     { "Skirmish", "AiDifficulty", aiDiff.c_str() },
@@ -1041,6 +1055,7 @@ namespace BZROpenShim
                 {
                 case RowMap: return ShimText("openshim_ui:skirmish_row_map", "Map");
                 case RowPlayer: return ShimText("openshim_ui:skirmish_row_player", "Your faction");
+                case RowPlayerTeam: return ShimText("openshim_ui:skirmish_row_player_team", "Your team");
                 case RowAiRel: return ShimText("openshim_ui:skirmish_row_ai_rel", "First AI team");
                 case RowAi: return ShimText("openshim_ui:skirmish_row_ai", "First AI faction");
                 case RowAiDiff: return ShimText("openshim_ui:skirmish_row_ai_diff", "First AI difficulty");
@@ -1147,11 +1162,12 @@ namespace BZROpenShim
                 // points hold. 2 spawns: the player and the first AI only.
                 // 3 spawns add the second AI rows, 4 the third AI rows, 5+ the
                 // fourth AI rows.
-                static const int kBase[] = { RowScrap, RowPlayer, RowAiRel, RowAi, RowAiDiff, RowMode };
+                static const int kBase[] = { RowScrap, RowPlayer, RowPlayerTeam, RowAiRel, RowAi,
+                                             RowAiDiff, RowMode };
                 static const int kSecond[] = { RowAi2, RowAi2Faction, RowAi2Diff, RowAi2Mode };
                 static const int kThird[] = { RowAi3, RowAi3Faction, RowAi3Diff, RowAi3Mode };
                 static const int kFourth[] = { RowAi4, RowAi4Faction, RowAi4Diff, RowAi4Mode };
-                s.order.assign(kBase, kBase + 6);
+                s.order.assign(kBase, kBase + 7);
                 if (spawns >= 3)
                     s.order.insert(s.order.end(), kSecond, kSecond + 4);
                 if (spawns >= 4)
@@ -1161,6 +1177,10 @@ namespace BZROpenShim
                 // 1.1.0.156: team numbers clamp to the map's team count (its
                 // spawn points).
                 const int teamCount = spawns >= 1 ? static_cast<int>(spawns) : 2;
+                if (s.playerTeam < 1)
+                    s.playerTeam = 1;
+                if (s.playerTeam > teamCount)
+                    s.playerTeam = teamCount;
                 if (s.ai1Team < 1)
                     s.ai1Team = 1;
                 if (s.ai1Team > teamCount)
