@@ -22,6 +22,7 @@
 
 #include "ai_commander.h"
 #include "ai_commander_policy.h"
+#include "ai_memory.h"
 #include "ai_plan_scale.h"
 
 #include "bzr_hooks.h"
@@ -745,6 +746,7 @@ namespace BZROpenShim
                 // per-team runtime belongs to the previous one.
                 for (int t = 0; t < kTeams; ++t)
                     g_Runtime[t] = TeamRuntime{};
+                AiMemory::Reset();       // new mission: forget last mission's sightings
                 g_LastAiTable = table;
                 g_LastScan = 0;
                 g_MissionStartTick = now;

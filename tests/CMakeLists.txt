@@ -1479,6 +1479,11 @@ target_include_directories(pathing_awareness_policy_tests PRIVATE ../include)
 target_compile_features(pathing_awareness_policy_tests PRIVATE cxx_std_17)
 add_test(NAME pathing_awareness_policy_tests COMMAND pathing_awareness_policy_tests)
 
+add_executable(ai_memory_policy_tests ai_memory_policy_tests.cpp)
+target_include_directories(ai_memory_policy_tests PRIVATE ../include)
+target_compile_features(ai_memory_policy_tests PRIVATE cxx_std_17)
+add_test(NAME ai_memory_policy_tests COMMAND ai_memory_policy_tests)
+
 add_executable(load_screen_list_policy_tests load_screen_list_policy_tests.cpp)
 target_include_directories(load_screen_list_policy_tests PRIVATE ../include)
 target_compile_features(load_screen_list_policy_tests PRIVATE cxx_std_17)

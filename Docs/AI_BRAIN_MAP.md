@@ -184,3 +184,32 @@ policy + tests + a guarded row + an `OPENSHIM_DISABLE_*` switch and logs.
 - Existing AI probes: `scripts/bz_ai_planner_probe.py`,
   `scripts/bz_ai_plan_wants.py`; live markers in openshim.log: `[AICOMM]`,
   `[AICREDIT]`, `[AICRESTORE]`, `[SCAVPATH]`, `[SKIRMISH] status`.
+
+## Wishlist status
+
+### F1 enemy / location memory - shipped 1.1.0.188
+- Rules: `include/ai_memory_policy.h` (namespace `AiMemoryPolicy`, tests
+  `tests/ai_memory_policy_tests.cpp`): per-team ledger of up to 64 entries
+  {label, structure flag, x, z, first/last seen, sightings}; a sighting is
+  recorded only when the enemy is within `kSightRadius` 120 m of any own object
+  (fair sight, same stand-in as the commander's contacts); merged by label
+  within `kMergeRadius` 25 m; forgotten after `kMemoryWindowMs` 3 min; a full
+  ledger drops its stalest entry.
+- Collector: `src/patches/ai_memory.cpp` (+ `include/ai_memory.h`), Tick called
+  from the per-frame shim tick after `AiCommander::Tick` (autosave.cpp), one
+  arena pass every 2 s over teams 2..15; enemies = teams not allied via
+  `Team::dwAllies` (+0x17C). `AiMemory::Reset()` on AI-table change (new
+  mission). Kill switch `OPENSHIM_DISABLE_AI_MEMORY`.
+- Queries for the later features: `AiMemory::Count`, `Snapshot`,
+  `NearestEntry`, `NearestStructure(team, x, z, now, freshMs, maxDist, ...)`.
+- Logs: `[AIMEM] team T new [label] at (x, z) structure=0|1` (budgeted) and
+  every ~30 s `[AIMEM] team T: N memories (F fresh, S structures); nearest
+  structure [label] D m from base (x, z)` (base = centroid of the team's own
+  objects).
+
+### Still to do in wishlist order
+- F2 howitzer siege when the target is unreachable (read `NearestStructure`).
+- F3 build-when-rich: must also reach aiCore (mode full) teams, because the
+  commander's want factors only write the native .aip plan (none in full mode).
+- F4 gun towers at choke points (threat bearings from the ledger).
+- F5 silo placement near scrap fields.
