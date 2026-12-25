@@ -119,6 +119,12 @@ namespace BZROpenShim
         constexpr uint32_t kRootNextFrameOffset = 0xC4;
         uint32_t g_s3Epoch = 0;
         const void* g_s3Node = nullptr;
+        // 1.1.0.168: S3 only skips the render passes' own root cascade
+        // (SceneManager::_updateSceneGraph 0x103B8760 calls root->_update(1,0)
+        // at 0x103B8785 -> return address 0x103B878B; the OgreSceneNodeUpdate
+        // row is 0x103DCA60, so the return address sits 0x242D5 below it).
+        // Other root->_update callers (UI node sync) keep the full cascade.
+        uint32_t g_s3RootUpdateReturn = 0;
         std::atomic<uint64_t> g_s3Skips{0};
 
         // ---- S2 stubs (naked) -------------------------------------------------
@@ -237,7 +243,8 @@ namespace BZROpenShim
 
             // S3: skip the repeat root cascade of a later viewport pass in the
             // same render frame (same Ogre epoch, same root node).
-            if (topLevel && g_rootGetSingleton != nullptr)
+            if (topLevel && g_rootGetSingleton != nullptr && g_s3RootUpdateReturn != 0 &&
+                reinterpret_cast<uint32_t>(_ReturnAddress()) == g_s3RootUpdateReturn)
             {
                 const uint8_t* root = static_cast<const uint8_t*>(g_rootGetSingleton());
                 const uint32_t epoch = root ? *reinterpret_cast<const uint32_t*>(root + kRootNextFrameOffset) : 0;
@@ -462,6 +469,7 @@ namespace BZROpenShim
 
             const int parts = ShavePartsFromConfig();
             LogShimA(LogLevel::Info, kComponent, "[OGRE SHAVE] mode parts=%d (1=S1 2=S2 4=S3 8=probe)", parts);
+            g_s3RootUpdateReturn = sceneNodeUpdate - 0x242D5;
 
             // S3 gate epoch source: Root::getSingleton() (export thunk -> real
             // function), mNextFrame read at Root+0xC4.
