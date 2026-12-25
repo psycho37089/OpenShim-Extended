@@ -707,6 +707,120 @@ std::vector<std::vector<uint8_t>> LivePaintPlaceholder(const nlohmann::json& rec
     return images;
 }
 
+// ---- persistent cache of generated live-paint images ----------------------
+// The recipe generator costs several seconds of CPU per load on maps with no
+// baked paint entry (stock maps). Its output depends only on the terrain (the
+// map's terrain fingerprint), the recipe JSON, the zone grid, the bounds and
+// the control array size, so the finished images are kept under
+// openshim\cache\terrain_paint and read back on the next load: a map is
+// generated once per terrain/recipe/size, later loads start with the real
+// paint instead of the outside-weights placeholder.
+struct LivePaintCacheHeader
+{
+    char magic[4];
+    uint32_t version;
+    uint32_t recipeHash;
+    uint32_t seed;
+    int32_t zonesX;
+    int32_t zonesZ;
+    uint32_t size;
+    uint32_t images;
+    float bounds[4];
+    uint64_t byteCount;
+};
+constexpr uint32_t kLivePaintCacheVersion = 1;
+constexpr char kLivePaintCacheMagic[4] = {'T', 'L', 'P', 'C'};
+
+uint32_t LivePaintRecipeHash(const nlohmann::json& recipe)
+{
+    const std::string text = recipe.dump();
+    uint32_t hash = 2166136261u;
+    for (const unsigned char c : text) { hash ^= c; hash *= 16777619u; }
+    return hash;
+}
+
+std::filesystem::path LivePaintCachePath(const nlohmann::json& recipe, const std::string& fingerprint, UINT size)
+{
+    std::string stem;
+    for (const unsigned char c : fingerprint)
+        stem.push_back((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ? char(c) : '_');
+    if (stem.empty()) stem = "unknown";
+    char suffix[32] = {};
+    std::snprintf(suffix, sizeof(suffix), "_%08x_%u.bin", LivePaintRecipeHash(recipe), unsigned(size));
+    return Layout::OpenShimDirectory() / L"cache" / L"terrain_paint" / ("live_" + stem + suffix);
+}
+
+// Fill `images` from the disk cache; false on any miss or mismatch.
+bool TryLoadLivePaintCache(const nlohmann::json& recipe, const TerrainLivePaint::Input& input,
+    const std::string& fingerprint, UINT size, std::vector<std::vector<uint8_t>>& images)
+{
+    const std::filesystem::path path = LivePaintCachePath(recipe, fingerprint, size);
+    std::ifstream file(path, std::ios::binary);
+    if (!file) return false;
+    LivePaintCacheHeader header{};
+    file.read(reinterpret_cast<char*>(&header), sizeof(header));
+    const std::size_t layers = recipe.at("layers").size();
+    const uint64_t planeBytes = uint64_t(size) * size * 4;
+    if (!file || std::memcmp(header.magic, kLivePaintCacheMagic, 4) != 0 ||
+        header.version != kLivePaintCacheVersion || header.recipeHash != LivePaintRecipeHash(recipe) ||
+        header.seed != input.seed || header.zonesX != input.zonesX || header.zonesZ != input.zonesZ ||
+        header.size != size || header.images != layers / 4 || header.byteCount != planeBytes * header.images ||
+        std::memcmp(header.bounds, input.bounds.data(), sizeof(header.bounds)) != 0)
+        return false;
+    std::vector<std::vector<uint8_t>> loaded(header.images);
+    for (auto& image : loaded)
+    {
+        image.resize(std::size_t(planeBytes));
+        file.read(reinterpret_cast<char*>(image.data()), std::streamsize(planeBytes));
+        if (!file) return false;
+    }
+    images.swap(loaded);
+    return true;
+}
+
+void SaveLivePaintCache(const nlohmann::json& recipe, const TerrainLivePaint::Input& input,
+    const std::string& fingerprint, UINT size, const std::vector<std::vector<uint8_t>>& images)
+{
+    try
+    {
+        const std::filesystem::path path = LivePaintCachePath(recipe, fingerprint, size);
+        std::error_code ec;
+        std::filesystem::create_directories(path.parent_path(), ec);
+        if (ec) return;
+        const std::size_t layers = recipe.at("layers").size();
+        LivePaintCacheHeader header{};
+        std::memcpy(header.magic, kLivePaintCacheMagic, 4);
+        header.version = kLivePaintCacheVersion;
+        header.recipeHash = LivePaintRecipeHash(recipe);
+        header.seed = input.seed;
+        header.zonesX = input.zonesX;
+        header.zonesZ = input.zonesZ;
+        header.size = size;
+        header.images = uint32_t(images.size());
+        std::memcpy(header.bounds, input.bounds.data(), sizeof(header.bounds));
+        header.byteCount = uint64_t(images.size()) * size * size * 4;
+        if (images.size() != layers / 4) return;
+        std::filesystem::path temp = path;
+        temp += L".tmp";
+        {
+            std::ofstream file(temp, std::ios::binary | std::ios::trunc);
+            if (!file) return;
+            file.write(reinterpret_cast<const char*>(&header), sizeof(header));
+            for (const auto& image : images)
+                file.write(reinterpret_cast<const char*>(image.data()), std::streamsize(image.size()));
+            if (!file) { file.close(); std::filesystem::remove(temp, ec); return; }
+        }
+        if (!MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        {
+            std::filesystem::remove(temp, ec);
+            return;
+        }
+        LogShimA(LogLevel::Info, "terrain-hd", "[TERRAIN-PAINT] live paint cache saved %s (%llu bytes)",
+            path.filename().string().c_str(), static_cast<unsigned long long>(sizeof(header) + header.byteCount));
+    }
+    catch (...) {}
+}
+
 void StartLivePaint(const nlohmann::json& recipe, TerrainLivePaint::Input input, const std::string& fingerprint, UINT size)
 {
     auto job = std::make_shared<LivePaintJob>();
@@ -717,6 +831,7 @@ void StartLivePaint(const nlohmann::json& recipe, TerrainLivePaint::Input input,
         {
             job->images = TerrainLivePaint::Generate(recipe, input, int(size));
             DumpLivePaint(input, job->images, fingerprint, int(size));
+            SaveLivePaintCache(recipe, input, fingerprint, size, job->images);
         }
         catch (const std::exception& error) { job->images.clear(); job->error = error.what(); }
         catch (...) { job->images.clear(); job->error = "unknown error"; }
@@ -921,10 +1036,23 @@ bool InstallNativeTerrainHd()
                 const UINT controlSize = controlDesc.Width;
                 if (controlSize > kLivePaintMaxSize)
                     throw std::runtime_error("live paint array too wide: " + std::to_string(controlSize));
-                // The baked placeholder belongs to another map: cover it with the
-                // recipe's outside weights until the worker finishes.
-                UploadLivePaint(LivePaintPlaceholder(binding->livePaint, controlSize), controlSize);
-                StartLivePaint(binding->livePaint, std::move(*liveInput), binding->paint.fingerprint, controlSize);
+                // A cached generation for this terrain, recipe and size is the
+                // real paint: install it now. Otherwise cover the other map's
+                // baked data with the recipe's outside weights until the worker
+                // finishes (its result is cached for the next load).
+                std::vector<std::vector<uint8_t>> cached;
+                if (TryLoadLivePaintCache(binding->livePaint, *liveInput, binding->paint.fingerprint, controlSize, cached))
+                {
+                    UploadLivePaint(cached, controlSize);
+                    LogShimA(LogLevel::Info, "terrain-hd",
+                        "[TERRAIN-PAINT] live paint cache hit fileZones=%dx%d size=%u images=%zu",
+                        liveInput->zonesX, liveInput->zonesZ, controlSize, cached.size());
+                }
+                else
+                {
+                    UploadLivePaint(LivePaintPlaceholder(binding->livePaint, controlSize), controlSize);
+                    StartLivePaint(binding->livePaint, std::move(*liveInput), binding->paint.fingerprint, controlSize);
+                }
             }
             for (unsigned c = 0; c < 3; ++c)
             {
