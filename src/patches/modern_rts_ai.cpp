@@ -919,6 +919,99 @@ namespace BZROpenShim::Hooks
 
         // ---- 6. Smart Stuck Recovery hooks: RecycleTask / UnitTask DoStuck --
 
+            // 1.1.0.167 (user): a scavenger wedged by a gap narrower than its
+            // hull does not fit (its plan is point-sized and threads the gap).
+            // After the second stuck episode on a scrap, order a Go to a
+            // waypoint beside the straight line to the scrap - 35 m out along
+            // the perpendicular, alternating sides - so the craft drives around
+            // the gap; the recycle task then replans from there.
+            using FnSetCommandWhere = void(__thiscall*)(void* obj, int what, const float* where, uint32_t paramLow,
+                                                        uint32_t paramHigh);
+            FnSetCommandWhere g_FnSetCommandWhere = nullptr;
+            uint32_t g_SetCommandWhereAddr = 0;
+            bool g_SetCommandWhereTried = false;
+            int g_DetourLogBudget = 8;
+            struct DetourState
+            {
+                uint32_t handle;
+                int side;
+                float until;
+            };
+            DetourState g_DetourStates[8] = {};
+
+            bool EnsureSetCommandWhere()
+            {
+                if (g_FnSetCommandWhere)
+                    return true;
+                if (g_SetCommandWhereTried)
+                    return false;
+                g_SetCommandWhereTried = true;
+                const HookEngine::EngineRow rows[] = { { "GameObjectSetCommandWhere", &g_SetCommandWhereAddr } };
+                if (!HookEngine::BindEngineRows("scavenger detour", rows) || g_SetCommandWhereAddr == 0)
+                    return false;
+                g_FnSetCommandWhere = reinterpret_cast<FnSetCommandWhere>(g_SetCommandWhereAddr);
+                return true;
+            }
+
+            void ApplyScavengerDetour(void* me, uint32_t scrapHandle, int episodes)
+            {
+                if (!me || scrapHandle == 0 || episodes < 2 || !EnsureSetCommandWhere())
+                    return;
+                float mx = 0.0f, my = 0.0f, mz = 0.0f;
+                if (!SafeGetPosition(me, mx, my, mz))
+                    return;
+                void* scrapObj = SafeGetObj(scrapHandle);
+                float sx = 0.0f, sy = 0.0f, sz = 0.0f;
+                if (!scrapObj || !SafeGetPosition(scrapObj, sx, sy, sz))
+                    return;
+                const float now = SafeGetTime();
+                const uint32_t handle = SafeGetHandle(me);
+                DetourState* st = nullptr;
+                for (DetourState& d : g_DetourStates)
+                    if (d.handle == handle) { st = &d; break; }
+                if (!st)
+                    for (DetourState& d : g_DetourStates)
+                        if (d.handle == 0) { st = &d; break; }
+                if (!st)
+                    return;
+                if (st->handle != handle)
+                {
+                    st->handle = handle;
+                    st->side = 0;
+                    st->until = 0.0f;
+                }
+                if (now < st->until)
+                    return;  // a detour is already under way
+                float dx = sx - mx;
+                float dz = sz - mz;
+                const float len = std::sqrt(dx * dx + dz * dz);
+                if (len < 1.0f)
+                    return;
+                dx /= len;
+                dz /= len;
+                st->side = st->side == 0 ? 1 : -st->side;
+                const float px = -dz * static_cast<float>(st->side);
+                const float pz = dx * static_cast<float>(st->side);
+                const float ahead = len < 60.0f ? len * 0.5f : 30.0f;
+                const float wx = mx + dx * ahead + px * 35.0f;
+                const float wz = mz + dz * ahead + pz * 35.0f;
+                float where[3] = { wx, my, wz };
+                __try
+                {
+                    g_FnSetCommandWhere(me, 3, where, 1u, 0u);  // AiCommand 3 = go to a ground position
+                    st->until = now + 6.0f;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                }
+                if (g_DetourLogBudget > 0)
+                {
+                    --g_DetourLogBudget;
+                    LogBudgeted(L"[STUCK] scav=0x%08X wedged (episodes %d) scrap=0x%08X: detour side %d to (%.0f, %.0f)\n",
+                                handle, episodes, scrapHandle, st->side, wx, wz);
+                }
+            }
+
         void ApplySmartStuckEscape(void* task, size_t stuckStateOff, size_t meOff, bool isRecycleTask)
         {
             if (!g_SmartStuckActive.load(std::memory_order_acquire) || !task)
@@ -958,6 +1051,9 @@ namespace BZROpenShim::Hooks
 
             if (isRecycleTask && esc.abandonScrap && scrapHandle != 0)
             {
+                // 1.1.0.167: before abandoning, drive the craft around the pinch
+                // (its hull did not fit the gap the plan threaded).
+                ApplyScavengerDetour(me, scrapHandle, esc.episodeCount);
                 // Return RecycleTask to state 0 (LOOKING_FOR_SCRAP) so it picks a reachable piece.
                 WriteInt(reinterpret_cast<uintptr_t>(task) + kRecycleTaskNextStateOffset, 0);
                 LogBudgeted(L"[STUCK] scav=0x%08X abandoned wedged scrap=0x%08X after %d episodes\n",
