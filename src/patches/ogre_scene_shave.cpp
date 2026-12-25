@@ -130,6 +130,21 @@ namespace BZROpenShim
         // Other root->_update callers (UI node sync) keep the full cascade.
         uint32_t g_s3RootUpdateReturn = 0;
         uint64_t g_s3Skips = 0;
+        // 1.1.0.182 diagnostics + candidate fix (OgreSceneShaveMode=s3clean):
+        //   s3-dirty  skips (blind mode) or refused skips (clean mode) where
+        //             the root node was DIRTY at skip time (pending transforms
+        //             or a non-empty mChildrenToUpdate path) - i.e. the skipped
+        //             cascade would have done work
+        //   s3-epochs mNextFrame value changes seen at the S3 call site
+        //   s3-roots  distinct root nodes seen at the S3 call site
+        bool g_s3ModeClean = false;
+        bool g_s3Enabled = false;
+        uint64_t g_s3Wet = 0;
+        uint64_t g_s3Epochs = 0;
+        uint32_t g_s3LastEpoch = 0;
+        const void* g_s3Roots[8] = {};
+        int g_s3RootCount = 0;
+        int g_s3SkipSamples = 0;
 
         // ---- S2 stubs (naked) -------------------------------------------------
 
@@ -237,6 +252,17 @@ namespace BZROpenShim
             }
         }
 
+        // Pending work under `obj`: its own transform flag, the full-children
+        // flag, or a non-empty mChildrenToUpdate set (Ogre propagates every
+        // descendant's needUpdate up the parent chain into this set).
+        bool NodeSubtreeDirty(const uint8_t* obj, uint8_t parentHasChanged)
+        {
+            if (obj[kNeedParentUpdateOffset] != 0 || parentHasChanged != 0 || obj[kNeedChildUpdateOffset] != 0)
+                return true;
+            const void* setHead = *reinterpret_cast<const void* const*>(obj + kChildrenToUpdateOffset);
+            return setHead != nullptr && *static_cast<const void* const*>(setHead) != setHead;
+        }
+
         // ---- S1 hook ----------------------------------------------------------
 
         void __fastcall HookSceneNodeUpdate(void* self, void* /*edx*/, uint8_t updateChildren, uint8_t parentHasChanged)
@@ -247,15 +273,43 @@ namespace BZROpenShim
 
             // S3: skip the repeat root cascade of a later viewport pass in the
             // same render frame (same Ogre epoch, same root node).
-            if (topLevel && g_rootGetSingleton != nullptr && g_s3RootUpdateReturn != 0 &&
+            if (topLevel && g_s3Enabled && g_rootGetSingleton != nullptr && g_s3RootUpdateReturn != 0 &&
                 reinterpret_cast<uint32_t>(_ReturnAddress()) == g_s3RootUpdateReturn)
             {
                 const uint8_t* root = static_cast<const uint8_t*>(g_rootGetSingleton());
                 const uint32_t epoch = root ? *reinterpret_cast<const uint32_t*>(root + kRootNextFrameOffset) : 0;
+                if (epoch != g_s3LastEpoch)
+                {
+                    g_s3LastEpoch = epoch;
+                    ++g_s3Epochs;
+                }
+                bool rootKnown = false;
+                for (int i = 0; i < g_s3RootCount; ++i)
+                    if (g_s3Roots[i] == self)
+                        rootKnown = true;
+                if (!rootKnown && g_s3RootCount < 8)
+                    g_s3Roots[g_s3RootCount++] = self;
+                const bool dirtyNow = NodeSubtreeDirty(obj, parentHasChanged);
                 if (epoch != 0 && epoch == g_s3Epoch && self == g_s3Node)
                 {
-                    ++g_s3Skips;
-                    return;
+                    // blind mode skips regardless; clean mode only while the
+                    // whole tree has no pending update (the cascade would be a
+                    // no-op).
+                    const bool doSkip = !g_s3ModeClean || !dirtyNow;
+                    if (dirtyNow)
+                        ++g_s3Wet;
+                    if (doSkip)
+                    {
+                        ++g_s3Skips;
+                        if (g_s3SkipSamples < 8)
+                        {
+                            ++g_s3SkipSamples;
+                            LogShimA(LogLevel::Info, kComponent,
+                                     "[OGRE SHAVE] s3 skip sample root=%p epoch=%u dirty=%d clean=%d", self, epoch,
+                                     dirtyNow ? 1 : 0, g_s3ModeClean ? 1 : 0);
+                        }
+                        return;
+                    }
                 }
                 g_s3Epoch = epoch;
                 g_s3Node = self;
@@ -306,12 +360,15 @@ namespace BZROpenShim
                 const uint64_t b = g_cleanWithObjects;
                 const uint64_t t = g_topLevel;
                 const uint64_t s3 = g_s3Skips;
+                const uint64_t wet = g_s3Wet;
+                const uint64_t epochs = g_s3Epochs;
                 LogShimA(LogLevel::Info, kComponent,
-                         "[OGRE SHAVE] SceneNode::_update calls=%llu bounds=%llu clean-skips=%llu (%.1f%%) clean-with-objects=%llu root-updates=%llu s3-skips=%llu",
+                         "[OGRE SHAVE] SceneNode::_update calls=%llu bounds=%llu clean-skips=%llu (%.1f%%) clean-with-objects=%llu root-updates=%llu s3-skips=%llu s3-dirty=%llu s3-epochs=%llu s3-roots=%d",
                          static_cast<unsigned long long>(u), static_cast<unsigned long long>(u - s),
                          static_cast<unsigned long long>(s), u ? 100.0 * static_cast<double>(s) / static_cast<double>(u) : 0.0,
                          static_cast<unsigned long long>(b), static_cast<unsigned long long>(t),
-                         static_cast<unsigned long long>(s3));
+                         static_cast<unsigned long long>(s3), static_cast<unsigned long long>(wet),
+                         static_cast<unsigned long long>(epochs), g_s3RootCount);
 
                 const uint64_t rc = g_renderSceneCalls;
                 if (rc > 0)
@@ -358,6 +415,7 @@ namespace BZROpenShim
             kPartS2 = 2,
             kPartS3 = 4,
             kPartProbe = 8,
+            kPartS3Clean = 16,  // S3 that only skips while the root tree is clean
         };
 
         int ShavePartsFromConfig()
@@ -378,6 +436,8 @@ namespace BZROpenShim
                 return 0;
             if (_wcsicmp(value, L"full") == 0)
                 return all;
+            if (_wcsicmp(value, L"s3clean") == 0)
+                return kPartS1 | kPartS2 | kPartS3Clean | kPartProbe;
             if (_wcsicmp(value, L"no-s2") == 0)
                 return kPartS1 | kPartS3 | kPartProbe;
             if (_wcsicmp(value, L"no-s1") == 0)
@@ -472,15 +532,17 @@ namespace BZROpenShim
             }
 
             const int parts = ShavePartsFromConfig();
-            LogShimA(LogLevel::Info, kComponent, "[OGRE SHAVE] mode parts=%d (1=S1 2=S2 4=S3 8=probe)", parts);
+            LogShimA(LogLevel::Info, kComponent, "[OGRE SHAVE] mode parts=%d (1=S1 2=S2 4=S3 8=probe 16=S3clean)", parts);
             g_s3RootUpdateReturn = sceneNodeUpdate - 0x242D5;
+            g_s3ModeClean = (parts & kPartS3Clean) != 0;
+            g_s3Enabled = (parts & (kPartS3 | kPartS3Clean)) != 0;
 
             // S3 gate epoch source: Root::getSingleton() (export thunk -> real
             // function), mNextFrame read at Root+0xC4.
-            if (parts & kPartS3)
+            if (g_s3Enabled)
                 g_rootGetSingleton = reinterpret_cast<FnRootGetSingleton>(
                     GetProcAddress(ogre, "?getSingleton@Root@Ogre@@SAAAV12@XZ"));
-            if ((parts & kPartS3) && !g_rootGetSingleton)
+            if (g_s3Enabled && !g_rootGetSingleton)
                 LogShimA(LogLevel::Warn, kComponent,
                          "[OGRE SHAVE] Root::getSingleton export missing; S3 gate off (S1/S2 still on)");
 
