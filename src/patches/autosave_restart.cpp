@@ -257,6 +257,39 @@ namespace BZROpenShim
             return strncpy_s(queuedPath, MAX_PATH, queuedName, _TRUNCATE) == 0;
         }
 
+        // Load a save file through the stock save-load state: the query path
+        // the injected AutoSave/QuickSave buttons use, shared with the
+        // scrollable save list on the same screen (load_screen_list.cpp).
+        // POD-only locals so the __try block stays valid.
+        bool LoadSaveFileFromLoadScreen(void* screen, const char* savePath, const char* logTag)
+        {
+            if (!g_BzrFn_SetShellState || !screen || !savePath || !savePath[0])
+                return false;
+            const char* tag = (logTag && *logTag) ? logTag : "[AUTOSAVE]";
+            bool queuedLoad = false;
+            __try
+            {
+                PrepareLoadScreenForSelection(screen);
+                if (!QueueAutoSaveLoadPath(savePath))
+                {
+                    Log(L"[AUTOSAVE] %hs failed to queue load path=%hs\n", tag, savePath);
+                }
+                else
+                {
+                    auto* queuedPath = reinterpret_cast<char*>(QueuedLoadPathBufferAddr());
+                    Log(L"[AUTOSAVE] %hs queued for stock save-load state path=%hs\n", tag, queuedPath);
+                    g_BzrFn_SetShellState(kLoadSaveState);
+                    queuedLoad = true;
+                }
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                Log(L"[AUTOSAVE] %hs direct load raised an exception\n", tag);
+                queuedLoad = false;
+            }
+            return queuedLoad;
+        }
+
         static void ForceFreshRestartMissionState(void* screenThis, const char* sourceTag)
         {
             if (!screenThis)
@@ -476,6 +509,12 @@ namespace BZROpenShim
         // without them crashes the dialog, so both setters are required.
         if (!parent || !screen || !g_BzrFn_ButtonCtor || !g_BzrFn_AddChild ||
             !g_BzrFn_SetOnClick || !g_BzrFn_SetOnHover)
+            return;
+        // Once the scrollable save list owns the load screen's rows
+        // (load_screen_list.cpp: Save\*.sav enumeration, scroll, Delete), the
+        // AutoSave and QuickSave files are ordinary list entries; these two
+        // appended buttons stand down.
+        if (LoadScreenListOwnsRows())
             return;
 
         InjectedLoadButtonCreate(g_AutoSaveLoadSlot, parent, screen);

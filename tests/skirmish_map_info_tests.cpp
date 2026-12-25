@@ -48,13 +48,13 @@ int main()
     // values from its own files (Titan sky, 10 geysers, 400 scrap), every
     // other map is left untouched.
     {
-        const Info p = ParseHeader("WORLD: ?\r\nSIZE: ?\r\nPOWERUPS: ?\r\nGEYSERS: ?\tSCRAP: ?\n");
+        const Info p = ParseHeader("WORLD: ?\r\nSIZE: ?\r\nPOWERUPS: ?\r\nGEYSERS: ?\t\r\nSCRAP: ?");
         Info q = p;
         FillPlaceholders("multst35", q);
         Check(q.value[0] == "TITAN" && q.value[1] == "MEDIUM" && q.value[2] == "NO" && q.value[3] == "10" &&
                   q.value[4] == "400",
               "multst35 placeholder filled");
-        Info r = ParseHeader("WORLD: Moon\r\nSIZE: Small\r\nPOWERUPS: No\r\nGEYSERS: 11\tSCRAP: 360\n");
+        Info r = ParseHeader("WORLD: Moon\r\nSIZE: Small\r\nPOWERUPS: No\r\nGEYSERS: 11\t\r\nSCRAP: 360");
         FillPlaceholders("multst01", r);
         Check(r.value[0] == "MOON" && r.value[3] == "11", "other maps untouched");
     }

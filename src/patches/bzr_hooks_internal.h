@@ -1867,6 +1867,13 @@ namespace BZROpenShim
         void InstallCampaignResetIfPossible();
         // SKIRMISH button on Single Player and the Skirmish screen (skirmish_screen.cpp).
         void InstallSkirmishScreenIfPossible();
+        // Scrollable save list (scroll + Delete) on the stock Load Saved Game
+        // screen (load_screen_list.cpp). True once it owns the screen's rows:
+        // the AutoSave/QuickSave row injection stands down then.
+        void InstallLoadScreenListIfPossible();
+        bool LoadScreenListOwnsRows();
+        // Load a save file through the stock save-load state (autosave_restart.cpp).
+        bool LoadSaveFileFromLoadScreen(void* screen, const char* savePath, const char* logTag);
         // True when the Skirmish screen offers <stem> as a workshop/addon map
         // (MultSTMission, spawn points, geysers, not co-op). Builds the list
         // on first use.

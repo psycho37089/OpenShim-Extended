@@ -3704,6 +3704,12 @@
       "expected": "55 8B EC 51 F3 0F 10 05 70 28 8A 00 F3 0F 11 04"
     },
     {
+      "name": "SaveSlotTitle",
+      "address": "0x004FE280",
+      "expected": "55 8B EC 81 EC 0C 01 00 00 A1 00 70 8E 00 33 C5 89 45 FC",
+      "identity": "cdecl(int slot 1..10, char* out, int maxLen) -> nonzero when Save\\game<N>.sav exists: opens the save through the engine's save path helper and writes the title string the stock Load Saved Game rows show ('<map>.bzn MM/DD/YYYY HH:MM:SS AM') into out (NUL at out+maxLen-1). Called by the cUI_Load ctor 0x0078B1F0 for each of its ten rows (call site 0x0078B58F, add esp,0xC). Used by load_screen_list.cpp for the stock row labels; a failed bind stands the list down."
+    },
+    {
       "name": "FinalizeQueuedLoad",
       "address": "0x005D4980",
       "expected": "55 8B EC 51 83 3D 20 83 91 00 00 0F 85 C8 00 00"
