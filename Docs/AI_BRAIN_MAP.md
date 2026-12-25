@@ -207,8 +207,39 @@ policy + tests + a guarded row + an `OPENSHIM_DISABLE_*` switch and logs.
   structure [label] D m from base (x, z)` (base = centroid of the team's own
   objects).
 
+### F2 howitzer siege - shipped 1.1.0.189
+- Rules: `include/ai_siege_policy.h` (`AiSiegePolicy`, tests
+  `tests/ai_siege_policy_tests.cpp`): `kAttackRange` 240 m, `kStandoffRange`
+  200 m, `kMaxSearchRange` 650 m; `CandidateWaypoints(tx, tz, fromX, fromZ,
+  ...)` returns 15 firing positions (standoff, 0.85x, 1.15x rings at 0, +-20,
+  +-40 degrees around the howitzer's approach line).
+- Glue: `ScanAiSiege` in `src/patches/rts_commands.cpp`, called beside
+  `ScanDeployedHowitzers` (gated on the howitzer auto-fire option). For each
+  AI team (2..15) howitzer that is IDLE (so aiCore's own fire missions are
+  untouched): nearest remembered structure from `AiMemory::NearestStructure`
+  (90 s fresh window); live object at the remembered place within 18 m ->
+  ATTACK (`kCmdAttack`); deployed howitzers only get the attack order; farther
+  out -> candidates validated by `ChooseOrderTarget` + `ProbeCraftPlan`
+  (engine plan, BAD_PATH / out-of-reach slots skipped) -> Go To (shim-issued
+  mark, so pathing awareness helps). No reachable firing position -> skip,
+  15 s cooldown. Kill switch `OPENSHIM_DISABLE_AI_SIEGE`. Logs `[RTS] ai siege
+  attack|move|no firing position`.
+
+### Service stay - shipped 1.1.0.189
+- User ask: units using the supply depot or hangar stay until filled, then
+  return to what they were doing; deployed units (turrets, howitzers) excluded.
+- Rules: `include/service_stay_policy.h` (`ServiceStayPolicy`, tests
+  `tests/service_stay_policy_tests.cpp`): shipped depot range 50 m
+  (bbsupp/bbshang supplyRange/repairRange), full = hull and ammo at max
+  (`kFullEps` 0.5), give up after 20 s without refill progress or 60 s total,
+  60 s cooldown after a give-up.
+- Glue: `TryAutoResupplyUnit` -> a non-deployed unit inside the 50 m range of
+  its team's supply depot (ammo) or repair depot/hangar (hull) enters a stay:
+  other resupply actions and the order-resume wait until fully filled; the
+  saved order (CaptureOrderForResume / savedWhat) then resumes. Logs
+  `[RTS] service stay`, `[RTS] service filled`, `[RTS] service stay gave up`.
+
 ### Still to do in wishlist order
-- F2 howitzer siege when the target is unreachable (read `NearestStructure`).
 - F3 build-when-rich: must also reach aiCore (mode full) teams, because the
   commander's want factors only write the native .aip plan (none in full mode).
 - F4 gun towers at choke points (threat bearings from the ledger).

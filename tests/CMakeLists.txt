@@ -1479,6 +1479,16 @@ target_include_directories(pathing_awareness_policy_tests PRIVATE ../include)
 target_compile_features(pathing_awareness_policy_tests PRIVATE cxx_std_17)
 add_test(NAME pathing_awareness_policy_tests COMMAND pathing_awareness_policy_tests)
 
+add_executable(ai_siege_policy_tests ai_siege_policy_tests.cpp)
+target_include_directories(ai_siege_policy_tests PRIVATE ../include)
+target_compile_features(ai_siege_policy_tests PRIVATE cxx_std_17)
+add_test(NAME ai_siege_policy_tests COMMAND ai_siege_policy_tests)
+
+add_executable(service_stay_policy_tests service_stay_policy_tests.cpp)
+target_include_directories(service_stay_policy_tests PRIVATE ../include)
+target_compile_features(service_stay_policy_tests PRIVATE cxx_std_17)
+add_test(NAME service_stay_policy_tests COMMAND service_stay_policy_tests)
+
 add_executable(ai_memory_policy_tests ai_memory_policy_tests.cpp)
 target_include_directories(ai_memory_policy_tests PRIVATE ../include)
 target_compile_features(ai_memory_policy_tests PRIVATE cxx_std_17)

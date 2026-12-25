@@ -1041,3 +1041,17 @@ broadcast pings. An order without a target object (Hunt) gets no ping.
     does the stock placement quad stay drawn at the nav (the hover query
     moves it there) until the next hover? Also check that a refused query
     does not move the rig's later stock drop.
+
+## 1.1.0.189 - service stay and AI siege
+
+- Service stay (auto resupply): a non-deployed unit standing inside the
+  shipped 50 m range of its team's supply depot (ammo) or repair depot / hangar
+  (hull) is held there until hull and ammo are both at max, then its saved
+  order resumes (see `include/service_stay_policy.h`). Deployed craft are
+  excluded. Logs: `[RTS] service stay`, `[RTS] service filled`,
+  `[RTS] service stay gave up`.
+- AI siege (wishlist F2): idle AI howitzers shell the nearest remembered
+  enemy structure from the ai_memory ledger; beyond 240 m they drive to a
+  plan-validated firing position 200 m from it
+  (`include/ai_siege_policy.h`). Logs: `[RTS] ai siege attack|move|no firing
+  position`. Kill switch `OPENSHIM_DISABLE_AI_SIEGE`.

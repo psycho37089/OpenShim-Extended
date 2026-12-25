@@ -60,6 +60,10 @@
 // part binds its own rows and stays stock (option marked unavailable) when
 // they do not match. Orders go through the stock per-unit calls the menu
 // itself uses (ExecuteMode, GameObject::SetCommand), never AI state.
+#include "ai_memory.h"
+#include "ai_siege_policy.h"
+#include "service_stay_policy.h"
+
 #include "bzr_hooks_internal.h"
 #include "bzr_options_ui.h"
 #include "engine_globals.h"
@@ -2649,7 +2653,11 @@ namespace BZROpenShim::Hooks
         ResupplyCooldown g_HuntResumeCooldown;
         ResupplyCooldown g_ScrapReleaseCooldown;
         ResupplyCooldown g_BuildRaidCooldown;
+        ResupplyCooldown g_SiegeCooldown;
         long g_ResupplyLogBudget = 0;
+        volatile long g_SiegeLogBudget = 96;
+        constexpr ULONGLONG kSiegeCooldownMs = 15000;
+        constexpr unsigned long long kSiegeMemoryFreshMs = 90000ull;
 
         // ---- resupply v2 helpers (2026-12-12) --------------------------------
         // World position read for the still gate and the retreat orders (raw
@@ -2770,6 +2778,12 @@ namespace BZROpenShim::Hooks
             int savedWhat;      // the targeted order an override pulled us off
             uint32_t savedWho;  // its target handle; 0 = nothing captured
             ULONGLONG savedSinceMs;
+            // Service stay (1.1.0.189): at a supply depot / hangar until full.
+            ULONGLONG staySinceMs;
+            ULONGLONG stayGainMs;
+            float stayHealth;
+            int stayAmmo;
+            ULONGLONG stayBlockedUntilMs;
         };
         UnitTrack g_UnitTracks[kUnitTrackCapacity];
         int g_UnitTrackCount = 0;
@@ -3230,6 +3244,92 @@ namespace BZROpenShim::Hooks
                 track.underFireUntilMs = now + Policy::kUnderFireDamageWindowMs;
             track.lastHealth = health;
 
+            // Deployed defense craft (Craft +0x228 == 2): a walk order would
+            // pack it up and abandon its ground, so the policy keeps it
+            // pod-only (user, 2026-12-16).
+            int deployState = 0;
+            const bool deployed =
+                ReadInt(reinterpret_cast<uintptr_t>(obj) + kCraftDeployState, deployState) && deployState == kDeployed;
+
+            // Service stay (1.1.0.189, user ask 2026-12-25: "when units use the
+            // supply or hangar to stay there till they are filled, then return
+            // to whatever they were doing prior. units that deploy are
+            // excluded"): a mobile unit inside the shipped 50 m range of its
+            // team's supply depot (ammo) or hangar / repair depot (hull) is
+            // refilled by the depot every tick - hold it there until hull AND
+            // ammo are at max, then let the saved order resume. Deployed craft
+            // never stay. Give up after 20 s without refill progress or 60 s
+            // total so a busy/capped depot cannot trap a unit.
+            bool stayHold = false;
+            {
+                const bool needRepair = ServiceStayPolicy::NeedsRepair(health, maxHealth);
+                const bool needReload = ServiceStayPolicy::NeedsReload(ammo, maxAmmo);
+                bool served = false;
+                bool atDepot = false;
+                if (havePos && !deployed)
+                {
+                    for (int si = 0; si < siteCount; ++si)
+                    {
+                        const ServiceSite& site = sites[si];
+                        if (site.team != team)
+                            continue;
+                        if ((site.kinds & (kSiteRepair | kSiteSupply)) == 0)
+                            continue;
+                        if (!ServiceStayPolicy::InRange(px, pz, site.x, site.z))
+                            continue;
+                        atDepot = true;
+                        if ((needRepair && (site.kinds & kSiteRepair) != 0) ||
+                            (needReload && (site.kinds & kSiteSupply) != 0))
+                            served = true;
+                    }
+                }
+                const bool filled = !needRepair && !needReload;
+                if (served && !ServiceStayPolicy::StayBlocked(now, track.stayBlockedUntilMs))
+                {
+                    if (track.staySinceMs == 0)
+                    {
+                        track.staySinceMs = now;
+                        track.stayGainMs = now;
+                        track.stayHealth = health;
+                        track.stayAmmo = ammo;
+                        if (InterlockedDecrement(&g_ResupplyLogBudget) >= 0)
+                            Log(L"[RTS] service stay handle=0x%08X team=%d hull=%.0f/%.0f ammo=%d/%d\n", handle,
+                                team, health, maxHealth, ammo, maxAmmo);
+                    }
+                    else
+                    {
+                        if (health > track.stayHealth + 0.5f || ammo > track.stayAmmo)
+                            track.stayGainMs = now;
+                        track.stayHealth = health;
+                        track.stayAmmo = ammo;
+                    }
+                    if (ServiceStayPolicy::StayGaveUp(now, track.staySinceMs, track.stayGainMs))
+                    {
+                        track.stayBlockedUntilMs = now + ServiceStayPolicy::kGiveUpCooldownMs;
+                        track.staySinceMs = 0;
+                        track.stayGainMs = 0;
+                        if (InterlockedDecrement(&g_ResupplyLogBudget) >= 0)
+                            Log(L"[RTS] service stay gave up handle=0x%08X team=%d hull=%.0f/%.0f ammo=%d/%d atDepot=%d\n",
+                                handle, team, health, maxHealth, ammo, maxAmmo, atDepot ? 1 : 0);
+                    }
+                    else
+                    {
+                        stayHold = true;
+                    }
+                }
+                else if (track.staySinceMs != 0)
+                {
+                    if (filled && atDepot)
+                    {
+                        if (InterlockedDecrement(&g_ResupplyLogBudget) >= 0)
+                            Log(L"[RTS] service filled handle=0x%08X team=%d hull=%.0f/%.0f ammo=%d/%d\n", handle,
+                                team, health, maxHealth, ammo, maxAmmo);
+                    }
+                    track.staySinceMs = 0;
+                    track.stayGainMs = 0;
+                }
+            }
+
             // Order resume (user, 2026-12-16; player and AI alike): a unit an
             // override pulled off a targeted order goes back to it once the
             // deficit cleared. The capture happens where we override below.
@@ -3237,7 +3337,9 @@ namespace BZROpenShim::Hooks
             {
                 int currentWhat = 0;
                 ReadInt(reinterpret_cast<uintptr_t>(obj) + kCurCmdWhatOffset, currentWhat);
-                const bool needsService = Policy::ResupplyHullDeficit(level, health, maxHealth) ||
+                // While a service stay holds the unit the resume waits for
+                // "fully filled" (the stay ends on its own then).
+                const bool needsService = stayHold || Policy::ResupplyHullDeficit(level, health, maxHealth) ||
                                           Policy::ResupplyAmmoDeficit(level, true, ammo, maxAmmo);
                 if (Policy::ShouldResumeOrder(track.savedWhat, static_cast<uint32_t>(track.savedWho), needsService,
                                               currentWhat))
@@ -3261,12 +3363,14 @@ namespace BZROpenShim::Hooks
                     track.savedWhat = 0;
                     track.savedWho = 0;
                 }
-                else if (now - track.savedSinceMs > kResumeTimeoutMs)
+                else if (!stayHold && now - track.savedSinceMs > kResumeTimeoutMs)
                 {
                     track.savedWhat = 0;
                     track.savedWho = 0;
                 }
             }
+            if (stayHold)
+                return; // stay at the depot until filled: no pods, no re-orders
 
             // Minelayers with no mines left: the stock lay task keeps walking
             // its pattern with nothing to drop, so send the stock reload order
@@ -3326,12 +3430,6 @@ namespace BZROpenShim::Hooks
             }
             const bool still = havePos && now - track.lastMoveMs >= Policy::kResupplyStillMs;
             const bool underFire = now < track.underFireUntilMs;
-            // Deployed defense craft (Craft +0x228 == 2): a walk order would
-            // pack it up and abandon its ground, so the policy keeps it
-            // pod-only (user, 2026-12-16).
-            int deployState = 0;
-            const bool deployed =
-                ReadInt(reinterpret_cast<uintptr_t>(obj) + kCraftDeployState, deployState) && deployState == kDeployed;
             // APC resupply (user 2026-12-25): an APC's "ammo" is its soldier
             // complement - the class carries no numeric ammo capacity, so the
             // generic reload rule never sees a deficit. The stock Get Reload
@@ -4059,6 +4157,173 @@ namespace BZROpenShim::Hooks
                     Log(L"[RTS] deployed howitzer engage handle=0x%08X target=0x%08X dist=%.0f%hs\n", handle,
                         SafeGetHandle(best), std::sqrt(bestD2 < 0.0 ? 0.0 : bestD2),
                         counterBattery ? " counter-battery" : "");
+            }
+        }
+
+        // AI siege (wishlist F2, 1.1.0.189): an AI howitzer with no orders
+        // sieges the nearest enemy STRUCTURE its team remembers (ai_memory
+        // fair-sight ledger, include/ai_memory_policy.h): inside the shell
+        // reach it attacks the live object standing at the remembered place;
+        // farther out it drives to a firing position validated by the
+        // engine's own plan (candidates in include/ai_siege_policy.h, rings
+        // and angles skipped when unreachable/blocked). Deployed howitzers
+        // cannot move and only take the attack order. AI teams (2..15) only;
+        // idle howitzers only, so aiCore's own fire missions are untouched.
+        // Kill switch OPENSHIM_DISABLE_AI_SIEGE (with OPENSHIM_DISABLE_AI_MEMORY
+        // the memory is empty and nothing happens).
+        void* FindLiveStructureNear(void* self, const char* label, float mx, float mz, float radius)
+        {
+            if (!label || label[0] == '\0' || g_FnIsAlly == nullptr)
+                return nullptr;
+            void* best = nullptr;
+            float bestD2 = radius * radius;
+            for (size_t j = 0; j < g_ObjectScratchCount; ++j)
+            {
+                void* const other = g_ObjectScratch[j];
+                if (!other || other == self)
+                    continue;
+                int otherTeam = 0;
+                if (!ReadInt(reinterpret_cast<uintptr_t>(other) + kObjectTeamOffset, otherTeam) || otherTeam < 1)
+                    continue;
+                char otherLabel[24] = {};
+                if (!TryGetCraftClassLabel(other, otherLabel, sizeof(otherLabel)) ||
+                    std::strcmp(otherLabel, label) != 0)
+                    continue;
+                bool ally = true;
+                __try
+                {
+                    ally = g_FnIsAlly(self, other) != 0;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    continue;
+                }
+                if (ally)
+                    continue;
+                float ox = 0.0f, oy = 0.0f, oz = 0.0f;
+                if (!SafeReadObjectPosition(other, ox, oy, oz))
+                    continue;
+                const float dx = ox - mx;
+                const float dz = oz - mz;
+                const float d2 = dx * dx + dz * dz;
+                if (d2 <= bestD2)
+                {
+                    best = other;
+                    bestD2 = d2;
+                }
+            }
+            return best;
+        }
+
+        bool g_AiSiegeKillSwitch = false;
+        bool g_AiSiegeKillSwitchInit = false;
+
+        void ScanAiSiege(size_t n, void* user, ULONGLONG now)
+        {
+            if (!g_AiSiegeKillSwitchInit)
+            {
+                g_AiSiegeKillSwitchInit = true;
+                g_AiSiegeKillSwitch = GetEnvironmentVariableA("OPENSHIM_DISABLE_AI_SIEGE", nullptr, 0) != 0;
+                if (g_AiSiegeKillSwitch)
+                    Log(L"[RTS] ai siege disabled by OPENSHIM_DISABLE_AI_SIEGE\n");
+            }
+            if (g_AiSiegeKillSwitch || g_FnIsAlly == nullptr)
+                return;
+            const unsigned long long memNow = static_cast<unsigned long long>(static_cast<DWORD>(now));
+            for (size_t i = 0; i < n; ++i)
+            {
+                void* const obj = g_ObjectScratch[i];
+                uint32_t handle = 0;
+                Policy::Family family = Policy::Family::None;
+                if (!EvaluateAnyTeamUnit(obj, user, handle, family))
+                    continue;
+                if (family != Policy::Family::Howitzer || !SafeCanCommand(obj))
+                    continue;
+                int team = 0;
+                if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + kObjectTeamOffset, team) || team < 2 || team >= 16)
+                    continue; // AI teams only (team 1 is the local player)
+                if (!g_SiegeCooldown.Ready(handle, now, kSiegeCooldownMs))
+                    continue;
+                int currentWhat = 0;
+                int pendingWhat = 0;
+                if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + RtsPlacement::kCurrentRecordOffset +
+                                 RtsPlacement::kRecordWhatOffset,
+                             currentWhat) ||
+                    !ReadInt(reinterpret_cast<uintptr_t>(obj) + RtsPlacement::kPendingRecordOffset +
+                                 RtsPlacement::kRecordWhatOffset,
+                             pendingWhat))
+                    continue;
+                if (!Policy::IsIdle(currentWhat, pendingWhat))
+                    continue; // busy: leave aiCore's / the engine's orders alone
+                float ux = 0.0f, uy = 0.0f, uz = 0.0f;
+                if (!SafeReadObjectPosition(obj, ux, uy, uz))
+                    continue;
+                int32_t deployState = 0;
+                const bool deployed =
+                    ReadInt(reinterpret_cast<uintptr_t>(obj) + kCraftDeployState, deployState) && deployState == kDeployed;
+                // deployed: the shipped rangeScan (400 m; kHowitzerEngageRangeSq is its square)
+                const float searchRadius = deployed ? 400.0f : AiSiegePolicy::kMaxSearchRange;
+                float tx = 0.0f, tz = 0.0f;
+                char label[12] = {};
+                if (!AiMemory::NearestStructure(team, ux, uz, memNow, kSiegeMemoryFreshMs, searchRadius, tx, tz, label,
+                                                sizeof(label)))
+                    continue;
+                const float tdx = tx - ux;
+                const float tdz = tz - uz;
+                const float dist = std::sqrt(tdx * tdx + tdz * tdz);
+                void* const target = FindLiveStructureNear(obj, label, tx, tz, 18.0f);
+                if (target != nullptr && (deployed || AiSiegePolicy::CanAttackFrom(dist)))
+                {
+                    if (!SafeSetCommandObj(obj, Policy::kCmdAttack, target))
+                        continue;
+                    g_SiegeCooldown.Note(handle, now);
+                    if (InterlockedDecrement(&g_SiegeLogBudget) >= 0)
+                        Log(L"[RTS] ai siege attack handle=0x%08X team=%d target=0x%08X (%hs) dist=%.0f deployed=%d\n",
+                            handle, team, SafeGetHandle(target), label, dist, deployed ? 1 : 0);
+                    continue;
+                }
+                if (deployed)
+                    continue; // cannot move: only the attack order above applies
+                if (AiSiegePolicy::CanAttackFrom(dist))
+                    continue; // in reach but nothing live stands at the remembered place
+                PathObstacles set;
+                BuildPathObstacles(obj, nullptr, set);
+                AiSiegePolicy::Candidate cands[AiSiegePolicy::kMaxCandidates];
+                const int cn = AiSiegePolicy::CandidateWaypoints(tx, tz, ux, uz, cands, AiSiegePolicy::kMaxCandidates);
+                bool found = false;
+                float wx = 0.0f, wz = 0.0f;
+                for (int k = 0; k < cn && !found; ++k)
+                {
+                    float rx = cands[k].x;
+                    float rz = cands[k].z;
+                    bool adjusted = false;
+                    ChooseOrderTarget(obj, ux, uz, cands[k].x, cands[k].z, 6.0f, set, rx, rz, adjusted);
+                    const float rdx = rx - tx;
+                    const float rdz = rz - tz;
+                    if (!AiSiegePolicy::CanAttackFrom(std::sqrt(rdx * rdx + rdz * rdz)))
+                        continue; // the clear slot left the shell reach
+                    float length = 0.0f;
+                    if (!ProbeCraftPlan(obj, rx, rz, length))
+                        continue; // no engine path there: unreachable ring/angle
+                    wx = rx;
+                    wz = rz;
+                    found = true;
+                }
+                if (!found)
+                {
+                    g_SiegeCooldown.Note(handle, now);
+                    if (InterlockedDecrement(&g_SiegeLogBudget) >= 0)
+                        Log(L"[RTS] ai siege no firing position handle=0x%08X team=%d target=(%.0f, %.0f) %hs dist=%.0f\n",
+                            handle, team, tx, tz, label, dist);
+                    continue;
+                }
+                const float where[3] = { wx, uy, wz };
+                if (!SafeSetCommandWhere(obj, kCmdGoToPosition, where, 1u))
+                    continue;
+                g_SiegeCooldown.Note(handle, now);
+                if (InterlockedDecrement(&g_SiegeLogBudget) >= 0)
+                    Log(L"[RTS] ai siege move handle=0x%08X team=%d target=(%.0f, %.0f) %hs wp=(%.0f, %.0f) dist=%.0f\n",
+                        handle, team, tx, tz, label, wx, wz, dist);
             }
         }
 
@@ -4870,7 +5135,10 @@ namespace BZROpenShim::Hooks
             if (airborneOn)
                 ScanAirborneEngage(n, user, now);
             if (howitzerOn)
+            {
                 ScanDeployedHowitzers(n, user, now);
+                ScanAiSiege(n, user, now);
+            }
             if (huntOn)
                 ScanHuntKeeper(n, user, now);
             if (buildRaidOn)
