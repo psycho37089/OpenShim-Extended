@@ -22,5 +22,7 @@ namespace BZROpenShim
         bool InstallProducerStartBuildHook();
 
         void SetProducerStartBuildObserver(ProducerStartBuildObserver observer);
+        // A second observer slot (1.1.0.164: scrap reservation); both are called.
+        void SetProducerStartBuildSecondObserver(ProducerStartBuildObserver observer);
     }
 }

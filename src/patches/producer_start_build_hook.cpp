@@ -30,6 +30,7 @@ namespace BZROpenShim
             bool g_Attempted = false;
             bool g_Installed = false;
             ProducerStartBuildObserver g_Observer = nullptr;
+            ProducerStartBuildObserver g_Observer2 = nullptr;
 
             // Building-cap diagnostics (paired with offense_overflow.cpp's
             // gate log): a structure order's stock result, once per
@@ -82,6 +83,8 @@ namespace BZROpenShim
                 {
                     if (g_Observer)
                         g_Observer(self, buildClass, caller, 0);
+                    if (g_Observer2)
+                        g_Observer2(self, buildClass, caller, 0);
                     LogBuildingOrder(self, buildClass, 0, true);
                     return 0;
                 }
@@ -89,6 +92,8 @@ namespace BZROpenShim
                 TechBuildingOnStartBuildResult(self, result);
                 if (g_Observer)
                     g_Observer(self, buildClass, caller, result);
+                if (g_Observer2)
+                    g_Observer2(self, buildClass, caller, result);
                 LogBuildingOrder(self, buildClass, result, false);
                 return result;
             }
@@ -120,6 +125,11 @@ namespace BZROpenShim
         void SetProducerStartBuildObserver(ProducerStartBuildObserver observer)
         {
             g_Observer = observer;
+        }
+
+        void SetProducerStartBuildSecondObserver(ProducerStartBuildObserver observer)
+        {
+            g_Observer2 = observer;
         }
     }
 }

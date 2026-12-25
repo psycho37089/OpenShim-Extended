@@ -20,6 +20,7 @@
 #include "fog_wake_feature.h"
 #include "mp_vehicle_preview_fix.h"
 #include "shim_log.h"
+#include "producer_start_build_hook.h"
 #include "x86_length.h"
 #include "ogre_shader_cache.h"
 #include "ogre_enhanced_light_selection.h"
@@ -1133,6 +1134,222 @@ namespace BZROpenShim
             RefreshProducerModeList(self);
     }
 
+        // ---- 1.1.0.164: scrap reservation for construction-rig orders ----
+        // Picking a structure from the rig's build menu enters the placement
+        // order, but stock charges scrap only when the rig actually starts
+        // (Producer::StartBuild). Holding the ghost with an empty scrap counter
+        // then plays the placement animation and builds nothing. Reserve the
+        // cost at the pick: deduct it from the team's scrap right away (the
+        // shared pool included), give it back on cancel (Deselect, a plain
+        // order, a new pick), give it back when StartBuild fails, and give it
+        // back when StartBuild succeeds because stock charges there - so the
+        // cost is paid once.
+        namespace ScrapReserve
+        {
+            using FnScrapCost = int(__cdecl*)(int teamNumber, void* cls);
+            struct Entry
+            {
+                void* producer;
+                uint32_t cls;
+                uint32_t team;  // Team* pointer
+                int cost;
+                ULONGLONG tick;
+            };
+            Entry g_Entries[8] = {};
+            FnScrapCost g_Cost = nullptr;
+            bool g_CostTried = false;
+            int g_LogBudget = 12;
+            constexpr size_t kTeamNumberOff = 0x174;
+            constexpr size_t kTeamPtrOff = 0x17C;
+            constexpr size_t kTeamScrapOff = 0x16C;
+            constexpr size_t kTeamMaxScrapOff = 0x170;
+            constexpr uint32_t kScrapXorV = 0x33333333u;
+
+            void StartBuildObserver(void* producer, void* buildClass, uintptr_t caller, unsigned result);
+
+            bool EnsureCost()
+            {
+                if (g_Cost)
+                    return true;
+                if (g_CostTried)
+                    return false;
+                g_CostTried = true;
+                uint32_t addr = 0;
+                const HookEngine::EngineRow rows[] = { { "BuildScrapCost", &addr } };
+                if (!HookEngine::BindEngineRows("scrap reservation", rows) || addr == 0)
+                    return false;
+                g_Cost = reinterpret_cast<FnScrapCost>(addr);
+                if (InstallProducerStartBuildHook())
+                    SetProducerStartBuildSecondObserver(&StartBuildObserver);
+                return true;
+            }
+
+            int ReadScrap(uint32_t team, int& maxScrap)
+            {
+                maxScrap = 0;
+                if (!team)
+                    return -1;
+                int v = -1;
+                __try
+                {
+                    v = static_cast<int>(*reinterpret_cast<const uint32_t*>(team + kTeamScrapOff)) ^ static_cast<int>(kScrapXorV);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    v = -1;
+                }
+                __try
+                {
+                    maxScrap = *reinterpret_cast<const int*>(team + kTeamMaxScrapOff);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    maxScrap = 0;
+                }
+                return v;
+            }
+
+            bool WriteScrap(uint32_t team, int value)
+            {
+                if (!team)
+                    return false;
+                if (value < 0)
+                    value = 0;
+                __try
+                {
+                    *reinterpret_cast<uint32_t*>(team + kTeamScrapOff) = static_cast<uint32_t>(value) ^ kScrapXorV;
+                    return true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+            }
+
+            void Refund(Entry& e)
+            {
+                if (!e.producer)
+                    return;
+                int cap = 0;
+                const int cur = ReadScrap(e.team, cap);
+                if (cur >= 0)
+                {
+                    int next = cur + e.cost;
+                    if (cap > 0 && next > cap)
+                        next = cap;
+                    WriteScrap(e.team, next);
+                }
+                e = Entry();
+            }
+
+            void ReleaseFor(void* producer)
+            {
+                for (Entry& e : g_Entries)
+                    if (e.producer == producer)
+                        Refund(e);
+            }
+
+            void PurgeExpired(ULONGLONG now)
+            {
+                for (Entry& e : g_Entries)
+                    if (e.producer && now - e.tick > 60000)
+                        Refund(e);
+            }
+
+            uint32_t TeamOf(void* self, uint32_t& teamNumber)
+            {
+                uint32_t team = 0;
+                teamNumber = 0;
+                __try
+                {
+                    std::memcpy(&teamNumber, static_cast<uint8_t*>(self) + kTeamNumberOff, 4);
+                    std::memcpy(&team, static_cast<uint8_t*>(self) + kTeamPtrOff, 4);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    team = 0;
+                }
+                return team;
+            }
+
+            // The stock call ran: if it already took the scrap (a producer
+            // starting a build inside SetActiveMode) nothing is reserved; when
+            // the order only opened a placement (the rig) the cost is reserved
+            // now.
+            void ReserveAfterPick(void* self, int mode, int scrapBefore)
+            {
+                if (!self)
+                    return;
+                const ULONGLONG now = GetTickCount64();
+                PurgeExpired(now);
+                const uint32_t m = static_cast<uint32_t>(mode);
+                if (m < 0x1b || !EnsureCost())
+                    return;
+                uint32_t teamNumber = 0;
+                const uint32_t team = TeamOf(self, teamNumber);
+                if (!team)
+                    return;
+                int cap = 0;
+                const int scrapNow = ReadScrap(team, cap);
+                if (scrapNow < 0)
+                    return;
+                int cost = 0;
+                __try
+                {
+                    cost = g_Cost(static_cast<int>(teamNumber), reinterpret_cast<void*>(static_cast<uintptr_t>(m)));
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    cost = 0;
+                }
+                if (cost <= 0)
+                    return;
+                if (scrapBefore >= 0 && scrapNow <= scrapBefore - cost)
+                    return;  // stock charged inside the call: paid already
+                if (scrapNow < cost)
+                    return;  // cannot reserve; stock refuses at StartBuild
+                if (!WriteScrap(team, scrapNow - cost))
+                    return;
+                for (Entry& e : g_Entries)
+                    if (!e.producer)
+                    {
+                        e.producer = self;
+                        e.cls = m;
+                        e.team = team;
+                        e.cost = cost;
+                        e.tick = now;
+                        break;
+                    }
+                if (g_LogBudget > 0)
+                {
+                    --g_LogBudget;
+                    LogShimA(LogLevel::Info, "RESERVE", "[RESERVE] order class=0x%08X cost %d reserved: scrap %d -> %d", m, cost,
+                             scrapNow, scrapNow - cost);
+                }
+            }
+
+            void StartBuildObserver(void* producer, void* buildClass, uintptr_t /*caller*/, unsigned result)
+            {
+                const ULONGLONG now = GetTickCount64();
+                PurgeExpired(now);
+                const uint32_t cls = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(buildClass));
+                for (Entry& e : g_Entries)
+                {
+                    if (e.producer != producer || e.cls != cls)
+                        continue;
+                    const int cost = e.cost;
+                    Refund(e);  // stock charged (result != 0) or refused: the reservation is over
+                    if (g_LogBudget > 0)
+                    {
+                        --g_LogBudget;
+                        LogShimA(LogLevel::Info, "RESERVE", "[RESERVE] StartBuild class=0x%08X result=%u: reserved %d released",
+                                 cls, result, cost);
+                    }
+                    break;
+                }
+            }
+        }
+
     bool __fastcall ProducerSetActiveModeHook(void* self, void* /*edx*/, int mode)
     {
         // Alt+pick opens a unit's loadout pages (UnitLoadouts), whose own
@@ -1174,12 +1391,26 @@ namespace BZROpenShim
     {
         if (TryHandleProducerMenuMode(self, mode))
             return false;
-        return g_BzrFn_ConstructionRigSetActiveMode ? g_BzrFn_ConstructionRigSetActiveMode(self, mode) : true;
+        // 1.1.0.164: a new pick or plain order replaces / cancels the old
+        // reservation; after the stock call reserve the cost when the order
+        // only opened a placement.
+        ScrapReserve::ReleaseFor(self);
+        int scrapBefore = -1;
+        {
+            uint32_t teamNumber = 0;
+            const uint32_t team = ScrapReserve::TeamOf(self, teamNumber);
+            int cap = 0;
+            scrapBefore = team ? ScrapReserve::ReadScrap(team, cap) : -1;
+        }
+        const bool ok = g_BzrFn_ConstructionRigSetActiveMode ? g_BzrFn_ConstructionRigSetActiveMode(self, mode) : true;
+        ScrapReserve::ReserveAfterPick(self, mode, scrapBefore);
+        return ok;
     }
 
     void __fastcall ConstructionRigDeselectHook(void* self, void* /*edx*/)
     {
         g_ProducerMenuCursors.erase(self);
+        ScrapReserve::ReleaseFor(self);  // 1.1.0.164: cancel refunds the reserved scrap
         if (g_BzrFn_ConstructionRigDeselect)
             g_BzrFn_ConstructionRigDeselect(self);
     }
