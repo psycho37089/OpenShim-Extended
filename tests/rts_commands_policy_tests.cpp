@@ -1240,6 +1240,17 @@ namespace
               "a recent shot vetoes the stuck call even when stationary");
         Check(HuntStuckEligible(1000, 900, 1000 + kHuntStuckWindowMs + 500),
               "old motion and old shots: eligible");
+
+        // Stacked pods & scrap-pile release (2026-12-25).
+        Check(kPodGiveRangeSq == 30.0 * 30.0 && kPodStackVerticalReachMeters >= 30.0,
+              "pods are collected within the pod-walk radius at any stack height");
+        Check(kScrapStuckWindowMs == 30000 && kScrapNearRadiusSq == 15.0 * 15.0,
+              "scrap-pile release waits 30 s for a craft in a 15 m heap");
+        Check(!ScrapStuckEligible(0, 0, 999999), "no motion sample: no scrap release");
+        Check(!ScrapStuckEligible(1000, 0, 1000 + kScrapStuckWindowMs - 1), "before 30 s: leave it");
+        Check(ScrapStuckEligible(1000, 0, 1000 + kScrapStuckWindowMs), "30 s still and quiet in scrap: hunt");
+        Check(!ScrapStuckEligible(1000, 20000, 20000 + kScrapStuckWindowMs - 1),
+              "a firing unit in a heap is fighting, not stuck");
     }
 
     void TestPilotBehavior()

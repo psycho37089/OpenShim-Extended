@@ -265,6 +265,23 @@ Player and AI teams alike; every non-deployed unit may flee under fire
 - **Thresholds.** Reload and repair share the ladder: level 1 under 25 %
   (ammo and hull), 2 under 50 % / 50 %, 3 under 75 % / 75 %. Ammo 0 always
   counts as a reload deficit.
+- **Pods (2026-12-25).** Pod reach is horizontal (a pod stacked on a turret
+  or heap counts at any stack height up to 60 m; mid-flight arcs stay out).
+  Inside the stock 30 m pod-fetch radius a matching pod is handed to the
+  unit with the engine's own GivePower pickup callback (repair/ammo, sound,
+  pod consumed) instead of relying on contact - works for deployed craft and
+  for stacked pods. Beyond it the unit walks to the pod's ground spot.
+- **APCs.** An APC's "ammo" is its soldier complement (no numeric ammo
+  capacity): an idle healthy mobile APC whose team has a barracks or
+  recycler gets the stock Get Reload order (mode 6) on a 60 s cooldown -
+  the engine drives it to the nearer of barracks / deployed recycler and
+  fills it (a full APC clears the order itself).
+- **Scrap-pile release.** A mobile combat craft that has neither moved nor
+  fired for 30 s with a scrap piece within 15 m goes back to hunting: idle
+  ones get the Hunt order; a hunter stuck on its Hunt record is first moved
+  60 m out of the pile and the keeper resumes the hunt when the move ends.
+  Runs while Auto Resupply is on (it rides the resupply pass' move/fire
+  stamps), every team and every AI mode.
   Repair wins when both apply; the pass re-runs after the service.
 - **Rules.** Runs in the alerts' 250 ms pass (the same object snapshot).
   Eligible: an own armed unit (Combat, TurretTank, Howitzer, Minelayer) with

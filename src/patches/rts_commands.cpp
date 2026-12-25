@@ -2593,6 +2593,8 @@ namespace BZROpenShim::Hooks
         constexpr ULONGLONG kAutoResupplyCooldownMs = 10000; // re-send window while below thresholds (user)
         constexpr ULONGLONG kMinelayerDryGraceMs = 3000;     // estimate: stop the grind after this long dry
         constexpr ULONGLONG kMinelayerReloadCooldownMs = 30000;
+        constexpr ULONGLONG kApcReloadCooldownMs = 60000;   // APC soldier-reload trip re-check
+        constexpr ULONGLONG kScrapReleaseCooldownMs = 15000; // scrap-pile release re-check
 
         struct ResupplyCooldown
         {
@@ -2632,6 +2634,7 @@ namespace BZROpenShim::Hooks
         ResupplyCooldown g_PilotCooldown;
         ResupplyCooldown g_HowitzerCooldown;
         ResupplyCooldown g_HuntResumeCooldown;
+        ResupplyCooldown g_ScrapReleaseCooldown;
         ResupplyCooldown g_BuildRaidCooldown;
         long g_ResupplyLogBudget = 0;
 
@@ -2660,12 +2663,13 @@ namespace BZROpenShim::Hooks
         constexpr uint8_t kSiteRepair = 1;
         constexpr uint8_t kSiteSupply = 2;
         constexpr uint8_t kSiteArmory = 4;
+        constexpr uint8_t kSitePilots = 8; // barracks or recycler: the APC soldier source
         constexpr int kMaxServiceSites = 64;
 
         struct ServiceSite
         {
             uint8_t team;
-            uint8_t kinds; // kSiteRepair | kSiteSupply | kSiteArmory
+            uint8_t kinds; // kSiteRepair | kSiteSupply | kSiteArmory | kSitePilots
             float x;
             float y;
             float z;
@@ -2812,10 +2816,15 @@ namespace BZROpenShim::Hooks
                 float oz = 0.0f;
                 if (!SafeReadObjectPosition(other, ox, oy, oz))
                     continue;
+                // Horizontal reach with only an extreme-height cutoff: pods
+                // stacked on a turret or heap count at any stack height (user
+                // 2026-12-25), mid-flight arc pods stay out.
                 const double dx = ox - px;
                 const double dy = oy - py;
                 const double dz = oz - pz;
-                const double d2 = dx * dx + dy * dy + dz * dz;
+                if (dy > Policy::kPodStackVerticalReachMeters || dy < -Policy::kPodStackVerticalReachMeters)
+                    continue;
+                const double d2 = dx * dx + dz * dz;
                 if (d2 > Policy::kPodNearRadiusSq)
                     continue; // the calm look-around; the policy picks per state
                 if (best == nullptr || d2 < distSq)
@@ -2987,6 +2996,35 @@ namespace BZROpenShim::Hooks
             int deployState = 0;
             const bool deployed =
                 ReadInt(reinterpret_cast<uintptr_t>(obj) + kCraftDeployState, deployState) && deployState == kDeployed;
+            // APC resupply (user 2026-12-25): an APC's "ammo" is its soldier
+            // complement - the class carries no numeric ammo capacity, so the
+            // generic reload rule never sees a deficit. The stock Get Reload
+            // order (mode 6) makes APCProcess drive the APC to the nearest
+            // barracks or deployed recycler and fill it there (the engine picks
+            // the nearer of the two); an APC that is already full clears the
+            // order on its own first tick. Hull deficits keep the generic
+            // routes below; an idle, healthy, mobile APC is sent to reload on
+            // a long cooldown when its team has a barracks or recycler.
+            const bool hullDeficit = Policy::ResupplyHullDeficit(level, health, maxHealth);
+            if (!deployed && !hullDeficit && maxAmmo <= 0 && idle)
+            {
+                char apcLabel[24] = {};
+                if (TryGetCraftClassLabel(obj, apcLabel, sizeof(apcLabel)) && std::strcmp(apcLabel, "apc") == 0 &&
+                    TeamHasServiceSite(team, sites, siteCount, kSitePilots) &&
+                    g_ResupplyCooldown.Ready(handle, now, kApcReloadCooldownMs))
+                {
+                    bool accepted = false;
+                    if (SafeExecuteMode(obj, Policy::kModeGetReload, accepted) && accepted)
+                    {
+                        g_ResupplyCooldown.Note(handle, now);
+                        if (InterlockedDecrement(&g_ResupplyLogBudget) >= 0)
+                            Log(L"[RTS] auto resupply APC reload handle=0x%08X team=%d -> nearest barracks/recycler\n",
+                                handle, team);
+                    }
+                    return; // the stock APC reload is the only service for it
+                }
+            }
+            (void)hullDeficit;
             // The caller proved the family armed (AmmoTracksFamily), so
             // `armed` is true here.
             const Policy::ResupplyRoute route = Policy::DecideResupplyRoute(
@@ -3069,13 +3107,31 @@ namespace BZROpenShim::Hooks
                 void* const pod = NearestLandedPod(team, wantRepair ? "repairkit" : "ammopack", px, py, pz, podD2);
                 if (pod == nullptr)
                     return;
+                // A pod stacked on a turret or a heap is out of the engine's
+                // contact reach (user 2026-12-25: "they are too high ... pick
+                // it up regardless of stack"). Inside the pod-walk radius the
+                // shim hands the pod over with the engine's own pickup callback
+                // (repair/ammo applied, pickup sound, pod consumed) at any
+                // stack height; beyond it the unit still walks to the heap.
+                if (podD2 <= Policy::kPodGiveRangeSq && TryGiveParkedPodToCraft(pod, obj, wantRepair))
+                {
+                    g_ResupplyCooldown.Note(handle, now);
+                    if (InterlockedDecrement(&g_ResupplyLogBudget) >= 0)
+                        Log(L"[RTS] auto resupply pod collected handle=0x%08X team=%d kind=%hs dist=%.0f "
+                            L"ammo=%d/%d hull=%.0f/%.0f\n",
+                            handle, team, wantRepair ? "repair" : "reload", std::sqrt(podD2 < 0.0 ? 0.0 : podD2),
+                            ammo, maxAmmo, health, maxHealth);
+                    return;
+                }
                 float podX = 0.0f;
                 float podY = 0.0f;
                 float podZ = 0.0f;
                 if (!SafeReadObjectPosition(pod, podX, podY, podZ))
                     return;
                 CaptureOrderForResume(obj, track, now);
-                const float target[3] = { podX, podY, podZ };
+                // Walk to the pod's ground spot (the unit's own height), never
+                // to the top of a stack.
+                const float target[3] = { podX, py, podZ };
                 if (!SafeSetCommandWhere(obj, kCmdGoToPosition, target, 1u))
                     return;
                 g_ResupplyCooldown.Note(handle, now);
@@ -3148,6 +3204,8 @@ namespace BZROpenShim::Hooks
                     kinds |= kSiteRepair;
                 if (std::strcmp(label, "supplydepot") == 0 || std::strcmp(label, "servicedepot") == 0)
                     kinds |= kSiteSupply;
+                if (std::strcmp(label, "barracks") == 0 || std::strcmp(label, "recycler") == 0)
+                    kinds |= kSitePilots;
                 if (kinds == 0 || siteCount >= kMaxServiceSites)
                     continue;
                 int team = 0;
@@ -3176,7 +3234,8 @@ namespace BZROpenShim::Hooks
                     continue;
                 const bool hasArmory = (armoryTeams & (1u << team)) != 0;
                 if (!hasArmory &&
-                    !TeamHasServiceSite(team, sites, siteCount, static_cast<uint8_t>(kSiteRepair | kSiteSupply)))
+                    !TeamHasServiceSite(team, sites, siteCount,
+                                        static_cast<uint8_t>(kSiteRepair | kSiteSupply | kSitePilots)))
                     continue;
                 const uint32_t handle = SafeGetHandle(obj);
                 // Parity (user, 2026-12-16): EVERY team's non-deployed unit
@@ -3721,8 +3780,59 @@ namespace BZROpenShim::Hooks
             g_HuntMarks[g_HuntMarkCount++] = { handle, hunting };
         }
 
+        // Class label through the raw class pointer (+0xF8 -> class+0x18), for
+        // objects that are not craft-classed (scrap heaps).
+        bool WorldLabel(void* obj, char* out, size_t outSize)
+        {
+            if (out && outSize)
+                out[0] = '\0';
+            if (!obj || !out || outSize < 2)
+                return false;
+            __try
+            {
+                int cls = 0;
+                int labelPtr = 0;
+                if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + kGameObjectClassOffset, cls) || cls == 0 ||
+                    !ReadInt(static_cast<uintptr_t>(static_cast<uint32_t>(cls)) + 0x18, labelPtr) || labelPtr == 0)
+                    return false;
+                char buf[24] = {};
+                if (!ReadBytes(static_cast<uintptr_t>(static_cast<uint32_t>(labelPtr)), buf, 16))
+                    return false;
+                buf[15] = '\0';
+                for (size_t i = 0; i + 1 < outSize && buf[i]; ++i)
+                    out[i] = buf[i];
+                out[outSize - 1] = '\0';
+                return out[0] != '\0';
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                if (out && outSize)
+                    out[0] = '\0';
+                return false;
+            }
+        }
+
         void ScanHuntKeeper(size_t n, void* user, ULONGLONG now)
         {
+            // Scrap field for the scrap-pile release rule (user 2026-12-25):
+            // a mobile combat craft that stands motionless and unfiring in a
+            // scrap heap for 30 s goes back to hunting.
+            struct ScrapSpot { float x, z; };
+            static ScrapSpot scrapSpots[1024];
+            int scrapCount = 0;
+            for (size_t i = 0; i < n && scrapCount < 1024; ++i)
+            {
+                void* const other = g_ObjectScratch[i];
+                if (!other)
+                    continue;
+                char scrapLabel[16] = {};
+                if (!WorldLabel(other, scrapLabel, sizeof(scrapLabel)) || std::strcmp(scrapLabel, "scrap") != 0)
+                    continue;
+                float sx = 0.0f, sy = 0.0f, sz = 0.0f;
+                if (SafeReadObjectPosition(other, sx, sy, sz))
+                    scrapSpots[scrapCount++] = ScrapSpot{ sx, sz };
+            }
+            const bool scrapReleaseOn = g_AutoResupplyActive.load(std::memory_order_acquire);
             for (size_t i = 0; i < n; ++i)
             {
                 void* const obj = g_ObjectScratch[i];
@@ -3744,6 +3854,74 @@ namespace BZROpenShim::Hooks
                                  RtsPlacement::kRecordWhatOffset,
                              currentWhat))
                     continue;
+                // Scrap-pile release (user 2026-12-25: "if they find a scrap
+                // pile they should return to hunt any enemy units after 30
+                // seconds"): idle ones get the Hunt order; one already on a
+                // blocked Hunt record is first moved out of the pile, and the
+                // keeper resumes the hunt from open ground once the move ends.
+                // Rides the resupply pass' UnitTrack (move/fire stamps), so it
+                // only runs while Auto Resupply is on.
+                if (scrapReleaseOn && scrapCount > 0 &&
+                    (currentWhat == Policy::kWhatHunt || Policy::HuntKeepResumes(currentWhat) ||
+                     currentWhat == RtsPlacement::kCmdStop))
+                {
+                    float ux = 0.0f, uy = 0.0f, uz = 0.0f;
+                    if (SafeReadObjectPosition(obj, ux, uy, uz))
+                    {
+                        int best = -1;
+                        float bestD2 = 0.0f;
+                        for (int s = 0; s < scrapCount; ++s)
+                        {
+                            const float dx = scrapSpots[s].x - ux;
+                            const float dz = scrapSpots[s].z - uz;
+                            const float d2 = dx * dx + dz * dz;
+                            if (best < 0 || d2 < bestD2)
+                            {
+                                best = s;
+                                bestD2 = d2;
+                            }
+                        }
+                        const UnitTrack& scrapTrack = UnitTrackFor(handle);
+                        if (best >= 0 && bestD2 <= Policy::kScrapNearRadiusSq &&
+                            Policy::ScrapStuckEligible(scrapTrack.lastMoveMs, scrapTrack.lastFireMs, now) &&
+                            g_ScrapReleaseCooldown.Ready(handle, now, kScrapReleaseCooldownMs))
+                        {
+                            if (currentWhat == Policy::kWhatHunt)
+                            {
+                                float dx = ux - scrapSpots[best].x;
+                                float dz = uz - scrapSpots[best].z;
+                                float len = std::sqrt(dx * dx + dz * dz);
+                                if (!(len > 1.0f))
+                                {
+                                    dx = 0.0f;
+                                    dz = 1.0f;
+                                    len = 1.0f;
+                                }
+                                const float target[3] = { ux + dx / len * 60.0f, uy, uz + dz / len * 60.0f };
+                                if (EnsureSetCommandWhereBound() &&
+                                    SafeSetCommandWhere(obj, kCmdGoToPosition, target, 1u))
+                                {
+                                    g_ScrapReleaseCooldown.Note(handle, now);
+                                    UnitTrackFor(handle).lastMoveMs = now; // window restarts on the move
+                                    if (InterlockedDecrement(&g_HuntResumeLogBudget) >= 0)
+                                        Log(L"[RTS] scrap-pile hunter nudged out handle=0x%08X (stuck 30s in scrap)\n",
+                                            handle);
+                                    continue;
+                                }
+                            }
+                            else if (SafeSetCommand(obj, Policy::kWhatHunt))
+                            {
+                                HuntMarkSet(handle, true);
+                                g_ScrapReleaseCooldown.Note(handle, now);
+                                UnitTrackFor(handle).lastMoveMs = now;
+                                if (InterlockedDecrement(&g_HuntResumeLogBudget) >= 0)
+                                    Log(L"[RTS] scrap-pile unit sent to hunt handle=0x%08X what=%d\n", handle,
+                                        currentWhat);
+                                continue;
+                            }
+                        }
+                    }
+                }
                 if (currentWhat == Policy::kWhatHunt)
                 {
                     if (!HuntMarkFor(handle, nullptr))

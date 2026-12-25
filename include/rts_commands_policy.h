@@ -776,6 +776,16 @@ namespace BZROpenShim
         // value, not shipped data (the stock ships no such number); the touch
         // collection itself stays the engine's own 30 m fallback.
         inline constexpr double kPodNearRadiusSq = 120.0 * 120.0;
+
+        // Stacked pods (user 2026-12-25: "let them stack on turrets ...
+        // picked up from a farther range for units that need resupply ...
+        // they are too high"): pod reach is measured HORIZONTALLY and a pod
+        // stacked on a craft/turret up to this height still counts. The stock
+        // engine only applies a pod on contact, so the shim hands the parked
+        // pod to the unit with GivePower once the unit is within this radius
+        // (kPodGiveRangeSq, horizontal) - at any stack height.
+        inline constexpr double kPodStackVerticalReachMeters = 60.0;
+        inline constexpr double kPodGiveRangeSq = 30.0 * 30.0;
         // Deployed defense craft cannot drive onto a landed pod (stock pickup
         // is contact while moving). The armory's pod is lobbed to the craft's
         // position; the stock pod-fetch radius is 30 m (UnitProcess::DoRepair
@@ -856,6 +866,20 @@ namespace BZROpenShim
         {
             return lastMoveMs != 0 && now >= lastMoveMs + kHuntStuckWindowMs &&
                    now >= lastFireMs + kHuntStuckWindowMs;
+        }
+
+        // Scrap-pile release (user 2026-12-25: "if they find a scrap pile
+        // they should return to hunt any enemy units after 30 seconds"): a
+        // mobile combat craft that has neither moved nor fired for 30 s with
+        // a scrap piece within 15 m goes back to hunting - an idle one gets
+        // the Hunt order; one already on a blocked Hunt record is first moved
+        // out of the pile so the keeper can resume the hunt from open ground.
+        inline constexpr uint64_t kScrapStuckWindowMs = 30000;
+        inline constexpr double kScrapNearRadiusSq = 15.0 * 15.0;
+        inline bool ScrapStuckEligible(uint64_t lastMoveMs, uint64_t lastFireMs, uint64_t now)
+        {
+            return lastMoveMs != 0 && now >= lastMoveMs + kScrapStuckWindowMs &&
+                   now >= lastFireMs + kScrapStuckWindowMs;
         }
 
         // ---- Hunt (the APC attack order, menu option 7) ---------------------
@@ -1144,8 +1168,8 @@ namespace BZROpenShim
 
         inline const char* AutoResupplyLevelName(int level)
         {
-            static const char* const kNames[kAutoResupplyLevels] = { "off", "ammo 0 / hull 25%", "ammo 25% / hull 50%",
-                                                                 "ammo 50% / hull 75%" };
+            static const char* const kNames[kAutoResupplyLevels] = { "off", "ammo 25% / hull 25%", "ammo 50% / hull 50%",
+                                                                 "ammo 75% / hull 75%" };
             return kNames[ClampAutoResupplyLevel(level)];
         }
 
