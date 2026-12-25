@@ -181,6 +181,7 @@ namespace BZROpenShim
                 RowAiDiff,
                 RowMode,
                 RowScrap,
+                RowShare,
                 RowAi2,
                 RowAi2Faction,
                 RowAi2Diff,
@@ -241,6 +242,7 @@ namespace BZROpenShim
                 int mode = 1;
                 int plan = 0;
                 int scrap = 1;
+                int share = 1;  // 1.1.0.159: team-mates share scrap and pilots (ShareResources)
                 int ship = 0;                 // 0 = map default, else index into `ships` + 1
                 std::vector<std::string> plans;
                 // Stock lists plus any ini value they do not hold, kept as an
@@ -558,6 +560,7 @@ namespace BZROpenShim
                     s.plans.push_back(plan);
                     s.plan = 1;
                 }
+                s.share = _stricmp(IniString("ShareResources").c_str(), "0") == 0 ? 0 : 1;
                 const int scrap = atoi(IniString("StartScrap").c_str());
                 if (scrap > 0)
                 {
@@ -656,6 +659,7 @@ namespace BZROpenShim
                 case RowAi3Mode: return kModes[s.ai3Mode].label;
                 case RowAi4Mode: return kModes[s.ai4Mode].label;
                 case RowScrap: return std::to_string(s.scraps[s.scrap]);
+                case RowShare: return s.share ? std::string("Yes") : std::string("No");
                 case RowShip:
                     return s.ship == 0 ? std::string(ShimText("openshim_ui:skirmish_ship_default", "Map default"))
                                        : std::string(s.ships[s.ship - 1]->name);
@@ -903,6 +907,7 @@ namespace BZROpenShim
                 case RowAi3Mode: s.ai3Mode = Wrap(s.ai3Mode, step, kModeCount); break;
                 case RowAi4Mode: s.ai4Mode = Wrap(s.ai4Mode, step, kModeCount); break;
                 case RowScrap: s.scrap = Wrap(s.scrap, step, static_cast<int>(s.scraps.size())); break;
+                case RowShare: s.share = 1 - s.share; break;
                 case RowShip: s.ship = Wrap(s.ship, step, static_cast<int>(s.ships.size()) + 1); break;
                 }
                 RefreshRow(R);
@@ -1023,6 +1028,7 @@ namespace BZROpenShim
                     { "Skirmish", "AiMode", kModes[s.mode].key },
                     { "Skirmish", "AiPlan", plan.c_str() },
                     { "Skirmish", "StartScrap", scrap.c_str() },
+                    { "Skirmish", "ShareResources", s.share ? "1" : "0" },
                     { "Skirmish", "PlayerShip", ship },
                     { "Skirmish", "LastMap", g_Maps[s.map].stem.c_str() },
                 };
@@ -1073,6 +1079,7 @@ namespace BZROpenShim
                 case RowAi3Mode: return ShimText("openshim_ui:skirmish_row_ai3_mode", "Third AI mode");
                 case RowAi4Mode: return ShimText("openshim_ui:skirmish_row_ai4_mode", "Fourth AI mode");
                 case RowScrap: return ShimText("openshim_ui:skirmish_row_scrap", "Start scrap");
+                case RowShare: return ShimText("openshim_ui:skirmish_row_share", "Share resources");
                 default: return ShimText("openshim_ui:skirmish_row_ship", "Starting ship");
                 }
             }
@@ -1162,12 +1169,12 @@ namespace BZROpenShim
                 // points hold. 2 spawns: the player and the first AI only.
                 // 3 spawns add the second AI rows, 4 the third AI rows, 5+ the
                 // fourth AI rows.
-                static const int kBase[] = { RowScrap, RowPlayer, RowPlayerTeam, RowAiRel, RowAi,
+                static const int kBase[] = { RowScrap, RowShare, RowPlayer, RowPlayerTeam, RowAiRel, RowAi,
                                              RowAiDiff, RowMode };
                 static const int kSecond[] = { RowAi2, RowAi2Faction, RowAi2Diff, RowAi2Mode };
                 static const int kThird[] = { RowAi3, RowAi3Faction, RowAi3Diff, RowAi3Mode };
                 static const int kFourth[] = { RowAi4, RowAi4Faction, RowAi4Diff, RowAi4Mode };
-                s.order.assign(kBase, kBase + 7);
+                s.order.assign(kBase, kBase + 8);
                 if (spawns >= 3)
                     s.order.insert(s.order.end(), kSecond, kSecond + 4);
                 if (spawns >= 4)

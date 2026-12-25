@@ -132,6 +132,9 @@ namespace BZROpenShim
                 // 1.1.0.158: [Skirmish] PlayerTeam: the player's team number
                 // (default 1). Same number = ally; any other team is hostile.
                 int playerGroup = 1;
+                // 1.1.0.159: [Skirmish] ShareResources: team-mates (the player
+                // and any AIs on the same team number) pool scrap and pilots.
+                bool shareResources = true;
                 static constexpr int kExtraAiSlots = 3;
                 struct ExtraAi
                 {
@@ -322,6 +325,7 @@ namespace BZROpenShim
                     g_Config.playerGroup = teamOf(playerTeam, 1);
                     if (g_Config.playerGroup < 1)
                         g_Config.playerGroup = 1;
+                    g_Config.shareResources = GetPrivateProfileIntA("Skirmish", "ShareResources", 1, ini.c_str()) != 0;
                 }
                 static const char* const kModeKeys[Config::kExtraAiSlots] = { "Ai2", "Ai3", "Ai4" };
                 static const char* const kTeamKeys[Config::kExtraAiSlots] = { "Ai2Team", "Ai3Team", "Ai4Team" };
@@ -1651,6 +1655,164 @@ namespace BZROpenShim
                 return name;
             }
 
+            // 1.1.0.159: "Share resources" - team-mates (the player and any AIs
+            // on the same team number) pool scrap and pilots. Engine facts
+            // (Redux 2.2.301, team_regen.cpp): Team* [16] at TeamPointerTable;
+            // Team+0x16C curScrap (XOR 0x33333333), +0x170 maxScrap, +0x174
+            // curPilot, +0x178 maxPilot. The pool is the sum of the members'
+            // holdings; each tick the change of every member's field since the
+            // last tick moves the pool, then every member gets min(pool, its
+            // cap) - a common pool where a team's displayed scrap is the pool
+            // itself until its own cap.
+            struct ShareState
+            {
+                bool init = false;
+                int poolScrap[16] = {};
+                int poolPilot[16] = {};
+                int seenScrap[16] = {};
+                int seenPilot[16] = {};
+            };
+            ShareState g_Share;
+            uint32_t g_ShareGen = 0;
+            bool g_ShareGenSeen = false;
+            ULONGLONG g_ShareLastMs = 0;
+            bool g_ShareLogged = false;
+
+            bool ReadTeamResource(bool pilot, int team, int& cur, int& cap)
+            {
+                __try
+                {
+                    const uintptr_t table = EngineGlobals::TeamPointerTable();
+                    if (table == 0 || team < 0 || team >= 16)
+                        return false;
+                    const uintptr_t teamPtr = *reinterpret_cast<const uint32_t*>(table + static_cast<size_t>(team) * 4);
+                    if (teamPtr == 0)
+                        return false;
+                    if (pilot)
+                    {
+                        cur = *reinterpret_cast<const int*>(teamPtr + 0x174);
+                        cap = *reinterpret_cast<const int*>(teamPtr + 0x178);
+                    }
+                    else
+                    {
+                        cur = static_cast<int>(*reinterpret_cast<const uint32_t*>(teamPtr + 0x16C)) ^
+                              static_cast<int>(0x33333333u);
+                        cap = *reinterpret_cast<const int*>(teamPtr + 0x170);
+                    }
+                    return true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+            }
+
+            void ShareResourcesTick(ULONGLONG now)
+            {
+                if (!g_Config.shareResources || g_Phase != Phase::Spawned)
+                    return;
+                if (g_ShareLastMs != 0 && now - g_ShareLastMs < 250)
+                    return;
+                g_ShareLastMs = now;
+                if (!g_ShareGenSeen || g_ShareGen != g_MissionGen)
+                {
+                    g_Share = ShareState();
+                    g_ShareGen = g_MissionGen;
+                    g_ShareGenSeen = true;
+                    g_ShareLogged = false;
+                }
+                constexpr int kMembers = 2 + Config::kExtraAiSlots;
+                const int memberTeam[kMembers] = { kPlayerTeam, g_Config.aiTeam, g_Config.extra[0].team,
+                                                   g_Config.extra[1].team, g_Config.extra[2].team };
+                const int memberGroup[kMembers] = { g_Config.playerGroup, g_Config.aiGroup,
+                                                    g_ExtraActive[0] ? g_Config.extra[0].group : 0,
+                                                    g_ExtraActive[1] ? g_Config.extra[1].group : 0,
+                                                    g_ExtraActive[2] ? g_Config.extra[2].group : 0 };
+                int count[16] = {};
+                for (int i = 0; i < kMembers; ++i)
+                    if (memberGroup[i] > 0 && memberGroup[i] < 16)
+                        ++count[memberGroup[i]];
+                if (!g_Share.init)
+                {
+                    g_Share = ShareState();
+                    for (int i = 0; i < kMembers; ++i)
+                    {
+                        const int g = memberGroup[i];
+                        if (g <= 0 || g >= 16 || count[g] < 2)
+                            continue;
+                        int cur = 0, cap = 0;
+                        if (ReadTeamResource(false, memberTeam[i], cur, cap))
+                        {
+                            g_Share.poolScrap[g] += cur;
+                            g_Share.seenScrap[memberTeam[i]] = cur;
+                        }
+                        if (ReadTeamResource(true, memberTeam[i], cur, cap))
+                        {
+                            g_Share.poolPilot[g] += cur;
+                            g_Share.seenPilot[memberTeam[i]] = cur;
+                        }
+                    }
+                    g_Share.init = true;
+                }
+                bool any = false;
+                for (int i = 0; i < kMembers; ++i)
+                {
+                    const int g = memberGroup[i];
+                    if (g <= 0 || g >= 16 || count[g] < 2)
+                        continue;
+                    any = true;
+                    const int t = memberTeam[i];
+                    int cur = 0, cap = 0;
+                    if (ReadTeamResource(false, t, cur, cap))
+                    {
+                        g_Share.poolScrap[g] += cur - g_Share.seenScrap[t];
+                        g_Share.seenScrap[t] = cur;
+                    }
+                    if (ReadTeamResource(true, t, cur, cap))
+                    {
+                        g_Share.poolPilot[g] += cur - g_Share.seenPilot[t];
+                        g_Share.seenPilot[t] = cur;
+                    }
+                }
+                if (!any)
+                    return;
+                for (int g = 1; g < 16; ++g)
+                {
+                    if (g_Share.poolScrap[g] < 0)
+                        g_Share.poolScrap[g] = 0;
+                    if (g_Share.poolPilot[g] < 0)
+                        g_Share.poolPilot[g] = 0;
+                }
+                for (int i = 0; i < kMembers; ++i)
+                {
+                    const int g = memberGroup[i];
+                    if (g <= 0 || g >= 16 || count[g] < 2)
+                        continue;
+                    const int t = memberTeam[i];
+                    int cur = 0, cap = 0;
+                    if (ReadTeamResource(false, t, cur, cap))
+                    {
+                        const int target = g_Share.poolScrap[g] > cap ? cap : g_Share.poolScrap[g];
+                        if (target != cur && SafeSetScrap(t, target))
+                            g_Share.seenScrap[t] = target;
+                    }
+                    if (ReadTeamResource(true, t, cur, cap))
+                    {
+                        const int target = g_Share.poolPilot[g] > cap ? cap : g_Share.poolPilot[g];
+                        if (target != cur && SafeSetPilot(t, target))
+                            g_Share.seenPilot[t] = target;
+                    }
+                }
+                if (!g_ShareLogged)
+                {
+                    g_ShareLogged = true;
+                    LogShimA(LogLevel::Info, kComponent,
+                             "share resources on: team %d (team no %d), AI %d (team no %d), extras %d/%d/%d - pool scrap",
+                             kPlayerTeam, g_Config.playerGroup, g_Config.aiTeam, g_Config.aiGroup,
+                             g_Config.extra[0].group, g_Config.extra[1].group, g_Config.extra[2].group);
+                }
+            }
+
             void CheckEnd(ULONGLONG now)
             {
                 LogStatus(now);
@@ -2002,6 +2164,7 @@ namespace BZROpenShim
                                  g_Config.aiTeam, usePlan ? " and " : "", usePlan ? ResolvedPlan() : "",
                                  ok ? "ok" : "faulted");
                     }
+                    ShareResourcesTick(now);
                     CheckEnd(now);
                     if (g_Phase == Phase::Spawned)
                         RespawnTick(now);
