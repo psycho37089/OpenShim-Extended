@@ -854,6 +854,10 @@ namespace BZROpenShim
             // The latched map was mounted for a load; the next main menu
             // clears the latch (a later Load Game must not inherit it).
             bool g_LaunchedMapUsed = false;
+            // 1.1.0.160: set by the Skirmish screen's LAUNCH (NoteSkirmishLaunched):
+            // that mission is a fresh skirmish, not a loaded save, however long
+            // its map load takes (the mission clock runs during the load).
+            bool g_LaunchedSkirmish = false;
 
             // Workshop strategy map mount (MountLaunchedMap).
             using FnBuildSingleIa = void(__thiscall*)(void* workshop, void* item);
@@ -1138,8 +1142,15 @@ namespace BZROpenShim
                                 extraHasProducer[s] = true;
                 });
                 const float gameTime = SafeGameTime();
-                if (aiHasProducer || gameTime > kLoadedGameTime)
+                // 1.1.0.160: a mission launched from the SKIRMISH button is a
+                // fresh launch however long the map load took (multst32 loaded
+                // 15 s: gameTime was 15 s > kLoadedGameTime, and the shim took
+                // it for a loaded save and skipped the spawn - no Recyclers for
+                // the player or the AIs). The time test stays for Load Game.
+                const bool loadedSave = aiHasProducer || (!g_LaunchedSkirmish && gameTime > kLoadedGameTime);
+                if (loadedSave)
                 {
+                    g_LaunchedSkirmish = false;
                     g_SpawnMs = GetTickCount64();
                     g_AiDeployHandled = true;
                     // The save holds the alliances (per-team dwAllies).
@@ -1178,6 +1189,7 @@ namespace BZROpenShim
                     LogShimA(LogLevel::Warn, kComponent, "map has %u spawn point(s); skirmish needs 2. Off for this mission.",
                              static_cast<unsigned>(spawnCount));
                     g_Phase = Phase::Off;
+                    g_LaunchedSkirmish = false;
                     return false;
                 }
 
@@ -1343,6 +1355,7 @@ namespace BZROpenShim
                          g_Config.startScrap, scrapOk ? "ok" : "FAILED", static_cast<unsigned>(spawnCount));
                 g_Phase = Phase::Spawned;
                 g_SpawnMs = GetTickCount64();
+                g_LaunchedSkirmish = false;
                 return true;
             }
 
@@ -2356,6 +2369,11 @@ namespace BZROpenShim
             if (team == g_Config.aiTeam)
                 return g_Config.aiDifficulty;
             return -1;
+        }
+
+        void NoteSkirmishLaunched()
+        {
+            g_LaunchedSkirmish = true;
         }
 
         void SetLaunchedMap(const char* stem)

@@ -29,6 +29,9 @@ namespace BZROpenShim
         // installed). Empty clears it; the stock Instant Action screen clears
         // it so a plain IA load of the same map stays stock.
         void SetLaunchedMap(const char* stem);
+        // 1.1.0.160: the Skirmish screen's LAUNCH succeeded: the mission about to
+        // load is a fresh skirmish (never taken for a loaded save).
+        void NoteSkirmishLaunched();
         // The latched stem (lowercase), or empty.
         const char* LaunchedMap();
         // From the mission mount bridge, after the stock mount (0x0076E6C0,

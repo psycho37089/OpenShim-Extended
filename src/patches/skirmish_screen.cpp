@@ -1049,6 +1049,7 @@ namespace BZROpenShim
                     SetStatus(why ? why : "Launch failed.");
                     return;
                 }
+                Skirmish::NoteSkirmishLaunched();  // 1.1.0.160: fresh skirmish, not a loaded save
                 g_Launching = true;
                 Log(L"[SKIRMISHUI] launched %hs\n", bzn.c_str());
             }
