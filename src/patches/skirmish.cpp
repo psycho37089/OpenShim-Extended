@@ -1267,13 +1267,71 @@ namespace BZROpenShim
                     return SafeBuild(odf, team, matrix) != nullptr;
                 };
 
-                const char* ship = SwapPlayerShip(player);
                 g_HasSpawnMatrix = ReadMatrix(spawns[ownIdx].object, g_PlayerSpawnMatrix);
                 std::memcpy(g_PlayerSpawn, spawns[ownIdx].posit, sizeof(g_PlayerSpawn));
                 g_HasPlayerSpawn = true;
                 LogShimA(LogLevel::Info, kComponent, "player spawn point at %.0f, %.0f, %.0f (player craft at %.0f, %.0f, %.0f)",
                          g_PlayerSpawn[0], g_PlayerSpawn[1], g_PlayerSpawn[2], player.posit[0], player.posit[1], player.posit[2]);
                 const bool playerOk = buildAt(spawns[ownIdx], g_Config.playerRecycler, kPlayerTeam);
+                // 1.1.0.161 (user): the player starts next to their Recycler
+                // instead of where the map left the team-1 craft (multst32's
+                // stock craft threw the player out of bounds). Find the Recycler
+                // just built, build the player's craft beside it on the ground
+                // (16 m out in x and z; the stock Recycler offset is 20 m) and
+                // make it the user craft, then remove the old craft (the same
+                // steps the ship swap takes).
+                const char* ship = "map craft";
+                {
+                    ObjectView recycler;
+                    ForEachObject([&](const ObjectView& v) {
+                        if (!recycler.object && v.team == kPlayerTeam && IsProducer(v) &&
+                            OdfIs(v.odf, g_Config.playerRecycler))
+                            recycler = v;
+                    });
+                    if (playerOk && recycler.object && IsUserObject(player.object) && g_SetAsUser && g_RemoveObject &&
+                        g_GetHandle)
+                    {
+                        uint8_t matrix[kMatrixBytes] = {};
+                        if (g_HasSpawnMatrix)
+                            std::memcpy(matrix, g_PlayerSpawnMatrix, sizeof(matrix));
+                        else
+                            ReadMatrix(recycler.object, matrix);
+                        double posit[3];
+                        std::memcpy(posit, recycler.posit, sizeof(posit));
+                        posit[0] += 16.0;
+                        posit[2] += 16.0;
+                        double ground = 0.0, ny = 1.0;
+                        int floorObj = 0;
+                        if (SafeFloor(posit[0], posit[1] + 200.0, posit[2], ground, ny, floorObj) && floorObj == 0 &&
+                            std::fabs(ground - posit[1]) < 8.0)
+                            posit[1] = ground;
+                        std::memcpy(matrix + kMatrixPosit, posit, sizeof(posit));
+                        const char* craftOdf = g_Config.playerShip[0] ? g_Config.playerShip : player.odf;
+                        void* craft = SafeBuild(craftOdf, kPlayerTeam, matrix);
+                        if (craft)
+                        {
+                            __try
+                            {
+                                g_SetAsUser(craft);
+                                const uint32_t old = g_GetHandle(player.object);
+                                if (old)
+                                    g_RemoveObject(old);
+                                ship = "beside Recycler";
+                                LogShimA(LogLevel::Info, kComponent,
+                                         "player craft %s built beside the Recycler at %.0f, %.0f, %.0f", craftOdf,
+                                         posit[0], posit[1], posit[2]);
+                            }
+                            __except (EXCEPTION_EXECUTE_HANDLER)
+                            {
+                                ship = "beside Recycler: FAULTED";
+                            }
+                        }
+                        else
+                            ship = "beside Recycler: build FAILED";
+                    }
+                    if (std::strcmp(ship, "map craft") == 0)
+                        ship = SwapPlayerShip(player);  // the old path (map craft position)
+                }
                 // The AI drives its Recycler to a geyser before deploying it,
                 // minutes from a spawn point far from one (multst01: 451 m,
                 // deployed after 2 min). Start an AI Recycler beside the geyser
