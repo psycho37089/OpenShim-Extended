@@ -1478,3 +1478,8 @@ add_executable(load_screen_list_policy_tests load_screen_list_policy_tests.cpp)
 target_include_directories(load_screen_list_policy_tests PRIVATE ../include)
 target_compile_features(load_screen_list_policy_tests PRIVATE cxx_std_17)
 add_test(NAME load_screen_list_policy_tests COMMAND load_screen_list_policy_tests)
+
+add_executable(save_screen_slots_policy_tests save_screen_slots_policy_tests.cpp)
+target_include_directories(save_screen_slots_policy_tests PRIVATE ../include)
+target_compile_features(save_screen_slots_policy_tests PRIVATE cxx_std_17)
+add_test(NAME save_screen_slots_policy_tests COMMAND save_screen_slots_policy_tests)

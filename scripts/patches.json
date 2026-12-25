@@ -3710,6 +3710,42 @@
       "identity": "cdecl(int slot 1..10, char* out, int maxLen) -> nonzero when Save\\game<N>.sav exists: opens the save through the engine's save path helper and writes the title string the stock Load Saved Game rows show ('<map>.bzn MM/DD/YYYY HH:MM:SS AM') into out (NUL at out+maxLen-1). Called by the cUI_Load ctor 0x0078B1F0 for each of its ten rows (call site 0x0078B58F, add esp,0xC). Used by load_screen_list.cpp for the stock row labels; a failed bind stands the list down."
     },
     {
+      "name": "SaveSlotGame",
+      "address": "0x004FDC80",
+      "expected": "55 8B EC 81 EC 80 00 00 00 A1 00 70 8E 00 33 C5 89 45 FC",
+      "identity": "cdecl(int slot 1..10, const char* title) -> nonzero on success: cUI_Save's save-a-slot helper (called from DoSave 0x007BA2E0 at 0x007BA316, add esp,8; caller 0x006187C8). Copies title to the header-title buffer 0x008E86D8, builds Save\\game<N>.sav, sets missionSaveFlag 0x009173B7=0 and 0x009173B6=([0x008EAAB4]!=0), calls SaveGame 0x004FD190(path, 0), zeroes 0x009173B6. Its `cmp [ebp+8],10; jg` at +0x58 is widened to 127 by save_screen_slots.cpp (imm at +0x5B) and its entry is inline-detoured to map the cUI_Save row index through the scroll window."
+    },
+    {
+      "name": "DeleteSaveSlot",
+      "address": "0x004FDF00",
+      "expected": "55 8B EC 83 EC 6C A1 00 70 8E 00 33 C5 89 45 FC",
+      "identity": "cdecl(int slot 1..10) -> 1 when Save\\game<N>.sav was removed: builds the path and remove()s it (MSVCRT remove IAT 0x00869528). Called by cUI_Save DoSave's failure branch (0x007BA343) and the overwrite confirm 0x007BA230 (0x007BA244). Its `cmp [ebp+8],10; jg` at +0x1A is widened to 127 (imm at +0x1D) and its entry is inline-detoured like SaveSlotGame (save_screen_slots.cpp)."
+    },
+    {
+      "name": "SaveDoSaveGameReturn",
+      "address": "0x007BA31B",
+      "expected": "83 C4 08 85 C0 74 14 8B 4D FC",
+      "identity": "Instruction after the call to SaveSlotGame inside cUI_Save::DoSave 0x007BA2E0 (the cdecl call at 0x007BA316). save_screen_slots.cpp compares a hook caller's return address with this to decide the slot number belongs to the scrolled save screen (row index -> scroll + slot)."
+    },
+    {
+      "name": "SaveDoSaveDeleteReturn",
+      "address": "0x007BA348",
+      "expected": "83 C4 04 68 F4 51 87 00",
+      "identity": "Instruction after cUI_Save::DoSave's failure-branch call to DeleteSaveSlot (call at 0x007BA343). Return-address anchor for the save-screen slot translation (save_screen_slots.cpp)."
+    },
+    {
+      "name": "SaveOverwriteDeleteReturn",
+      "address": "0x007BA249",
+      "expected": "83 C4 04 8B 4D FC E8 8C 00",
+      "identity": "Instruction after the overwrite-confirm handler 0x007BA230's call to DeleteSaveSlot (call at 0x007BA244, the Alert OK path). Return-address anchor for the save-screen slot translation (save_screen_slots.cpp)."
+    },
+    {
+      "name": "LocalizeUiString",
+      "address": "0x0081CB40",
+      "expected": "55 8B EC 83 EC 44 A1 00 70 8E 00 33 C5 89 45 FC",
+      "identity": "cdecl(const char* section, const char* key) -> const char* localized UI text (call sites add esp,8; e.g. cUI_Load/cUI_Save ctors 0x0078B5A5 / 0x007BAC18 with ('multi_error','empty') for a vacant save slot). Returns a pointer into the localization cache; the shim calls it for the vacant-slot row label (load_screen_list.cpp / save_screen_slots.cpp)."
+    },
+    {
       "name": "FinalizeQueuedLoad",
       "address": "0x005D4980",
       "expected": "55 8B EC 51 83 3D 20 83 91 00 00 0F 85 C8 00 00"

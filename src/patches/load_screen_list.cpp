@@ -54,9 +54,11 @@ namespace BZROpenShim
             namespace Shell = ShellScreens;
             namespace Policy = LoadListPolicy;
 
-            // Stock shell screen id of cUI_Load (ShellScreenFactory case 0x11,
-            // call to ctor 0x0078B1F0 at 0x007C8127).
-            constexpr uint32_t kLoadScreenId = 0x11;
+            // Stock shell screen id of cUI_Load: the factory switch does
+            // `sub eax, 1` before its table lookup, so table index 0x11 (call to
+            // ctor 0x0078B1F0 at 0x007C8127) is shell id 0x12. Screen 0x11 is
+            // cUI_Save (save_screen_slots.cpp).
+            constexpr uint32_t kLoadScreenId = 0x12;
             constexpr char kLoadRtti[] = ".?AVcUI_Load@@";
             constexpr int kStockRows = 10;
             constexpr size_t kLoadRowsOffset = 0x144;  // cUI_Load: void* rows[10]
@@ -111,11 +113,39 @@ namespace BZROpenShim
             bool g_RefusedLogged = false;
 
             // engine rows (engine_addresses in patches.json)
-            uint32_t g_SetEnabledAddr = 0;  // UiButtonSetEnabled 0x007C3040
-            uint32_t g_SlotTitleAddr = 0;   // SaveSlotTitle      0x004FE280
+            uint32_t g_SetEnabledAddr = 0;        // UiButtonSetEnabled 0x007C3040
+            uint32_t g_SlotTitleAddr = 0;         // SaveSlotTitle      0x004FE280
+            uint32_t g_LocalizeStringAddr = 0;    // LocalizeUiString   0x0081CB40
 
             using FnSetEnabled = void(__thiscall*)(void*, uint8_t);
             using FnSlotTitle = int(__cdecl*)(int, char*, int);
+            using FnLocalizeString = const char*(__cdecl*)(const char*, const char*);
+
+            const char* CallLocalizeStringSeh(const char* section, const char* key)
+            {
+                if (!g_LocalizeStringAddr)
+                    return nullptr;
+                __try
+                {
+                    return reinterpret_cast<FnLocalizeString>(
+                        static_cast<uintptr_t>(g_LocalizeStringAddr))(section, key);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return nullptr;
+                }
+            }
+
+            // The word the stock screens label a vacant slot with
+            // (LocalizeUiString("multi_error", "empty"); "EMPTY" when the
+            // lookup is unavailable).
+            std::string EmptySlotText()
+            {
+                const char* text = CallLocalizeStringSeh("multi_error", "empty");
+                if (text && text[0] && std::strlen(text) < 64)
+                    return text;
+                return "EMPTY";
+            }
 
             void SetButtonEnabled(void* button, bool enabled)
             {
@@ -401,10 +431,10 @@ namespace BZROpenShim
                 }
                 else
                 {
-                    // Empty space: a dead row with no label, no Delete button.
+                    // Empty row: the stock vacant-slot word, disabled, no Delete button.
                     SetButtonEnabled(rowButton, false);
                     if (g_BzrFn_SetButtonLabel)
-                        g_BzrFn_SetButtonLabel(rowButton, "");
+                        g_BzrFn_SetButtonLabel(rowButton, EmptySlotText().c_str());
                     if (g_BzrFn_SetOnClick)
                         g_BzrFn_SetOnClick(rowButton, reinterpret_cast<void*>(&ListHoverNoop));
                     if (g_BzrFn_SetOnHover)
@@ -658,12 +688,13 @@ namespace BZROpenShim
             const HookEngine::EngineRow rows[] = {
                 { "UiButtonSetEnabled", &g_SetEnabledAddr },
                 { "SaveSlotTitle", &g_SlotTitleAddr },
+                { "LocalizeUiString", &g_LocalizeStringAddr },
             };
             if (!HookEngine::BindEngineRows("Load screen list", rows))
             {
-                Log(L"[LOADLIST] engine rows did not bind (UiButtonSetEnabled 0x%08X SaveSlotTitle 0x%08X); "
-                    L"stock load screen as before\n",
-                    g_SetEnabledAddr, g_SlotTitleAddr);
+                Log(L"[LOADLIST] engine rows did not bind (UiButtonSetEnabled 0x%08X SaveSlotTitle 0x%08X "
+                    L"LocalizeUiString 0x%08X); stock load screen as before\n",
+                    g_SetEnabledAddr, g_SlotTitleAddr, g_LocalizeStringAddr);
                 return;
             }
             if (!Shell::IsAvailable())

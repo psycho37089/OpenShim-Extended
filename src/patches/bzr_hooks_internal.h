@@ -1872,6 +1872,9 @@ namespace BZROpenShim
         // the AutoSave/QuickSave row injection stands down then.
         void InstallLoadScreenListIfPossible();
         bool LoadScreenListOwnsRows();
+        // Scrollable save slots (empty slots past game10) on the stock Save Game
+        // screen (save_screen_slots.cpp).
+        void InstallSaveScreenSlotsIfPossible();
         // Load a save file through the stock save-load state (autosave_restart.cpp).
         bool LoadSaveFileFromLoadScreen(void* screen, const char* savePath, const char* logTag);
         // True when the Skirmish screen offers <stem> as a workshop/addon map

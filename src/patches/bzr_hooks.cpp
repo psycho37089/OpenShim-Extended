@@ -1735,6 +1735,7 @@ namespace BZROpenShim
             {"InstallChargeGunSalvoGuardIfPossible", &InstallChargeGunSalvoGuardIfPossible},
             {"InstallSaveStateStepGuardIfPossible", &InstallSaveStateStepGuardIfPossible},
             {"InstallLoadScreenListIfPossible", &InstallLoadScreenListIfPossible},
+            {"InstallSaveScreenSlotsIfPossible", &InstallSaveScreenSlotsIfPossible},
             {"InstallLauncherSalvoIfPossible", &InstallLauncherSalvoIfPossible},
             {"VerifyExpectedOgreExportsIfPossible", &VerifyExpectedOgreExportsIfPossible},
             {"InitializeJetFlamesConfig", &InitializeJetFlamesConfig},
@@ -1830,6 +1831,7 @@ namespace BZROpenShim
 		InstallCampaignResetIfPossible();
 		InstallSkirmishScreenIfPossible();
 		InstallLoadScreenListIfPossible();
+		InstallSaveScreenSlotsIfPossible();
 		InstallThumbnailBmpGuardIfPossible();
 		InstallSplinterUndeadFixIfPossible();
 		InstallTugCargoPostLoadFixIfPossible();

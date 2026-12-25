@@ -43,7 +43,7 @@ namespace BZROpenShim::LoadListPolicy
 
     // gameN: "game" followed by a positive decimal number (game1, game2,
     // ..., game10, game11 - the stock slots stop at 10, files need not).
-    bool ParseGameSlot(const std::string& stem, int& number)
+    inline bool ParseGameSlot(const std::string& stem, int& number)
     {
         number = 0;
         if (stem.size() < 5)
@@ -68,12 +68,12 @@ namespace BZROpenShim::LoadListPolicy
 
     // The injected AutoSave slots (auto.sav, legacy auto2.sav) and QuickSave
     // (quick.sav): shown after the game slots, QuickSave last.
-    bool IsAutoStem(const std::string& stem)
+    inline bool IsAutoStem(const std::string& stem)
     {
         return stem == "auto" || stem == "auto2";
     }
 
-    bool IsQuickStem(const std::string& stem)
+    inline bool IsQuickStem(const std::string& stem)
     {
         return stem == "quick";
     }
