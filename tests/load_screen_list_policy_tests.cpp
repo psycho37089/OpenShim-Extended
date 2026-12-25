@@ -64,52 +64,138 @@ int main()
 
     // ---- row grid and scrolling ----
     Check(kVisibleRows == 12, "twelve visible rows (the stock screen's 10 + 2)");
+    Check(kPinnedRow == 0, "the AutoSave pin is the first row");
     Check(kMinTotalRows == 40, "forty virtual rows");
-    Check(TotalRows(0) == kMinTotalRows, "no saves still spans the empty rows");
-    Check(TotalRows(11) == kMinTotalRows, "eleven saves fills the top and leaves empty rows below");
-    Check(TotalRows(40) == 40, "forty saves = forty rows");
-    Check(TotalRows(57) == 57, "a longer save list grows the total");
-    Check(TotalRows(-3) == kMinTotalRows, "negative count is treated as none");
 
-    Check(MaxScroll(40) == 28, "40 rows, 12 visible -> 28 scroll steps");
-    Check(MaxScroll(12) == 0, "a list that fits does not scroll");
-    Check(MaxScroll(13) == 1, "13 rows scrolls by one");
-    Check(MaxScroll(40, 0) == 39, "visible count clamps to at least one");
-    Check(ClampScroll(-5, 40) == 0, "scroll below zero clamps to zero");
-    Check(ClampScroll(100, 40) == 28, "scroll past the end clamps to the last window");
-    Check(ClampScroll(5, 40) == 5, "scroll in range is kept");
+    // Without an AutoSave the list behaves as before: twelve scroll rows.
+    {
+        const Layout none = BuildLayout(0);
+        Check(none.pinnedIndex == -1 && none.visibleScrollRows == 12 && none.totalRows == kMinTotalRows,
+              "no saves, no pin: twelve scroll rows spanning the empty list");
+        Check(BuildLayout(-3).totalRows == kMinTotalRows, "negative count is treated as none");
+        Check(BuildLayout(11).totalRows == kMinTotalRows, "eleven saves fills the top and leaves empty rows below");
+        Check(BuildLayout(40).totalRows == 40, "forty saves = forty rows");
+        Check(BuildLayout(57).totalRows == 57, "a longer save list grows the total");
+        Check(BuildLayout(2, 9).pinnedIndex == -1, "a pinned index past the list is ignored");
 
-    // Row -> save mapping: saves first, empty rows (index -1) after them.
-    Check(SaveIndexAtRow(0, 0, 3) == 0, "row 0 shows save 0");
-    Check(SaveIndexAtRow(2, 0, 3) == 2, "row 2 shows save 2");
-    Check(SaveIndexAtRow(3, 0, 3) == -1, "row 3 is empty space once the saves end");
-    Check(SaveIndexAtRow(11, 0, 3) == -1, "row 11 is empty space too");
-    Check(SaveIndexAtRow(0, 2, 3) == 2, "scrolled by two, row 0 shows save 2");
-    Check(SaveIndexAtRow(1, 2, 3) == -1, "scrolled by two, row 1 is empty space");
-    Check(SaveIndexAtRow(0, 28, 3) == -1, "the last window (scroll 28 of 40 rows) is all empty with 3 saves");
-    Check(SaveIndexAtRow(0, 28, 31) == 28, "the last window shows save 28 when saves reach the bottom");
-    Check(SaveIndexAtRow(-1, 0, 3) == -1, "negative row");
-    Check(SaveIndexAtRow(12, 0, 3) == -1, "row past the visible grid");
-    Check(SaveIndexAtRow(0, -1, 3) == -1, "negative scroll");
+        Check(MaxScroll(BuildLayout(40)) == 28, "40 rows, 12 visible -> 28 scroll steps");
+        Check(MaxScroll(BuildLayout(12)) == 28, "a short save list still spans the 40 empty rows");
+        Check(MaxScroll(BuildLayout(13)) == 28, "as does thirteen saves");
+        {
+            Layout fit;
+            fit.visibleScrollRows = 12;
+            fit.totalRows = 12;
+            Check(MaxScroll(fit) == 0, "a window that fits does not scroll");
+            fit.totalRows = 13;
+            Check(MaxScroll(fit) == 1, "13 window rows with 12 visible scrolls by one");
+        }
+        Check(ClampScroll(-5, BuildLayout(40)) == 0, "scroll below zero clamps to zero");
+        Check(ClampScroll(100, BuildLayout(40)) == 28, "scroll past the end clamps to the last window");
+        Check(ClampScroll(5, BuildLayout(40)) == 5, "scroll in range is kept");
+
+        const Layout three = BuildLayout(3);
+        Check(SaveIndexAtRow(0, 0, three) == 0, "row 0 shows save 0");
+        Check(SaveIndexAtRow(2, 0, three) == 2, "row 2 shows save 2");
+        Check(SaveIndexAtRow(3, 0, three) == -1, "row 3 is empty space once the saves end");
+        Check(SaveIndexAtRow(11, 0, three) == -1, "row 11 is empty space too");
+        Check(SaveIndexAtRow(0, 2, three) == 2, "scrolled by two, row 0 shows save 2");
+        Check(SaveIndexAtRow(1, 2, three) == -1, "scrolled by two, row 1 is empty space");
+        Check(SaveIndexAtRow(0, 28, three) == -1, "the last window (scroll 28 of 40 rows) is all empty with 3 saves");
+        Check(SaveIndexAtRow(0, 28, BuildLayout(31)) == 28, "the last window shows save 28 when saves reach the bottom");
+        Check(SaveIndexAtRow(-1, 0, three) == -1, "negative row");
+        Check(SaveIndexAtRow(12, 0, three) == -1, "row past the visible grid");
+        Check(SaveIndexAtRow(0, -1, three) == -1, "negative scroll");
+    }
 
     // Every save is reachable from some scroll position, and the window never
     // shows a save out of order or skips one.
     {
-        const int total = TotalRows(15);
         bool allReached = true;
         for (int save = 0; save < 15; ++save)
         {
             bool reached = false;
-            for (int s = 0; s <= MaxScroll(total); ++s)
+            for (int s = 0; s <= 28; ++s)
                 for (int r = 0; r < kVisibleRows; ++r)
-                    if (SaveIndexAtRow(r, s, 15) == save)
+                    if (SaveIndexAtRow(r, s, BuildLayout(15)) == save)
                         reached = true;
             allReached = allReached && reached;
         }
         Check(allReached, "scrolling reaches every save");
-        Check(SaveIndexAtRow(11, 3, 15) == 14, "fifteen saves: the last one is the last row once the list fits it");
-        Check(SaveIndexAtRow(kVisibleRows - 1, MaxScroll(TotalRows(40)), 40) == 39,
+        Check(SaveIndexAtRow(11, 3, BuildLayout(15)) == 14, "fifteen saves: the last one is the last row once the list fits it");
+        Check(SaveIndexAtRow(kVisibleRows - 1, MaxScroll(BuildLayout(40)), BuildLayout(40)) == 39,
               "the last save is the last row of the final window");
+    }
+
+    // ---- AutoSave pinned at the first slot ----
+    {
+        // Order: game1, game2, auto, quick -> auto sits at index 2.
+        const auto ordered = Order({ E("quick"), E("auto"), E("game2"), E("game1") });
+        Check(Stems(ordered) == "game1,game2,auto,quick", "ordering unchanged by the pin");
+        const int pin = PinnedAutoIndex(ordered);
+        Check(pin == 2, "the auto save is found in the ordered list");
+        Check(PinnedAutoIndex(Order({ E("game1"), E("auto2"), E("game2") })) == 2, "auto2 is an auto save too");
+        Check(PinnedAutoIndex(Order({ E("game1"), E("quick") })) == -1, "no auto save: nothing pinned");
+
+        const Layout pinned = BuildLayout(4, pin);
+        Check(pinned.pinnedIndex == 2 && pinned.visibleScrollRows == 11 && pinned.scrollCount == 3,
+              "one row is spent on the pin: eleven scroll rows, three scroll entries");
+        Check(pinned.totalRows == kMinTotalRows, "the window still spans the empty rows");
+        Check(MaxScroll(pinned) == 29, "40 window rows, 11 scroll rows -> 29 scroll steps");
+
+        // Row 0 is the AutoSave; the rows below it walk the saves around the pin.
+        Check(SaveIndexAtRow(0, 0, pinned) == 2, "row 0 is the AutoSave");
+        Check(SaveIndexAtRow(1, 0, pinned) == 0, "row 1 is the first save (window skips the pin)");
+        Check(SaveIndexAtRow(2, 0, pinned) == 1, "row 2 is the second save");
+        Check(SaveIndexAtRow(3, 0, pinned) == 3, "row 3 continues past the pinned index (quick)");
+        Check(SaveIndexAtRow(4, 0, pinned) == -1, "row 4 is empty space once the saves end");
+        Check(SaveIndexAtRow(11, 0, pinned) == -1, "row 11 is empty space too");
+
+        // Scrolling moves only the window; the AutoSave stays on the first slot.
+        bool pinStatic = true;
+        bool noDuplicates = true;
+        for (int s = 0; s <= MaxScroll(pinned); ++s)
+        {
+            if (SaveIndexAtRow(0, s, pinned) != 2)
+                pinStatic = false;
+            bool seen[4] = { false, false, false, false };
+            for (int r = 1; r < kVisibleRows; ++r)
+            {
+                const int idx = SaveIndexAtRow(r, s, pinned);
+                if (idx == 2)
+                    noDuplicates = false;  // the pinned save must never appear twice
+                if (idx >= 0)
+                {
+                    if (seen[idx])
+                        noDuplicates = false;
+                    seen[idx] = true;
+                }
+            }
+        }
+        Check(pinStatic, "the AutoSave stays on row 0 at every scroll position");
+        Check(noDuplicates, "the AutoSave never appears in the scrolling window");
+        Check(SaveIndexAtRow(1, 1, pinned) == 1, "scroll 1: row 1 is the second save");
+        Check(SaveIndexAtRow(2, 1, pinned) == 3, "scroll 1: row 2 is quick");
+        Check(SaveIndexAtRow(3, 1, pinned) == -1, "scroll 1: row 3 is empty space");
+
+        // Every save still reachable, pinned or not.
+        bool reachedAll = true;
+        for (int save = 0; save < 4; ++save)
+        {
+            bool reached = false;
+            for (int s = 0; s <= MaxScroll(pinned); ++s)
+                for (int r = 0; r < kVisibleRows; ++r)
+                    if (SaveIndexAtRow(r, s, pinned) == save)
+                        reached = true;
+            reachedAll = reachedAll && reached;
+        }
+        Check(reachedAll, "scrolling reaches every save with the pin in place");
+
+        // Pin first in the list (index 0): the window starts at save 1.
+        const Layout pinFirst = BuildLayout(3, 0);
+        Check(SaveIndexAtRow(0, 0, pinFirst) == 0, "pin 0 sits on row 0");
+        Check(SaveIndexAtRow(1, 0, pinFirst) == 1, "with the pin first the window starts at save 1");
+        Check(SaveIndexAtRow(2, 0, pinFirst) == 2, "then save 2");
+        Check(SaveIndexAtRow(3, 0, pinFirst) == -1, "then empty space");
     }
 
     // ---- delete confirmation ----

@@ -7,9 +7,11 @@
 // (game1.sav .. game10.sav) at x=135, y=180+68*i, 1100x58 in the shell's
 // 1440x1080 design space; OpenShim used to append AutoSave/QuickSave as two
 // more rows. The list here drives twelve visible rows from Save\*.sav:
-// the saves sit at the top in file order and the rows below them are empty,
-// so scrolling down walks past the last save into empty space. Total rows is
-// kMinTotalRows or the save count, whichever is larger.
+// the AutoSave (auto.sav / auto2.sav) is pinned at the first row and does not
+// scroll; the other saves fill the rows below it and the rows after them are
+// empty, so scrolling down walks past the last save into empty space. The
+// scrolling window spans kMinTotalRows rows or the save count, whichever is
+// larger.
 //
 // Everything the screen shows is decided here so it can be tested without
 // the game: ordering, the row grid, scroll clamping and the two-click delete
@@ -154,38 +156,87 @@ namespace BZROpenShim::LoadListPolicy
         return out;
     }
 
-    // Rows the list spans: the saves, plus empty rows below them.
-    inline int TotalRows(int saveCount)
+    // AutoSave pinned at the first row: the first auto/auto2 entry of the
+    // ordered saves sits at visible row kPinnedRow and does not scroll with
+    // the rest ("static on the first slot").
+    inline constexpr int kPinnedRow = 0;
+
+    // Row model for a list of `saveCount` ordered saves:
+    //   pinnedIndex      index into the ordered saves shown at kPinnedRow
+    //                    (AutoSave), or -1 when there is no auto save
+    //   visibleScrollRows rows left for the scrolling window (11 with a pin)
+    //   scrollCount      entries in the scrolling window (the pin is skipped)
+    //   totalRows        window rows incl. empty space below the last entry
+    struct Layout
+    {
+        int pinnedIndex = -1;
+        int visibleScrollRows = kVisibleRows;
+        int scrollCount = 0;
+        int totalRows = kMinTotalRows;
+    };
+
+    // Index of the auto save the pinned row shows (first auto/auto2 entry of
+    // the ordered list), or -1.
+    inline int PinnedAutoIndex(const std::vector<SaveEntry>& ordered)
+    {
+        for (size_t i = 0; i < ordered.size(); ++i)
+        {
+            if (IsAutoStem(ordered[i].stem))
+                return static_cast<int>(i);
+        }
+        return -1;
+    }
+
+    inline Layout BuildLayout(int saveCount, int pinnedIndex = -1)
     {
         if (saveCount < 0)
             saveCount = 0;
-        return saveCount > kMinTotalRows ? saveCount : kMinTotalRows;
+        if (pinnedIndex < 0 || pinnedIndex >= saveCount)
+            pinnedIndex = -1;
+        Layout layout;
+        layout.pinnedIndex = pinnedIndex;
+        layout.visibleScrollRows = pinnedIndex >= 0 ? kVisibleRows - 1 : kVisibleRows;
+        layout.scrollCount = saveCount - (pinnedIndex >= 0 ? 1 : 0);
+        layout.totalRows = layout.scrollCount > kMinTotalRows ? layout.scrollCount : kMinTotalRows;
+        return layout;
     }
 
-    inline int MaxScroll(int totalRows, int visible = kVisibleRows)
+    inline int MaxScroll(const Layout& layout)
     {
-        if (visible < 1)
-            visible = 1;
-        const int maxScroll = totalRows - visible;
+        const int maxScroll = layout.totalRows - layout.visibleScrollRows;
         return maxScroll > 0 ? maxScroll : 0;
     }
 
-    inline int ClampScroll(int scroll, int totalRows, int visible = kVisibleRows)
+    inline int ClampScroll(int scroll, const Layout& layout)
     {
-        const int maxScroll = MaxScroll(totalRows, visible);
         if (scroll < 0)
             return 0;
+        const int maxScroll = MaxScroll(layout);
         return scroll > maxScroll ? maxScroll : scroll;
     }
 
-    // The save shown at visible row `visibleRow` (0..visible-1) when the
-    // window starts at `scroll`, or -1 for an empty row.
-    inline int SaveIndexAtRow(int visibleRow, int scroll, int saveCount)
+    // Save shown at visible row `row` (0..kVisibleRows-1) with the window at
+    // `scroll`, or -1 for an empty row. With a pinned auto save, row
+    // kPinnedRow is that save; the rows below it are the scrolling window
+    // (the pin is skipped in the window).
+    inline int SaveIndexAtRow(int row, int scroll, const Layout& layout)
     {
-        if (visibleRow < 0 || visibleRow >= kVisibleRows || scroll < 0)
+        if (row < 0 || row >= kVisibleRows || scroll < 0)
             return -1;
-        const int index = scroll + visibleRow;
-        return index < saveCount ? index : -1;
+        if (layout.pinnedIndex >= 0)
+        {
+            if (row == kPinnedRow)
+                return layout.pinnedIndex;
+            if (row < kPinnedRow)
+                return -1;
+            --row;
+        }
+        if (row >= layout.visibleScrollRows)
+            return -1;
+        const int windowIndex = scroll + row;
+        if (windowIndex >= layout.scrollCount)
+            return -1;
+        return layout.pinnedIndex >= 0 && windowIndex >= layout.pinnedIndex ? windowIndex + 1 : windowIndex;
     }
 
     // Two-click delete confirmation. Returns true (and clears the pending

@@ -358,14 +358,23 @@ namespace BZROpenShim
             {
             }
 
+            // The AutoSave (auto.sav / auto2.sav) is pinned at row 0 and does
+            // not scroll; the rest of the rows scroll over the other saves and
+            // the empty space below them.
+            Policy::Layout CurrentLayout()
+            {
+                return Policy::BuildLayout(static_cast<int>(g_State.saves.size()),
+                                           Policy::PinnedAutoIndex(g_State.saves));
+            }
+
             int TotalRows()
             {
-                return Policy::TotalRows(static_cast<int>(g_State.saves.size()));
+                return CurrentLayout().totalRows;
             }
 
             int PendingClampedScroll()
             {
-                return Policy::ClampScroll(g_State.scroll, TotalRows());
+                return Policy::ClampScroll(g_State.scroll, CurrentLayout());
             }
 
             void LoadRow(int row);
@@ -399,13 +408,13 @@ namespace BZROpenShim
                 g_State.saves = EnumerateSaveFiles();
             }
 
-            void ApplyRowState(int row)
+            void ApplyRowState(int row, const Policy::Layout& layout)
             {
                 void* rowButton = g_State.rows[row];
                 void* deleteButton = g_State.deletes[row];
                 if (!rowButton)
                     return;
-                const int saveIndex = Policy::SaveIndexAtRow(row, g_State.scroll, static_cast<int>(g_State.saves.size()));
+                const int saveIndex = Policy::SaveIndexAtRow(row, g_State.scroll, layout);
                 if (saveIndex >= 0)
                 {
                     const std::string& label = g_State.saves[static_cast<size_t>(saveIndex)].label;
@@ -455,25 +464,22 @@ namespace BZROpenShim
                 if (!g_State.screen)
                     return;
                 g_State.scroll = PendingClampedScroll();
-                if (g_State.pendingDeleteRow >= 0)
+                const Policy::Layout layout = CurrentLayout();
+                if (g_State.pendingDeleteRow >= 0 &&
+                    Policy::SaveIndexAtRow(g_State.pendingDeleteRow, g_State.scroll, layout) < 0)
                 {
-                    const int pendingSave =
-                        Policy::SaveIndexAtRow(g_State.pendingDeleteRow, g_State.scroll, static_cast<int>(g_State.saves.size()));
-                    if (pendingSave < 0)
-                    {
-                        g_State.pendingDeleteRow = -1;
-                        g_State.pendingDeleteAt = 0;
-                    }
+                    g_State.pendingDeleteRow = -1;
+                    g_State.pendingDeleteAt = 0;
                 }
                 for (int row = 0; row < kVisible; ++row)
-                    ApplyRowState(row);
+                    ApplyRowState(row, layout);
             }
 
             void LoadRow(int row)
             {
                 if (!g_State.screen)
                     return;
-                const int saveIndex = Policy::SaveIndexAtRow(row, g_State.scroll, static_cast<int>(g_State.saves.size()));
+                const int saveIndex = Policy::SaveIndexAtRow(row, g_State.scroll, CurrentLayout());
                 if (saveIndex < 0)
                     return;
                 const std::string stem = g_State.saves[static_cast<size_t>(saveIndex)].stem;
@@ -487,7 +493,7 @@ namespace BZROpenShim
             {
                 if (!g_State.screen)
                     return;
-                const int saveIndex = Policy::SaveIndexAtRow(row, g_State.scroll, static_cast<int>(g_State.saves.size()));
+                const int saveIndex = Policy::SaveIndexAtRow(row, g_State.scroll, CurrentLayout());
                 if (saveIndex < 0)
                     return;
                 const std::string stem = g_State.saves[static_cast<size_t>(saveIndex)].stem;
@@ -512,24 +518,25 @@ namespace BZROpenShim
                 Refresh();
                 Log(L"[LOADLIST] deleted row %d save '%hs' removed=%hs: %u save(s) left, scroll %d/%d\n", row,
                     stem.c_str(), removed ? "true" : "false", static_cast<unsigned>(g_State.saves.size()),
-                    g_State.scroll, Policy::MaxScroll(TotalRows()));
+                    g_State.scroll, Policy::MaxScroll(CurrentLayout()));
             }
 
             void ScrollBy(int delta)
             {
                 if (!g_State.screen)
                     return;
-                const int total = TotalRows();
-                const int next = Policy::ClampScroll(g_State.scroll + delta, total);
+                const Policy::Layout layout = CurrentLayout();
+                const int next = Policy::ClampScroll(g_State.scroll + delta, layout);
                 if (next == g_State.scroll)
                     return;
                 g_State.scroll = next;
                 g_State.pendingDeleteRow = -1;
                 g_State.pendingDeleteAt = 0;
                 Refresh();
-                Log(L"[LOADLIST] scroll %d/%d (rows %d..%d of %d, %u save(s))\n", g_State.scroll,
-                    Policy::MaxScroll(total), g_State.scroll, g_State.scroll + kVisible - 1, total,
-                    static_cast<unsigned>(g_State.saves.size()));
+                Log(L"[LOADLIST] scroll %d/%d (window rows %d..%d of %d, %u save(s), auto=%hs)\n", g_State.scroll,
+                    Policy::MaxScroll(layout), g_State.scroll, g_State.scroll + layout.visibleScrollRows - 1,
+                    layout.totalRows, static_cast<unsigned>(g_State.saves.size()),
+                    layout.pinnedIndex >= 0 ? "pinned" : "none");
             }
 
             void __cdecl OnScrollUpClick()
@@ -649,14 +656,16 @@ namespace BZROpenShim
                 ReloadSaves();
                 g_State.scroll = 0;
                 Refresh();
+                const Policy::Layout builtLayout = CurrentLayout();
+                const int firstSave = Policy::SaveIndexAtRow(Policy::kPinnedRow, 0, builtLayout);
                 Log(L"[LOADLIST] build: screen=0x%08X middle=0x%08X saves=%u rows=%d visible=%d deletes=%d scroll=%p/%p "
-                    L"first='%hs'\n",
+                    L"pinned=%d scrollRows=%d first='%hs'\n",
                     static_cast<uint32_t>(reinterpret_cast<uintptr_t>(screen)),
                     static_cast<uint32_t>(reinterpret_cast<uintptr_t>(middle)),
-                    static_cast<unsigned>(g_State.saves.size()), TotalRows(), kVisible,
+                    static_cast<unsigned>(g_State.saves.size()), builtLayout.totalRows, kVisible,
                     static_cast<int>(g_State.deletes[0] != nullptr) + static_cast<int>(g_State.deletes[11] != nullptr),
-                    g_State.scrollUp, g_State.scrollDown,
-                    g_State.saves.empty() ? "" : g_State.saves.front().label.c_str());
+                    g_State.scrollUp, g_State.scrollDown, builtLayout.pinnedIndex, builtLayout.visibleScrollRows,
+                    firstSave >= 0 ? g_State.saves[static_cast<size_t>(firstSave)].label.c_str() : "");
             }
         }
 
