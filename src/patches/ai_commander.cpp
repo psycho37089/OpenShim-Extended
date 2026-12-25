@@ -165,6 +165,28 @@ namespace BZROpenShim
                 const uintptr_t arena = EngineGlobals::GameObjectArena();
                 if (arena == 0)
                     return;
+                // 1.1.0.165 (live check 2026-12-25): every other team counted as
+                // an enemy, so an allied AI's "contacts" were the player's own
+                // units at its base (thr=1, def 2.00, never calm). Teams allied
+                // through Team::dwAllies (+0x17C, bit = team number; live:
+                // teams 1+2 = 0x7) are not enemies.
+                uint32_t alliesMask = 0;
+                {
+                    const uintptr_t teamTable = EngineGlobals::TeamPointerTable();
+                    if (teamTable != 0)
+                    {
+                        __try
+                        {
+                            const uint32_t teamPtr = *reinterpret_cast<const uint32_t*>(teamTable + team * 4);
+                            if (teamPtr != 0)
+                                alliesMask = *reinterpret_cast<const uint32_t*>(teamPtr + 0x17C);
+                        }
+                        __except (EXCEPTION_EXECUTE_HANDLER)
+                        {
+                            alliesMask = 0;
+                        }
+                    }
+                }
                 const uintptr_t mainBase =
                     reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
                 for (int i = 0; i < kArenaSlots; ++i)
@@ -270,7 +292,8 @@ namespace BZROpenShim
                             out.baseCount < kMaxTrackedPositions)
                             out.base[out.baseCount++] = pos;
                     }
-                    else if (hasPos && out.enemyCount < kMaxTrackedPositions)
+                    else if (hasPos && out.enemyCount < kMaxTrackedPositions && slotTeam > 0 && slotTeam < 32 &&
+                             ((alliesMask >> slotTeam) & 1u) == 0)
                     {
                         out.enemy[out.enemyCount++] = pos;
                     }
