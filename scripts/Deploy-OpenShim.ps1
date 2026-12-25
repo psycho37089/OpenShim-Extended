@@ -271,6 +271,37 @@ Write-Host ""
 Write-Host "patches.json verified: all $(@($repoJson.patches).Count + @($repoJson.globals).Count + @($repoJson.static_pointers).Count) declared names present."
 Write-Host "Backups written with suffix .bak-$stamp"
 
+# Campaign Reimagined skirmish glue (CRSkirmish.lua: aiCore team / mode /
+# difficulty parsing for OpenShim's numeric skirmish team model). The CR
+# content item lives under <steamapps>\workshop\content\301650\<item>\
+# (sibling of <steamapps>\common\<game>). Every folder that already carries
+# CRSkirmish.lua gets the repo copy - a CR update can restore the old file, so
+# the sync runs on every deploy. Absent CR content is not an error.
+$crSourceLua = Join-Path $repoRoot 'resources\cr\CRSkirmish.lua'
+if (Test-Path -LiteralPath $crSourceLua) {
+    $steamapps = Split-Path (Split-Path $GameDir -Parent) -Parent
+    $workshopRoot = Join-Path $steamapps 'workshop\content\301650'
+    if (Test-Path -LiteralPath $workshopRoot) {
+        $crDirs = @(Get-ChildItem -LiteralPath $workshopRoot -Directory -ErrorAction SilentlyContinue |
+            Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'CRSkirmish.lua') })
+        foreach ($crDir in $crDirs) {
+            $crTarget = Join-Path $crDir.FullName 'CRSkirmish.lua'
+            $crHashSource = (Get-FileHash -Algorithm SHA256 -LiteralPath $crSourceLua).Hash
+            $crHashTarget = (Get-FileHash -Algorithm SHA256 -LiteralPath $crTarget).Hash
+            if ($crHashSource -ne $crHashTarget) {
+                Copy-Item -LiteralPath $crTarget -Destination ($crTarget + '.openshim-bak-' + $stamp) -Force
+                Copy-Item -LiteralPath $crSourceLua -Destination $crTarget -Force
+                if ((Get-FileHash -Algorithm SHA256 -LiteralPath $crTarget).Hash -ne $crHashSource) {
+                    throw "CRSkirmish.lua verification failed: $crTarget"
+                }
+                Write-Host ("CR skirmish script updated: {0}" -f $crTarget)
+            } else {
+                Write-Host ("CR skirmish script up to date: {0}" -f $crTarget)
+            }
+        }
+    }
+}
+
 # Advisory only: a stale loose copy in addon\ (or an enabled addon mod) silently
 # replaces the active Campaign Reimagined file of the same name, so a fixed CR
 # file never loads after a deploy. This never fails the deploy.
