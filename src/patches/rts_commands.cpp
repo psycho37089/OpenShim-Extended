@@ -97,6 +97,7 @@ namespace BZROpenShim::Hooks
         namespace Policy = RtsCommandsPolicy;
 
         using FnGetObj = void*(__cdecl*)(uint32_t handle);
+        using FnGivePower = bool(__thiscall*)(void*, void*);
         using FnGetHandle = uint32_t(__thiscall*)(void* obj);
         using FnCanCommand = bool(__thiscall*)(void* obj);
         using FnExecuteMode = bool(__thiscall*)(void* obj, int mode);
@@ -354,6 +355,10 @@ namespace BZROpenShim::Hooks
         uint32_t g_TowerPowerTestAddr = 0; // guard only: pins kTowerPowerSourceOffset
 
         FnGetObj g_FnGetObj = nullptr;
+        uint32_t g_HealthGivePowerAddr = 0;
+        uint32_t g_AmmoGivePowerAddr = 0;
+        FnGivePower g_FnHealthGivePower = nullptr;
+        FnGivePower g_FnAmmoGivePower = nullptr;
         FnIntersect g_FnIntersect = nullptr;
         FnGetSelected g_FnGetSelected = nullptr;
         FnDispatchMode g_FnDispatch = nullptr;
@@ -2822,6 +2827,20 @@ namespace BZROpenShim::Hooks
             return best;
         }
 
+        // Hand a parked pod's power to a deployed craft: Health/AmmoPowerup::
+        // GivePower(pod, craft) is the engine's own pickup callback (applies
+        // the repair/ammo, plays its sound and sets the pod's consumed flag).
+        bool TryGiveParkedPodToCraft(void* pod, void* craft, bool repair)
+        {
+            const FnGivePower give = repair ? g_FnHealthGivePower : g_FnAmmoGivePower;
+            if (!give || !pod || !craft)
+                return false;
+            bool applied = false;
+            __try { applied = give(pod, craft); }
+            __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+            return applied;
+        }
+
         void TryAutoResupplyUnit(void* obj, uint32_t handle, int level, int team, bool mayFlee, ULONGLONG now,
                                  bool hasArmory, const ServiceSite* sites, int siteCount)
         {
@@ -2979,16 +2998,32 @@ namespace BZROpenShim::Hooks
             {
                 if (deployed && havePos)
                 {
-                    // A pod parked on a deployed craft is never collected by
-                    // the engine (live 2026-12-16: five sat on one turret for
-                    // minutes), and re-requesting only piles more on it. One
-                    // matching pod parked within 6 m is enough to wait on;
-                    // if a pack-up or redeploy ever consumes it, the deficit
-                    // clears and the next pass re-arms.
+                    // A deployed craft cannot drive onto a pod (a landed pod
+                    // only applies on contact while moving: live 2026-12-16
+                    // five sat on one turret for minutes; live 2026-12-25 a
+                    // loaded save carried 134 uncollected repairkits while the
+                    // armory kept lobbing pods at deployed turret-tanks). A
+                    // matching pod parked within the stock 30 m pod-fetch
+                    // radius is handed to the craft with the engine's own
+                    // GivePower callback instead: it applies the repair or
+                    // ammo, plays its sound and consumes the pod. Only when
+                    // that cannot apply is one parked within 6 m waited on
+                    // (re-requesting would only pile more on it).
                     const bool wantRepairP = Policy::ResupplyHullDeficit(level, health, maxHealth);
                     double parkedD2 = -1.0;
                     void* const parked =
                         NearestLandedPod(team, wantRepairP ? "repairkit" : "ammopack", px, py, pz, parkedD2);
+                    if (parked != nullptr && parkedD2 <= Policy::kDeployedPodGiveRadiusSq &&
+                        TryGiveParkedPodToCraft(parked, obj, wantRepairP))
+                    {
+                        g_ResupplyCooldown.Note(handle, now);
+                        if (InterlockedDecrement(&g_ResupplyLogBudget) >= 0)
+                            Log(L"[RTS] auto resupply parked pod applied handle=0x%08X team=%d kind=%hs "
+                                L"dist=%.0f ammo=%d/%d hull=%.0f/%.0f\n",
+                                handle, team, wantRepairP ? "repair" : "reload", std::sqrt(parkedD2), ammo,
+                                maxAmmo, health, maxHealth);
+                        return;
+                    }
                     if (parked != nullptr && parkedD2 <= 36.0)
                     {
                         g_ResupplyCooldown.Note(handle, now);
@@ -4499,6 +4534,8 @@ namespace BZROpenShim::Hooks
                 { "GameObjectGetModeList", &g_GetModeListAddr },
                 { "InputEditModeFlag", &g_EditModeFlagAddr },
                 { "HudFadeCommandInputs", &g_CmdInputsBaseAddr },
+                { "HealthPowerupGivePower", &g_HealthGivePowerAddr },
+                { "AmmoPowerupGivePower", &g_AmmoGivePowerAddr },
             };
             if (!HookEngine::BindEngineRows("RTS commands", rows))
                 return false;
@@ -4509,6 +4546,8 @@ namespace BZROpenShim::Hooks
                 return false;
             }
             g_FnGetObj = reinterpret_cast<FnGetObj>(g_GetObjAddr);
+            g_FnHealthGivePower = reinterpret_cast<FnGivePower>(g_HealthGivePowerAddr);
+            g_FnAmmoGivePower = reinterpret_cast<FnGivePower>(g_AmmoGivePowerAddr);
             g_SharedReady = true;
             return true;
         }

@@ -775,6 +775,13 @@ namespace BZROpenShim
         // value, not shipped data (the stock ships no such number); the touch
         // collection itself stays the engine's own 30 m fallback.
         inline constexpr double kPodNearRadiusSq = 120.0 * 120.0;
+        // Deployed defense craft cannot drive onto a landed pod (stock pickup
+        // is contact while moving). The armory's pod is lobbed to the craft's
+        // position; the stock pod-fetch radius is 30 m (UnitProcess::DoRepair
+        // GetClosestObject 'RKIT' 0x41f00000), so a matching pod parked within
+        // that radius is handed to the deployed craft directly
+        // (Health/AmmoPowerup::GivePower) instead of piling up uncollected.
+        inline constexpr double kDeployedPodGiveRadiusSq = 30.0 * 30.0;
 
         // Airborne-person engagement (user, 2026-12-16 night: in the
         // Advanced skirmish mode Campaign Reimagined's aiCore rains sssold
