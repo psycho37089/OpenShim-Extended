@@ -323,6 +323,18 @@ Player and AI teams alike; every non-deployed unit may flee under fire
 ## Pathing awareness (1.1.0.180)
 
 
+**1.1.0.187 - AI constructor assist.** Construction rigs (`Family::ConstructionRig`)
+join the stall watch, AI teams only: rigs carry no ammo, so the resupply pass
+never stamped them; the stall loop now keeps their own move stamps, uses a
+shorter window (`kRigStallMs` 4 s), skips a busy rig (`+0x228 != 0`), and when
+the rig is stalled with no touching obstacle first yields a friendly idle
+mobile unit standing on the rig -> site line (`PathingAwarenessPolicy::InLane`,
+50 m ahead, footprint + clearance wide) before the usual detour / re-plan /
+resume. Reason: aiCore's ConstructorManager counts distance closed while a
+rig travels on a GO order and gives the build up after `constructor_stuck`
+(three fails, 120 s cool-down) - "constructor gave up on cbtowe" x9 in one
+run. Logs `[RTS] rig detour / rig lane yield / rig re-plan`.
+
 **1.1.0.186 - the player's manual move orders are never re-routed.** Layers 2
 and 3 (stall detour / re-plan / yield) skip movers on the human player's own
 team unless their current Go To is an order the shim issued itself (service
