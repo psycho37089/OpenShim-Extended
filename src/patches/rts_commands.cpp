@@ -4630,17 +4630,47 @@ namespace BZROpenShim::Hooks
                 Policy::Family family = Policy::Family::None;
                 if (!EvaluateAnyTeamUnit(obj, user, handle, family))
                     continue;
-                if (!Policy::AmmoTracksFamily(family))
+                // 1.1.0.187: AI construction rigs travel to their site on a GO
+                // order (aiCore TrySetCommand(GO) and the native AIP alike). A
+                // stalled rig makes its AI drop the build job
+                // ("constructor_stuck"), so rigs join the stall watch ("add
+                // more to it": the constructor assist). The player's team keeps
+                // the 1.1.0.186 rule below - manual orders are never re-routed.
+                const bool isRig = family == Policy::Family::ConstructionRig;
+                if (!Policy::AmmoTracksFamily(family) && !isRig)
                     continue;
                 int32_t deployState = 0;
-                if (ReadInt(reinterpret_cast<uintptr_t>(obj) + kCraftDeployState, deployState) &&
-                    deployState == kDeployed)
-                    continue;
+                if (ReadInt(reinterpret_cast<uintptr_t>(obj) + kCraftDeployState, deployState))
+                {
+                    // Craft: +0x228 is the deploy state (2 = deployed). Rig:
+                    // the same word is the busy flag (building / working).
+                    if (isRig)
+                    {
+                        if (deployState != 0)
+                            continue;
+                    }
+                    else if (deployState == kDeployed)
+                        continue;
+                }
                 int what = 0;
                 float dx = 0.0f, dz = 0.0f;
                 if (!ReadCurrentDest(obj, what, dx, dz) || what != kCmdGoToPosition)
                     continue;
                 UnitTrack& track = UnitTrackFor(handle);
+                float px = 0.0f, py = 0.0f, pz = 0.0f;
+                const bool havePos = SafeReadObjectPosition(obj, px, py, pz);
+                if (isRig && havePos)
+                {
+                    // Rigs carry no ammo, so the resupply pass never stamps
+                    // them: keep their own move stamp here.
+                    if (track.lastMoveMs == 0 ||
+                        PPath::DistSq(px, pz, track.lastX, track.lastZ) > Policy::kResupplyMoveEpsilonSq)
+                    {
+                        track.lastX = px;
+                        track.lastZ = pz;
+                        track.lastMoveMs = now;
+                    }
+                }
                 // 1.1.0.186: on the player's own team only the orders the shim
                 // issued (service walks) are re-routed; the player's manual
                 // move orders (what/who clicked) stay stock - no detour, no
@@ -4657,12 +4687,12 @@ namespace BZROpenShim::Hooks
                     if (!shimOrder)
                         continue;
                 }
-                if (!PPath::PathStalled(track.lastMoveMs, now))
+                if (!PPath::PathStalled(track.lastMoveMs, now,
+                                        isRig ? PPath::kRigStallMs : PPath::kPathStallMs))
                     continue;
                 if (PathResumeFor(handle) != nullptr)
                     continue; // already detouring; the resume pass owns it
-                float px = 0.0f, py = 0.0f, pz = 0.0f;
-                if (!SafeReadObjectPosition(obj, px, py, pz))
+                if (!havePos)
                     continue;
                 if (PPath::DistSq(px, pz, dx, dz) <= PPath::kArriveRadius * PPath::kArriveRadius)
                     continue; // practically on the spot
@@ -4687,6 +4717,28 @@ namespace BZROpenShim::Hooks
                 }
                 if (blocker < 0)
                 {
+                    // 1.1.0.187 rig lane: a friendly idle mobile unit standing on
+                    // the rig -> site line is in the way long before the rig
+                    // touches it; move it aside first.
+                    if (isRig)
+                    {
+                        bool laneYielded = false;
+                        for (int k = 0; k < set.count && !laneYielded; ++k)
+                        {
+                            const PPath::Obstacle& o = set.items[k];
+                            if (!PPath::InLane(px, pz, dx, dz, o.x, o.z, o.r + PPath::kCraftClearance,
+                                               PPath::kRigLaneAheadMax))
+                                continue;
+                            laneYielded = TryYieldBlocker(obj, user, px, pz, dx, dz, set, k, now);
+                        }
+                        if (laneYielded)
+                        {
+                            if (InterlockedDecrement(&g_PathAwareLogBudget) >= 0)
+                                Log(L"[RTS] rig lane yield handle=0x%08X -> dest(%.0f, %.0f)\n", handle,
+                                    static_cast<double>(dx), static_cast<double>(dz));
+                            continue;
+                        }
+                    }
                     // No obstacle at hand: the path itself is stale - re-issue
                     // the same destination so the engine re-plans it.
                     if (g_PathReplanCooldown.Ready(handle, now, kPathReplanCooldownMs))
@@ -4699,7 +4751,12 @@ namespace BZROpenShim::Hooks
                         {
                             g_PathReplanCooldown.Note(handle, now);
                             if (InterlockedDecrement(&g_PathAwareLogBudget) >= 0)
-                                Log(L"[RTS] path re-plan handle=0x%08X (stalled, no blocker)\n", handle);
+                            {
+                                if (isRig)
+                                    Log(L"[RTS] rig re-plan handle=0x%08X (stalled, no blocker)\n", handle);
+                                else
+                                    Log(L"[RTS] path re-plan handle=0x%08X (stalled, no blocker)\n", handle);
+                            }
                         }
                     }
                     continue;
@@ -4719,9 +4776,18 @@ namespace BZROpenShim::Hooks
                 g_PathDetourCooldown.Note(handle, now);
                 PathResumeSet(handle, dx, dz, now + PPath::kDetourResumeMs);
                 if (InterlockedDecrement(&g_PathAwareLogBudget) >= 0)
-                    Log(L"[RTS] path detour handle=0x%08X side=%d -> (%.0f, %.0f) then dest(%.0f, %.0f)%s\n", handle,
-                        usedSide, static_cast<double>(detour.x), static_cast<double>(detour.z),
-                        static_cast<double>(dx), static_cast<double>(dz), yielded ? L" (blocker yielded)" : L"");
+                {
+                    if (isRig)
+                        Log(L"[RTS] rig detour handle=0x%08X side=%d -> (%.0f, %.0f) then dest(%.0f, %.0f)%s\n",
+                            handle, usedSide, static_cast<double>(detour.x), static_cast<double>(detour.z),
+                            static_cast<double>(dx), static_cast<double>(dz),
+                            yielded ? L" (blocker yielded)" : L"");
+                    else
+                        Log(L"[RTS] path detour handle=0x%08X side=%d -> (%.0f, %.0f) then dest(%.0f, %.0f)%s\n",
+                            handle, usedSide, static_cast<double>(detour.x), static_cast<double>(detour.z),
+                            static_cast<double>(dx), static_cast<double>(dz),
+                            yielded ? L" (blocker yielded)" : L"");
+                }
             }
         }
 

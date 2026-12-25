@@ -114,6 +114,21 @@ namespace
         Check(y3.x == 5.0f + kYieldAhead && y3.z == 5.0f + kYieldSide, "same spot pushes along the default direction");
     }
 
+    void TestRigLane()
+    {
+        // Lane east from (0,0) to (100,0), corridor 12 m wide, 50 m ahead max.
+        Check(InLane(0.0f, 0.0f, 100.0f, 0.0f, 20.0f, 0.0f, 12.0f, 50.0f), "on the lane ahead is in the lane");
+        Check(InLane(0.0f, 0.0f, 100.0f, 0.0f, 20.0f, 11.0f, 12.0f, 50.0f), "near the lane edge is in the lane");
+        Check(!InLane(0.0f, 0.0f, 100.0f, 0.0f, 20.0f, 13.0f, 12.0f, 50.0f), "outside the corridor is not");
+        Check(!InLane(0.0f, 0.0f, 100.0f, 0.0f, -5.0f, 0.0f, 12.0f, 50.0f), "behind the unit is not in the lane");
+        Check(!InLane(0.0f, 0.0f, 100.0f, 0.0f, 60.0f, 0.0f, 12.0f, 50.0f), "beyond the look-ahead is not");
+        Check(InLane(0.0f, 0.0f, 30.0f, 0.0f, 25.0f, 0.0f, 12.0f, 50.0f), "a short lane ends at the destination");
+        Check(!InLane(0.0f, 0.0f, 30.0f, 0.0f, 35.0f, 0.0f, 12.0f, 50.0f), "past a short destination is not in the lane");
+        Check(!InLane(0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 12.0f, 50.0f), "no lane: nothing is in it");
+        Check(kRigStallMs < kPathStallMs, "rigs get a shorter stall window than craft");
+        Check(kRigLaneAheadMax > kCraftClearance, "the rig lane looks further than one clearance");
+    }
+
     void TestTiming()
     {
         Check(!PathStalled(0, 999999), "no motion sample yet: not stalled");
@@ -136,6 +151,7 @@ int main()
     TestApproachSlots();
     TestDetour();
     TestYield();
+    TestRigLane();
     TestTiming();
     return OpenShimTest::ExitCode();
 }

@@ -239,6 +239,38 @@ namespace BZROpenShim
             return false;
         }
 
+        // ---- Construction-rig travel assist (1.1.0.187) ----------------------
+        // AI construction rigs drive to their site on a GO order (aiCore and the
+        // native AIP alike). A rig stalled behind a unit, heap or building makes
+        // its AI drop the job ("constructor_stuck", then a long cool-down), so
+        // the stall watch covers rigs too, with a shorter window, and it also
+        // clears the lane ahead of the rig (yield).
+        inline constexpr unsigned long long kRigStallMs = 4000ull;
+        // How far ahead along the lane the rig looks for a blocker (m).
+        inline constexpr float kRigLaneAheadMax = 50.0f;
+
+        // True when (px, pz) lies inside the corridor of the unit -> destination
+        // lane: ahead of the unit (no further than aheadMax) and off the line by
+        // at most `extra` metres.
+        inline bool InLane(float ux, float uz, float tx, float tz, float px, float pz, float extra,
+                           float aheadMax)
+        {
+            const float dx = tx - ux;
+            const float dz = tz - uz;
+            const float len2 = dx * dx + dz * dz;
+            if (!(len2 > 1.0e-4f))
+                return false;
+            const float len = std::sqrt(len2);
+            const float ax = px - ux;
+            const float az = pz - uz;
+            const float along = (ax * dx + az * dz) / len;
+            const float limit = len < aheadMax ? len : aheadMax;
+            if (!(along > 0.0f) || along > limit)
+                return false;
+            const float across = std::fabs(ax * dz - az * dx) / len;
+            return across <= extra;
+        }
+
         // Layer 2 timing: the unit has not moved for the stall window.
         inline bool PathStalled(unsigned long long lastMoveMs, unsigned long long now,
                                 unsigned long long windowMs = kPathStallMs)
