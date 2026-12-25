@@ -147,7 +147,7 @@ namespace BZROpenShim
             const char* apiName = dx11Path ? (dxvk ? "Vulkan (DXVK)" : "Direct3D 11 (system)") : "Direct3D 9";
 
             Log(L"[CRCOMPAT] audit: renderer.option=%hs renderer.profile.option=%hs api=%hs renderSystem=%hs "
-                L"profile.user=%hs profile.effective=%hs enhancedResources=%hs hdTerrain=%hs(asset=%s) "
+                L"profile.user=%hs profile.effective=%hs enhancedResources=%hs hdTerrain=%hs(asset=%hs) "
                 L"terrainTessellation=%hs globalCrAssets=%hs crScripts=%hs crRoot=\"%hs\"\n",
                 rendererOption.c_str(), renderProfileOption.c_str(), apiName, RenderSystemName(renderSystem),
                 ProfileAbiName(userProfile), ProfileAbiName(effectiveProfile), caps.enhancedResources ? "yes" : "no",
@@ -201,7 +201,7 @@ namespace BZROpenShim
                     std::filesystem::path(crRoot) / "cr_terrain_hd.json";
                 std::error_code error;
                 const bool manifestPresent = std::filesystem::exists(manifest, error) && !error;
-                Log(L"[CRCOMPAT] CR content: root=\"%hs\" hdTerrainManifest=%s\n", crRoot.c_str(),
+                Log(L"[CRCOMPAT] CR content: root=\"%hs\" hdTerrainManifest=%hs\n", crRoot.c_str(),
                     manifestPresent ? "present" : "missing");
             }
         }
