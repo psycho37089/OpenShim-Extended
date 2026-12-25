@@ -403,12 +403,16 @@ namespace BZROpenShim
 
         // Diagnostic modes (1.1.0.135): [Graphics] OgreSceneShaveMode in
         // openshim\openshim.ini selects which parts install, so the parts can be
-        // bisected without a rebuild: no-s3 (default) | full | no-s2 | no-s1 |
-        // no-probe | off. Read once at install.
-        // S3 (once-per-frame root gate) is OFF by default: with it active the
-        // shim's SKIRMISH screen builds its labels but draws no text (live
-        // bisect 2026-12-23: 1.1.0.129 fine, 1.1.0.130 S3 on textless, 1.1.0.135
-        // mode no-s3 text back). S1+S2 alone are clean.
+        // bisected without a rebuild: s3clean (default since 1.1.0.183) |
+        // full (blind S3) | no-s3 | no-s2 | no-s1 | no-probe | off. Read once
+        // at install.
+        // S3 history: the blind once-per-frame root gate (full) was OFF by
+        // default because it hid the shim SKIRMISH screen's label text (live
+        // bisect 2026-12-23: 1.1.0.129 fine, 1.1.0.130 S3 on textless). The
+        // 1.1.0.182 clean gate (s3clean) fixed it: live run 2026-12-25 text
+        // present; root-updates 1/frame, s3-skips 639 vs s3-dirty 213 in the
+        // shell (213 repeat passes really had pending updates that the blind
+        // gate would have deferred to the next frame). S1+S2 alone are clean.
         enum ShaveParts
         {
             kPartS1 = 1,
@@ -431,7 +435,7 @@ namespace BZROpenShim
                 path.resize(slash + 1);
             path += L"openshim\\openshim.ini";
             wchar_t value[32] = {};
-            GetPrivateProfileStringW(L"Graphics", L"OgreSceneShaveMode", L"no-s3", value, 31, path.c_str());
+            GetPrivateProfileStringW(L"Graphics", L"OgreSceneShaveMode", L"s3clean", value, 31, path.c_str());
             if (_wcsicmp(value, L"off") == 0)
                 return 0;
             if (_wcsicmp(value, L"full") == 0)
