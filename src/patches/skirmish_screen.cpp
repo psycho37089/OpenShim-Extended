@@ -920,7 +920,9 @@ namespace BZROpenShim
                 case RowAi4Mode: s.ai4Mode = Wrap(s.ai4Mode, step, kModeCount); break;
                 case RowScrap: s.scrap = Wrap(s.scrap, step, static_cast<int>(s.scraps.size())); break;
                 case RowShare: s.share = 1 - s.share; break;
-                case RowAiDelay: s.aiDelay = s.aiDelay >= 120 ? 0 : s.aiDelay + 10; break;
+                // 1.1.0.184: both arrows cycle the 13 values (Off, 10 .. 120 s) like every
+                // other row; the old code ignored `step` and only ever added 10.
+                case RowAiDelay: s.aiDelay = Wrap(s.aiDelay / 10, step, 13) * 10; break;
                 case RowShip: s.ship = Wrap(s.ship, step, static_cast<int>(s.ships.size()) + 1); break;
                 }
                 RefreshRow(R);
