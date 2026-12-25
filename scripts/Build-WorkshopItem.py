@@ -175,26 +175,16 @@ The OpenShim engine patch suite (build 1.1.0.167, upstream v1.0.0.90 base); ever
 
 [b]New in 1.1.0.167[/b]
 [list]
-[*][b]The AI grows[/b] — factories first (up to 6, free geysers map-wide), armories 2, silos at the scrap cap (6), barracks at the pilot cap (6), stronger over time.
-[*][b]Scavengers survive by default[/b] — smart pathing, threat avoidance and stuck escape for every team.
+[*][b]More AIs in skirmish[/b] — Second, Third and Fourth AI rows follow the map's spawn count; each AI has its own mode, difficulty and faction.
+[*][b]Teams and allies[/b] — Your team row; any AI on your team number is your ally, other teams fight you; Share resources pools scrap and pilots across the team.
+[*][b]AI build delay[/b] — new SKIRMISH row: AIs wait 10-120 s between builds (Off by default) — your team is never delayed.
+[*][b]Spawn fixes[/b] — a slow map load no longer skips the Recyclers; you start beside your own Recycler; a mission with only allies never auto-completes.
+[*][b]Scrap reserved[/b] — picking a structure reserves its cost from the pool and returns it when you cancel.
+[*][b]Scavengers go around[/b] — a wedged scavenger steers a waypoint around a gap its hull does not fit.
+[*][b]AI fixes[/b] — allies are no longer counted as enemy contacts; free geysers counted at 60 m so expansion runs; scavengers survive by default.
 [*][b]SKIRMISH screen text fixed[/b] — the 1.1.0.130 scene-graph gate that hid the words is off again.
-[*][b]Map info in skirmish[/b] — WORLD, SIZE, POWERUPS, GEYSERS, SCRAP and SPAWNS under the map picture; HULL, AMMO and weapons beside the ship preview.
-[*][b]Extra Factories, Armories and Constructors[/b] — producer slots past the four; rows show [b]1/3[/b], ALT cycles.
-[*][b]Vulkan (DXVK) rendering[/b] — a [b]Renderer[/b] option (OpenShim → Video); experimental: shell menus less stable, missions fine; switching back parks the files (restart needed).
-[*][b]Place anywhere[/b] — the preview builds on ground that used to be red.
-[*][b]Power means power[/b] — no deploying outside a plant's range; coverage 1.5× stock.
-[*][b]Falling enemies get shot at[/b] — armed units engage falling pilots and paratroopers.
-[*][b]Howitzers fire by themselves[/b] — a deployed howitzer shells enemies in range.
-[*][b]Hunting units keep hunting[/b] — after a fight, a trip or a blocked path they return to the hunt.
-[*][b]Smarter resupply[/b] — units grab nearby landed pods (120 m) before calling new ones.
-[*][b]Producers everywhere[/b] — category keys reach the off-page copies; ALT steps to the next one.
-[*][b]Pilots keep fighting[/b] — an idle pilot keeps attacking what is in reach, then walks home when dry.
-[*][b]Satellite box-drag across pages[/b] — a dragged box selects beyond the visible page.
-[*][b]A load guard[/b] — names runaway spawners in the log before the frame melts.
-[*][b]Hunt for APCs[/b] — a 7th APC order hunts enemy buildings and units anywhere on the map.
-[*][b]Turrets stay put[/b] — deployed guns no longer chase falling pilots off their ground.
-[*][b]Wreckers answered[/b] — idle units of every team, yours and the AI's, move on an incoming Day Wrecker.
-[*][b]Armories all serve[/b] — repair and reload pods launch from the nearest armory of a unit's team.
+[*][b]Map and ship info in skirmish[/b] — WORLD, SIZE, POWERUPS, GEYSERS, SCRAP and SPAWNS under the map; HULL, AMMO and weapons beside the ship.
+[*][b]Mod materials at boot[/b] — pressing SKIRMISH no longer hangs re-parsing Campaign Reimagined's materials.
 [/list]
 
 [b]What this adds[/b]
