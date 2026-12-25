@@ -262,8 +262,9 @@ Player and AI teams alike; every non-deployed unit may flee under fire
   unit. No stock unit self-issues the order; only a player menu pick does.
   Everything after the order is stock, including the no-Armory fallback
   (a unit drives to an `'RKIT'` pod within 30 m).
-- **Thresholds.** Level 1: reload when ammo is empty, repair under 25% hull.
-  2: ammo under 25% / hull under 50%. 3: ammo under 50% / hull under 75%.
+- **Thresholds.** Reload and repair share the ladder: level 1 under 25 %
+  (ammo and hull), 2 under 50 % / 50 %, 3 under 75 % / 75 %. Ammo 0 always
+  counts as a reload deficit.
   Repair wins when both apply; the pass re-runs after the service.
 - **Rules.** Runs in the alerts' 250 ms pass (the same object snapshot).
   Eligible: an own armed unit (Combat, TurretTank, Howitzer, Minelayer) with

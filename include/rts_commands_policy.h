@@ -683,7 +683,8 @@ namespace BZROpenShim
         // team's Armory (team slot 3) to launch a pod - apammo (500 ammo) or
         // aprepa (1000 hull), 1 scrap each - and the pod is catapulted to the
         // unit. No stock unit self-issues the order; only a player menu pick
-        // does. Level 1 fires reload only when ammo is empty.
+        // does. The reload ladder matches the repair ladder (25/50/75 %);
+        // ammo 0 always counts as a reload deficit.
         constexpr int kAutoResupplyLevels = 4;
 
         inline int ClampAutoResupplyLevel(int value)
@@ -693,7 +694,7 @@ namespace BZROpenShim
 
         inline int AutoReloadPercent(int level)
         {
-            static const int kPct[kAutoResupplyLevels] = { 0, 0, 25, 50 };
+            static const int kPct[kAutoResupplyLevels] = { 0, 25, 50, 75 };
             return kPct[ClampAutoResupplyLevel(level)];
         }
 

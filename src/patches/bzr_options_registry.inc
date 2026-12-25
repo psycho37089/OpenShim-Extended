@@ -74,8 +74,8 @@ static const char* const kShimSettingsHdrBloomLabels[] = { "Off", "20%", "35%", 
 static const char* const kShimSettingsRtsHoldValues[] = { "2", "1", "0" };
 static const char* const kShimSettingsRtsHoldLabels[] = { "Key + Shift Menu", "Key Only", "Off" };
 static const char* const kShimSettingsRtsAutoResupplyValues[] = { "3", "2", "1", "0" };
-static const char* const kShimSettingsRtsAutoResupplyLabels[] = { "Ammo 50%, Hull 75%", "Ammo 25%, Hull 50%",
-                                                                  "Ammo 0, Hull 25%", "Off" };
+static const char* const kShimSettingsRtsAutoResupplyLabels[] = { "Ammo 75%, Hull 75%", "Ammo 50%, Hull 50%",
+                                                                  "Ammo 25%, Hull 25%", "Off" };
 static const char* const kShimSettingsSquadFormationsValues[] = { "0", "1", "2", "3", "4", "5" };
 static const char* const kShimSettingsSquadFormationsLabels[] = { "Off", "Wedge", "Line", "Box", "Column", "Echelon" };
 // Destruction Chunks: one row over three keys. Each index is a combination
@@ -1041,8 +1041,9 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       kShimSettingsRtsAutoResupplyValues, kShimSettingsRtsAutoResupplyLabels, 4, 3,
       ShimSettingApplyGroup::GlobalImprovement,
       "Idle depleted units automatically get Get Repair / Get Reload and their Armory "
-      "launches a pod to each one - player and AI units alike. 3 = reload below 50%, repair "
-      "below 75%; 2 = below 25% / 50%; 1 = reload when empty, repair below 25%; 0 = off. "
+      "launches a pod to each one - player and AI units alike. 3 = reload below 75%, repair "
+      "below 75%; 2 = reload below 50%, repair below 50%; 1 = reload below 25%, repair below "
+      "25%; 0 = off. A unit at 0 ammo always counts as dry. "
       "Single player only." },
     { "Area Select", "Gameplay", "RtsAreaSelect", nullptr, 0,
       kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
