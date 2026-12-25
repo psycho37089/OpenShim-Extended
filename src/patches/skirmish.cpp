@@ -1952,6 +1952,16 @@ namespace BZROpenShim
                 for (int s = 0; s < Config::kExtraAiSlots; ++s)
                     if (g_ExtraActive[s] && ExtraEnemy(s))
                         enemyProducers += extraProducers[s];
+                // 1.1.0.162 (user): with no enemy team at all (only allies on
+                // the player's team - watching an ally build) the mission must
+                // not complete by itself: there is no enemy to destroy. It only
+                // ends once a real enemy exists and its producers are gone.
+                bool anyEnemyConfigured = g_Config.aiGroup != g_Config.playerGroup;
+                for (int s = 0; s < Config::kExtraAiSlots; ++s)
+                    if (ExtraOn(s) && g_Config.extra[s].group != g_Config.playerGroup)
+                        anyEnemyConfigured = true;
+                if (!anyEnemyConfigured)
+                    return;
                 if (playerProducers > 0 && enemyProducers > 0)
                     return;
                 const bool won = enemyProducers == 0 && playerProducers > 0;
