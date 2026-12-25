@@ -4476,6 +4476,21 @@ namespace BZROpenShim::Hooks
                     if (!ReadInt(reinterpret_cast<uintptr_t>(other) + kGameObjectActualTeamOffset, team) ||
                         team < 1 || team == ownTeam)
                         continue;
+                    // Team numbers are not sides: an allied team (same-team-bitmask
+                    // allies in a 2v2, or Team::dwAllies) must not be raided.
+                    if (g_FnIsAlly == nullptr)
+                        continue;
+                    bool raidAlly = true;
+                    __try
+                    {
+                        raidAlly = g_FnIsAlly(obj, other) != 0;
+                    }
+                    __except (EXCEPTION_EXECUTE_HANDLER)
+                    {
+                        continue;
+                    }
+                    if (raidAlly)
+                        continue;
                     const uintptr_t vtable =
                         reinterpret_cast<uintptr_t>(ReadPtr(reinterpret_cast<uintptr_t>(other)));
                     RttiNameBuffer otherName;
