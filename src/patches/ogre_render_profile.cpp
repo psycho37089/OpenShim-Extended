@@ -186,6 +186,13 @@ namespace BZROpenShim::RenderProfiles
                 out = RendererBackend::DX11;
                 return true;
             }
+            if (EqualsNoCase(text, "vulkan") || EqualsNoCase(text, "dxvk"))
+            {
+                // Same mapping as the startup backend seam: Vulkan (DXVK) runs
+                // the game's DirectX 11 render system through DXVK.
+                out = RendererBackend::DX11;
+                return true;
+            }
             return false;
         }
 

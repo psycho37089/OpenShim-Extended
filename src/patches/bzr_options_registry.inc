@@ -420,11 +420,11 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
     { "Renderer", "Graphics", "Renderer", nullptr, 0,
       kShimSettingsRendererValues, kShimSettingsRendererLabels, 4, 0,
       ShimSettingApplyGroup::RestartRequired,
-      "Graphics API the game starts on. Auto keeps the game's last choice. The Enhanced profile and the DX11 rows need DirectX 11. Vulkan (DXVK) runs DirectX 11 through the DXVK translation layer - it needs the DXVK files in the game folder (shipped as *.dxvk-off) and the Steam in-game overlay switched OFF for this game. Restart required." },
+      "Graphics API the game starts on. Auto keeps the game's last choice. Vulkan (DXVK) runs the game's DirectX 11 render system through the DXVK translation layer (needs the DXVK files in the game folder, shipped as *.dxvk-off, and the Steam in-game overlay switched OFF for this game). The Enhanced profile and the DX11 rows work on DirectX 11 and on Vulkan (DXVK) alike. Restart required." },
     { "Render Profile", "Graphics", "RenderProfile", nullptr, 0,
       kShimSettingsRenderProfileValues, kShimSettingsRenderProfileValues, 3, 2,
       ShimSettingApplyGroup::RenderProfile,
-      "Visual rendering policy: Redux (stock baseline), Enhanced, or Retro. Applies live." },
+      "Visual rendering policy: Redux (stock baseline), Enhanced, or Retro. Applies live. Enhanced needs the DirectX 11 render system; Vulkan (DXVK) serves it too, so Campaign Reimagined's terrain, liquid and weather effects work there as well." },
     // [DX11Enhanced] is the experimental DX11 pipeline. Both rows fail
     // closed when the key is absent, which is what keeps an install
     // that never opted into this ini on the stock path; the shipped

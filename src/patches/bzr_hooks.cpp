@@ -1832,6 +1832,7 @@ namespace BZROpenShim
 		InstallSkirmishScreenIfPossible();
 		InstallLoadScreenListIfPossible();
 		InstallSaveScreenSlotsIfPossible();
+		ReportCrCompatAuditIfReady();
 		InstallThumbnailBmpGuardIfPossible();
 		InstallSplinterUndeadFixIfPossible();
 		InstallTugCargoPostLoadFixIfPossible();
@@ -1905,6 +1906,8 @@ namespace BZROpenShim
         RunRtsBuildQueue();
         // Skirmish (issue #1227): spawns Recyclers, sets the AIP, ends the mission.
         Skirmish::RunDeferred();
+        // Campaign Reimagined remaster audit (logs once when the renderer is settled).
+        ReportCrCompatAuditIfReady();
     }
 
     void __fastcall LegacyWorldUpdateRenderQueueHook(void* thisPtr, void* /*edx*/, void* renderQueue)
