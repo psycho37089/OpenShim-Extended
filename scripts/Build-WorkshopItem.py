@@ -173,6 +173,15 @@ DESCRIPTION_TEXT = r"""[b]OpenShim — extended caps, regeneration, and an AI th
 
 The OpenShim engine patch suite (build 1.1.0.173, upstream v1.0.0.90 base); every switch lives on the [b]Options → OpenShim Features[/b] page.
 
+[b]New in 1.1.0.173[/b]
+[list]
+[*][b]Save list[/b] — Load Saved Game lists every save in Save\: AutoSave pinned to the first slot, QuickSave, any gameN (even above 10).
+[*][b]Scroll and delete[/b] — scroll down past the last save into empty rows; DELETE beside each save (click twice to confirm).
+[*][b]Save into empty slots[/b] — the Save Game screen's 10 slots scroll too: empty slots past slot 10 save as game11.sav and up (up to 127).
+[*][b]Crash-proof loading[/b] — a save that faults mid-load is skipped instead of crashing the game.
+[*][b]Includes 1.1.0.168–1.1.0.172[/b] — scene-graph shave counters and the save-screen fixes.
+[/list]
+
 [b]New in 1.1.0.167[/b]
 [list]
 [*][b]More AIs in skirmish[/b] — Second, Third and Fourth AI rows follow the map's spawn count; each AI has its own mode, difficulty and faction.
