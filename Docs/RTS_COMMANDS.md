@@ -322,6 +322,15 @@ Player and AI teams alike; every non-deployed unit may flee under fire
 
 ## Pathing awareness (1.1.0.180)
 
+
+**1.1.0.186 - the player's manual move orders are never re-routed.** Layers 2
+and 3 (stall detour / re-plan / yield) skip movers on the human player's own
+team unless their current Go To is an order the shim issued itself (service
+walks - auto resupply, retreat, pod walk, scrap nudge - marked on the unit's
+track in `SafeSetCommandWhere`), and a unit on the player's team is never
+yielded aside. Units the player places next to each other therefore stay where
+placed, like the original game; AI teams keep every layer.
+
 The stock planner (AiPath over the static terrain cell grid, blocked = cell
 materials 5/6; `FindPlan` returns a straight `BAD_PATH` line when it fails) is
 blind to buildings, craft and heaps, so units drive into pinches and wedge.
