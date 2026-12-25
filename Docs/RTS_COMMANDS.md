@@ -319,6 +319,47 @@ Player and AI teams alike; every non-deployed unit may flee under fire
     live evidence is that such a pod is never collected, and re-requesting
     only piled pods on it; log `[RTS] auto resupply waiting on parked pod`.
 
+
+## Pathing awareness (1.1.0.180)
+
+The stock planner (AiPath over the static terrain cell grid, blocked = cell
+materials 5/6; `FindPlan` returns a straight `BAD_PATH` line when it fails) is
+blind to buildings, craft and heaps, so units drive into pinches and wedge.
+OpenShim adds four layers on its own 250 ms snapshot (`rts_commands.cpp`,
+rules in `include/pathing_awareness_policy.h`, tested in
+`tests/pathing_awareness_policy_tests.cpp`; kill switch
+`OPENSHIM_DISABLE_PATH_AWARENESS`; SP only, rides the Auto Resupply pass'
+move/fire stamps):
+
+1. **"Fits?" clearance probe + approach slots.** Obstacles are built from the
+   snapshot (classLabel -> footprint: recycler 48 m, factory 42, armory 38,
+   construction rig 34, barracks 32, power plant / silos / depots 28, comm 24,
+   gun towers / turret tanks / howitzers / minelayers 18, other craft 12 m;
+   scrap, pods, geysers, spawn markers never block). A shim-issued destination
+   is used as-is when it is clear AND the engine's own `FindPlanForObject`
+   returns a non-BAD_PATH plan; otherwise up to 6 ring slots around it (16 per
+   ring, first ring at footprint + hull clearance + margin, wider second ring)
+   are ranked by distance to the unit and the first plan-valid clear one is
+   used. Applied to resupply retreat walks (approach a building's open side),
+   pod-walk spots (stacked pods / turret roofs) and the scrap-pile nudge.
+2. **Sidestep unstick + resume.** A Go To order (what 3) that has not moved
+   for 6 s and has an obstacle touching the unit gets one sidestep waypoint
+   (`ChooseDetour`: perpendicular 35 m, ahead min(len/2, 30) m, alternating
+   sides, clear side only); the original destination is stored and resumed
+   when the record goes idle again or after 15 s (`[RTS] path detour ...`,
+   `[RTS] path detour done ... -> resume dest`). No obstacle at hand means the
+   path is stale: the destination is re-issued (engine re-plan) every 12 s
+   (`[RTS] path re-plan`). Cooldown 8 s per unit.
+3. **Yield.** When the blocker is an idle, mobile, non-deployed friendly craft
+   (never the player's own craft, never enemy, never deployed), it is nudged
+   sideways out of the lane (`ChooseYieldPoint`: 30 m sideways + 8 m forward,
+   clear side; cooldown 15 s): `[RTS] yield handle=... aside (...) for mover`.
+4. **Target feasibility.** Plan validation is the same `FindPlanForObject` /
+   BAD_PATH probe the scavenger scoring already uses; it now gates every shim
+   chosen destination (layers 1 and 2). Scavengers additionally reject
+   BAD_PATH scrap targets and score by path length (`[SCAVPATH]`).
+
+
   - **Order resume** (user, 2026-12-16, player and AI alike): whenever an
     override replaces a unit's order (a retreat walk or a pod call), the
     pass remembers a TARGETED current order (ATTACK, FOLLOW, FORMATION,

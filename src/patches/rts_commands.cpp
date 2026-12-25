@@ -73,6 +73,7 @@
 #include "patcher.h"
 #include "quicksave.h"
 #include "quicksave_key_policy.h"
+#include "pathing_awareness_policy.h"
 #include "rts_commands_policy.h"
 #include "rts_markers.h"
 #include "rts_placement.h"
@@ -95,6 +96,7 @@ namespace BZROpenShim::Hooks
     namespace
     {
         namespace Policy = RtsCommandsPolicy;
+        namespace PPath = PathingAwarenessPolicy;
 
         using FnGetObj = void*(__cdecl*)(uint32_t handle);
         using FnGivePower = bool(__thiscall*)(void*, void*);
@@ -2673,6 +2675,7 @@ namespace BZROpenShim::Hooks
             float x;
             float y;
             float z;
+            float r; // footprint radius (m), for the approach-slot target
         };
 
         bool TeamHasServiceSite(int team, const ServiceSite* sites, int count, uint8_t kind)
@@ -2749,6 +2752,7 @@ namespace BZROpenShim::Hooks
             ULONGLONG lastFireMs;
             ULONGLONG underFireUntilMs;
             ULONGLONG drySinceMs;
+            int detourSide;     // last sidestep side (+1/-1) for the path layer
             int savedWhat;      // the targeted order an override pulled us off
             uint32_t savedWho;  // its target handle; 0 = nothing captured
             ULONGLONG savedSinceMs;
@@ -2849,6 +2853,305 @@ namespace BZROpenShim::Hooks
             __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
             return applied;
         }
+
+        // ---- pathing awareness (1.1.0.180) ------------------------------------
+        // Layers 1-4 of the "units see their surroundings" work; rules in
+        // include/pathing_awareness_policy.h. The stock planner (AiPath over
+        // the static terrain cell grid) is blind to buildings, craft and heaps:
+        // it hands back a straight BAD_PATH line and the unit wedges. The shim
+        // already owns the 250 ms object snapshot and the order calls, so:
+        //  1. destinations are clearance-checked & candidate slots are scored
+        //     with the engine's own plan (FindPlanForObject, BAD_PATH rejected);
+        //  2. a Go To order that stalls beside a blocker gets a sidestep
+        //     waypoint around it and the original destination is resumed;
+        //  3. an idle friendly unit sitting in another unit's lane is nudged
+        //     aside (yield);
+        //  4. target choice uses the same plan-validated candidates.
+        // Kill switch OPENSHIM_DISABLE_PATH_AWARENESS; SP only (the pass rides
+        // the alerts scan and the resupply pass' move stamps).
+        constexpr char kPathAwareKillSwitch[] = "OPENSHIM_DISABLE_PATH_AWARENESS";
+        // AiPath layout (rts_placement_policy.h: count +4, points +8): the
+        // path type sits at +0x10; 3 = BAD_PATH (ai_odf_tuning.cpp probe).
+        constexpr size_t kPlanTypeOffset = 0x10;
+        constexpr int kPlanBadType = 3;
+        constexpr ULONGLONG kPathDetourCooldownMs = 8000;
+        constexpr ULONGLONG kPathYieldCooldownMs = 15000;
+        constexpr ULONGLONG kPathReplanCooldownMs = 12000;
+        volatile long g_PathAwareLogBudget = 96;
+
+        uint32_t g_PathFindPlanAddr = 0;
+        uint32_t g_PathLengthAddr = 0;
+        uint32_t g_PathDeleteAddr = 0;
+        using FnPathFindPlan = void*(__cdecl*)(void* craft, float x, float z);
+        using FnPathLength = float(__thiscall*)(void* path);
+        using FnPathDelete = void*(__thiscall*)(void* path, uint32_t flags);
+        FnPathFindPlan g_FnPathFindPlan = nullptr;
+        FnPathLength g_FnPathLength = nullptr;
+        FnPathDelete g_FnPathDelete = nullptr;
+        bool g_PathProbeTried = false;
+
+        bool EnsurePathProbeBound()
+        {
+            if (g_FnPathFindPlan && g_FnPathLength && g_FnPathDelete)
+                return true;
+            if (g_PathProbeTried)
+                return false;
+            g_PathProbeTried = true;
+            const HookEngine::EngineRow rows[] = {
+                { "FindPlanForObject", &g_PathFindPlanAddr },
+                { "AiPathGetLength", &g_PathLengthAddr },
+                { "AiPathDelete", &g_PathDeleteAddr },
+            };
+            if (!HookEngine::BindEngineRows("RTS path awareness", rows))
+                return false;
+            g_FnPathFindPlan = reinterpret_cast<FnPathFindPlan>(g_PathFindPlanAddr);
+            g_FnPathLength = reinterpret_cast<FnPathLength>(g_PathLengthAddr);
+            g_FnPathDelete = reinterpret_cast<FnPathDelete>(g_PathDeleteAddr);
+            return g_FnPathFindPlan && g_FnPathLength && g_FnPathDelete;
+        }
+
+        struct PathObstacles
+        {
+            PPath::Obstacle items[192];
+            void* objs[192];
+            int count;
+        };
+
+        bool WorldLabel(void* obj, char* out, size_t outSize);
+
+        // Builds the obstacle set from the current object snapshot (buildings
+        // and craft, any team); `skipA`/`skipB` are left out (the mover and an
+        // optional target).
+        void BuildPathObstacles(void* skipA, void* skipB, PathObstacles& set)
+        {
+            set.count = 0;
+            for (size_t i = 0; i < g_ObjectScratchCount && set.count < 192; ++i)
+            {
+                void* const other = g_ObjectScratch[i];
+                if (!other || other == skipA || other == skipB)
+                    continue;
+                char label[24] = {};
+                if (!TryGetCraftClassLabel(other, label, sizeof(label)) && !WorldLabel(other, label, sizeof(label)))
+                    continue;
+                if (!PPath::IsBlockingLabel(label))
+                    continue;
+                const float r = PPath::FootprintRadius(label);
+                if (!(r > 0.0f))
+                    continue;
+                float ox = 0.0f, oy = 0.0f, oz = 0.0f;
+                if (!SafeReadObjectPosition(other, ox, oy, oz))
+                    continue;
+                set.items[set.count] = PPath::Obstacle{ ox, oz, r };
+                set.objs[set.count] = other;
+                ++set.count;
+            }
+        }
+
+        // Engine plan probe: valid (not BAD_PATH) plan to (x, z)? When the
+        // rows are unavailable the geometric checks still apply (answers true).
+        bool ProbeCraftPlan(void* craft, float x, float z, float& lengthOut)
+        {
+            lengthOut = 0.0f;
+            if (!EnsurePathProbeBound())
+                return true;
+            bool ok = false;
+            __try
+            {
+                void* const path = g_FnPathFindPlan(craft, x, z);
+                if (path)
+                {
+                    const int type = *reinterpret_cast<const int*>(static_cast<const uint8_t*>(path) + kPlanTypeOffset);
+                    if (type != kPlanBadType)
+                    {
+                        lengthOut = g_FnPathLength(path);
+                        ok = true;
+                    }
+                    g_FnPathDelete(path, 1);
+                }
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                ok = false;
+            }
+            return ok;
+        }
+
+        // Layer 1 + 4: the destination to order for `craft`. The wanted point
+        // is used when it stands clear and the engine plans to it; otherwise
+        // the nearest clear ring slot around it whose engine plan is valid
+        // (multiple scenarios, scored by distance to the unit). Falls back to
+        // the wanted point when nothing can be validated.
+        void ChooseOrderTarget(void* craft, float ux, float uz, float tx, float tz, float targetRadius,
+                               const PathObstacles& set, float& outX, float& outZ, bool& adjusted)
+        {
+            adjusted = false;
+            PPath::Candidate slots[6] = {};
+            const int n = PPath::RankApproachSlots(ux, uz, tx, tz, targetRadius, set.items, set.count, slots, 6);
+            float length = 0.0f;
+            if (PPath::TargetClear(tx, tz, set.items, set.count) && ProbeCraftPlan(craft, tx, tz, length))
+            {
+                outX = tx;
+                outZ = tz;
+                return;
+            }
+            for (int i = 0; i < n; ++i)
+            {
+                if (ProbeCraftPlan(craft, slots[i].x, slots[i].z, length))
+                {
+                    outX = slots[i].x;
+                    outZ = slots[i].z;
+                    adjusted = true;
+                    return;
+                }
+            }
+            if (n > 0)
+            {
+                outX = slots[0].x;
+                outZ = slots[0].z;
+                adjusted = true;
+                return;
+            }
+            outX = tx;
+            outZ = tz;
+        }
+
+        // Stored detour trips: the original destination of a unit given a
+        // sidestep waypoint, resumed when the record goes idle or the wait
+        // expires.
+        struct PathResumeEntry
+        {
+            uint32_t handle;
+            float x, z;
+            ULONGLONG untilMs;
+        };
+        PathResumeEntry g_PathResume[64] = {};
+        int g_PathResumeCount = 0;
+        ResupplyCooldown g_PathDetourCooldown;
+        ResupplyCooldown g_PathYieldCooldown;
+        ResupplyCooldown g_PathReplanCooldown;
+
+        PathResumeEntry* PathResumeFor(uint32_t handle)
+        {
+            for (int i = 0; i < g_PathResumeCount; ++i)
+                if (g_PathResume[i].handle == handle)
+                    return &g_PathResume[i];
+            return nullptr;
+        }
+
+        void PathResumeSet(uint32_t handle, float x, float z, ULONGLONG untilMs)
+        {
+            if (PathResumeEntry* const existing = PathResumeFor(handle))
+            {
+                existing->x = x;
+                existing->z = z;
+                existing->untilMs = untilMs;
+                return;
+            }
+            if (g_PathResumeCount >= 64)
+            {
+                std::memmove(&g_PathResume[1], &g_PathResume[0], sizeof(PathResumeEntry) * 63);
+                --g_PathResumeCount;
+            }
+            g_PathResume[g_PathResumeCount++] = PathResumeEntry{ handle, x, z, untilMs };
+        }
+
+        void PathResumeDrop(int index)
+        {
+            if (index < 0 || index >= g_PathResumeCount)
+                return;
+            std::memmove(&g_PathResume[index], &g_PathResume[index + 1],
+                         sizeof(PathResumeEntry) * static_cast<size_t>(g_PathResumeCount - index - 1));
+            --g_PathResumeCount;
+        }
+
+        // Layer 3: if the blocker at `index` is an idle, mobile, non-deployed
+        // friendly craft (never the player's own craft), nudge it sideways out
+        // of the lane with a Go To. Returns true when the yield order was sent.
+        bool TryYieldBlocker(void* mover, void* user, float ux, float uz, float tx, float tz,
+                             const PathObstacles& set, int index, ULONGLONG now)
+        {
+            if (index < 0 || index >= set.count)
+                return false;
+            void* const blocker = set.objs[index];
+            if (!blocker || blocker == mover || blocker == user)
+                return false;
+            char label[24] = {};
+            if (!TryGetCraftClassLabel(blocker, label, sizeof(label)) || !PPath::IsBlockingLabel(label))
+                return false;
+            int32_t blockerDeploy = 0;
+            if (ReadInt(reinterpret_cast<uintptr_t>(blocker) + kCraftDeployState, blockerDeploy) &&
+                blockerDeploy == kDeployed)
+                return false; // a deployed craft holds its ground
+            int moverTeam = 0, blockerTeam = 0;
+            if (!ReadInt(reinterpret_cast<uintptr_t>(mover) + kObjectTeamOffset, moverTeam) ||
+                !ReadInt(reinterpret_cast<uintptr_t>(blocker) + kObjectTeamOffset, blockerTeam) ||
+                moverTeam != blockerTeam)
+                return false; // only friendly units move aside
+            int cur = 0, pend = 0;
+            if (!ReadInt(reinterpret_cast<uintptr_t>(blocker) + kCurCmdWhatOffset, cur) ||
+                !ReadInt(reinterpret_cast<uintptr_t>(blocker) + RtsPlacement::kPendingRecordOffset +
+                             RtsPlacement::kRecordWhatOffset,
+                         pend))
+                return false;
+            if (!Policy::IsIdle(cur, pend))
+                return false; // only an idle unit yields
+            const uint32_t blockerHandle = SafeGetHandle(blocker);
+            if (blockerHandle == 0 || !g_PathYieldCooldown.Ready(blockerHandle, now, kPathYieldCooldownMs))
+                return false;
+            float bx = 0.0f, by = 0.0f, bz = 0.0f;
+            if (!SafeReadObjectPosition(blocker, bx, by, bz) || !EnsureSetCommandWhereBound())
+                return false;
+            PPath::Obstacle others[192];
+            int otherCount = 0;
+            for (int i = 0; i < set.count && otherCount < 192; ++i)
+                if (set.objs[i] != blocker)
+                    others[otherCount++] = set.items[i];
+            PPath::Candidate yield{};
+            int usedSide = 0;
+            if (!PPath::ChooseYieldPoint(ux, uz, bx, bz, 1, others, otherCount, yield, usedSide))
+                return false;
+            const float target[3] = { yield.x, by, yield.z };
+            if (!SafeSetCommandWhere(blocker, kCmdGoToPosition, target, 1u))
+                return false;
+            g_PathYieldCooldown.Note(blockerHandle, now);
+            if (InterlockedDecrement(&g_PathAwareLogBudget) >= 0)
+                Log(L"[RTS] yield handle=0x%08X aside (%.0f, %.0f) for mover 0x%08X\n", blockerHandle,
+                    static_cast<double>(yield.x), static_cast<double>(yield.z), SafeGetHandle(mover));
+            return true;
+        }
+
+        // Class label through the raw class pointer (+0xF8 -> class+0x18), for
+        // objects that are not craft-classed (scrap heaps).
+        bool WorldLabel(void* obj, char* out, size_t outSize)
+        {
+            if (out && outSize)
+                out[0] = '\0';
+            if (!obj || !out || outSize < 2)
+                return false;
+            __try
+            {
+                int cls = 0;
+                int labelPtr = 0;
+                if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + kGameObjectClassOffset, cls) || cls == 0 ||
+                    !ReadInt(static_cast<uintptr_t>(static_cast<uint32_t>(cls)) + 0x18, labelPtr) || labelPtr == 0)
+                    return false;
+                char buf[24] = {};
+                if (!ReadBytes(static_cast<uintptr_t>(static_cast<uint32_t>(labelPtr)), buf, 16))
+                    return false;
+                buf[15] = '\0';
+                for (size_t i = 0; i + 1 < outSize && buf[i]; ++i)
+                    out[i] = buf[i];
+                out[outSize - 1] = '\0';
+                return out[0] != '\0';
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                if (out && outSize)
+                    out[0] = '\0';
+                return false;
+            }
+        }
+
 
         void TryAutoResupplyUnit(void* obj, uint32_t handle, int level, int team, bool mayFlee, ULONGLONG now,
                                  bool hasArmory, const ServiceSite* sites, int siteCount)
@@ -3130,8 +3433,15 @@ namespace BZROpenShim::Hooks
                     return;
                 CaptureOrderForResume(obj, track, now);
                 // Walk to the pod's ground spot (the unit's own height), never
-                // to the top of a stack.
-                const float target[3] = { podX, py, podZ };
+                // to the top of a stack; if that spot sits inside a turret or
+                // a building footprint, take the nearest open side instead.
+                PathObstacles set;
+                BuildPathObstacles(obj, nullptr, set);
+                float rx = podX;
+                float rz = podZ;
+                bool adjusted = false;
+                ChooseOrderTarget(obj, px, pz, podX, podZ, 4.0f, set, rx, rz, adjusted);
+                const float target[3] = { rx, py, rz };
                 if (!SafeSetCommandWhere(obj, kCmdGoToPosition, target, 1u))
                     return;
                 g_ResupplyCooldown.Note(handle, now);
@@ -3151,7 +3461,15 @@ namespace BZROpenShim::Hooks
             if (!site)
                 return;
             CaptureOrderForResume(obj, track, now);
-            const float target[3] = { site->x, site->y, site->z };
+            // Layer 1: walk to an open approach side of the building, not
+            // into its footprint (the hull does not fit through it).
+            PathObstacles set;
+            BuildPathObstacles(obj, nullptr, set);
+            float rx = site->x;
+            float rz = site->z;
+            bool adjusted = false;
+            ChooseOrderTarget(obj, px, pz, site->x, site->z, site->r, set, rx, rz, adjusted);
+            const float target[3] = { rx, site->y, rz };
             if (!SafeSetCommandWhere(obj, kCmdGoToPosition, target, 1u))
                 return;
             g_ResupplyCooldown.Note(handle, now);
@@ -3196,7 +3514,8 @@ namespace BZROpenShim::Hooks
                         continue;
                     armoryTeams |= 1u << team;
                     if (siteCount < kMaxServiceSites && SafeReadObjectPosition(obj, ax, ay, az))
-                        sites[siteCount++] = ServiceSite{ static_cast<uint8_t>(team), kSiteArmory, ax, ay, az };
+                        sites[siteCount++] = ServiceSite{ static_cast<uint8_t>(team), kSiteArmory, ax, ay, az,
+                                                         PPath::FootprintRadius(label) };
                     continue;
                 }
                 uint8_t kinds = 0;
@@ -3215,7 +3534,7 @@ namespace BZROpenShim::Hooks
                 if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + kObjectTeamOffset, team) || team < 1 || team >= 32 ||
                     !SafeReadObjectPosition(obj, x, y, z))
                     continue;
-                sites[siteCount++] = ServiceSite{ static_cast<uint8_t>(team), kinds, x, y, z };
+                sites[siteCount++] = ServiceSite{ static_cast<uint8_t>(team), kinds, x, y, z, PPath::FootprintRadius(label) };
             }
             if (armoryTeams == 0 && siteCount == 0)
                 return;
@@ -3780,38 +4099,6 @@ namespace BZROpenShim::Hooks
             g_HuntMarks[g_HuntMarkCount++] = { handle, hunting };
         }
 
-        // Class label through the raw class pointer (+0xF8 -> class+0x18), for
-        // objects that are not craft-classed (scrap heaps).
-        bool WorldLabel(void* obj, char* out, size_t outSize)
-        {
-            if (out && outSize)
-                out[0] = '\0';
-            if (!obj || !out || outSize < 2)
-                return false;
-            __try
-            {
-                int cls = 0;
-                int labelPtr = 0;
-                if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + kGameObjectClassOffset, cls) || cls == 0 ||
-                    !ReadInt(static_cast<uintptr_t>(static_cast<uint32_t>(cls)) + 0x18, labelPtr) || labelPtr == 0)
-                    return false;
-                char buf[24] = {};
-                if (!ReadBytes(static_cast<uintptr_t>(static_cast<uint32_t>(labelPtr)), buf, 16))
-                    return false;
-                buf[15] = '\0';
-                for (size_t i = 0; i + 1 < outSize && buf[i]; ++i)
-                    out[i] = buf[i];
-                out[outSize - 1] = '\0';
-                return out[0] != '\0';
-            }
-            __except (EXCEPTION_EXECUTE_HANDLER)
-            {
-                if (out && outSize)
-                    out[0] = '\0';
-                return false;
-            }
-        }
-
         void ScanHuntKeeper(size_t n, void* user, ULONGLONG now)
         {
             // Scrap field for the scrap-pile release rule (user 2026-12-25):
@@ -3897,7 +4184,13 @@ namespace BZROpenShim::Hooks
                                     dz = 1.0f;
                                     len = 1.0f;
                                 }
-                                const float target[3] = { ux + dx / len * 60.0f, uy, uz + dz / len * 60.0f };
+                                PathObstacles set;
+                                BuildPathObstacles(obj, nullptr, set);
+                                float awayX = ux + dx / len * 60.0f;
+                                float awayZ = uz + dz / len * 60.0f;
+                                bool adjusted = false;
+                                ChooseOrderTarget(obj, ux, uz, awayX, awayZ, 6.0f, set, awayX, awayZ, adjusted);
+                                const float target[3] = { awayX, uy, awayZ };
                                 if (EnsureSetCommandWhereBound() &&
                                     SafeSetCommandWhere(obj, kCmdGoToPosition, target, 1u))
                                 {
@@ -4218,6 +4511,156 @@ namespace BZROpenShim::Hooks
             }
         }
 
+        // Reads the current command record's destination (last AiPath point).
+        // `what` is filled whenever the record's what is readable.
+        bool ReadCurrentDest(void* obj, int& what, float& x, float& z)
+        {
+            what = 0;
+            const auto reader = [](uintptr_t address, void* out, size_t size) -> bool
+            {
+                return ReadBytes(address, out, size);
+            };
+            return RtsPlacement::CommandDestination(reader, reinterpret_cast<uintptr_t>(obj),
+                                                    RtsPlacement::kCurrentRecordOffset, what, x, z);
+        }
+
+        // Layer 2 + 3: resume stored detours, watch Go To orders for stalls,
+        // sidestep around the blocker, move an idle friendly blocker aside.
+        // Runs on the alerts scan while Auto Resupply is on (its pass keeps the
+        // per-handle move stamps fresh); every team, every AI mode.
+        void ScanPathAwareness(size_t n, void* user, ULONGLONG now)
+        {
+            if (GetEnvironmentVariableA(kPathAwareKillSwitch, nullptr, 0) != 0)
+                return;
+            // 1) Resume stored detour trips.
+            for (int i = g_PathResumeCount - 1; i >= 0; --i)
+            {
+                const PathResumeEntry e = g_PathResume[i];
+                void* const obj = SafeGetObj(e.handle);
+                if (!obj)
+                {
+                    PathResumeDrop(i);
+                    continue;
+                }
+                int what = 0;
+                float cx = 0.0f, cz = 0.0f;
+                const bool hasDest = ReadCurrentDest(obj, what, cx, cz);
+                const bool idleNow = what <= RtsPlacement::kCmdStop;
+                if (!idleNow && !PPath::DetourWaitExpired(e.untilMs, now))
+                    continue; // still on the waypoint (or a queued order will run)
+                if (!idleNow && hasDest && what == kCmdGoToPosition &&
+                    PPath::DistSq(cx, cz, e.x, e.z) <= 9.0f)
+                {
+                    PathResumeDrop(i); // already heading to the original spot again
+                    continue;
+                }
+                bool issued = false;
+                if (idleNow || PPath::DetourWaitExpired(e.untilMs, now))
+                {
+                    float px = 0.0f, py = 0.0f, pz = 0.0f;
+                    if (SafeReadObjectPosition(obj, px, py, pz) && EnsureSetCommandWhereBound())
+                    {
+                        PathObstacles set;
+                        BuildPathObstacles(obj, nullptr, set);
+                        float rx = e.x, rz = e.z;
+                        bool adjusted = false;
+                        ChooseOrderTarget(obj, px, pz, e.x, e.z, 6.0f, set, rx, rz, adjusted);
+                        const float target[3] = { rx, py, rz };
+                        issued = SafeSetCommandWhere(obj, kCmdGoToPosition, target, 1u);
+                    }
+                }
+                if (issued && InterlockedDecrement(&g_PathAwareLogBudget) >= 0)
+                    Log(L"[RTS] path detour done handle=0x%08X -> resume dest(%.0f, %.0f)\n", e.handle,
+                        static_cast<double>(e.x), static_cast<double>(e.z));
+                PathResumeDrop(i);
+            }
+            // 2) Stall watch on Go To orders across all teams.
+            for (size_t i = 0; i < n; ++i)
+            {
+                void* const obj = g_ObjectScratch[i];
+                uint32_t handle = 0;
+                Policy::Family family = Policy::Family::None;
+                if (!EvaluateAnyTeamUnit(obj, user, handle, family))
+                    continue;
+                if (!Policy::AmmoTracksFamily(family))
+                    continue;
+                int32_t deployState = 0;
+                if (ReadInt(reinterpret_cast<uintptr_t>(obj) + kCraftDeployState, deployState) &&
+                    deployState == kDeployed)
+                    continue;
+                int what = 0;
+                float dx = 0.0f, dz = 0.0f;
+                if (!ReadCurrentDest(obj, what, dx, dz) || what != kCmdGoToPosition)
+                    continue;
+                UnitTrack& track = UnitTrackFor(handle);
+                if (!PPath::PathStalled(track.lastMoveMs, now))
+                    continue;
+                if (PathResumeFor(handle) != nullptr)
+                    continue; // already detouring; the resume pass owns it
+                float px = 0.0f, py = 0.0f, pz = 0.0f;
+                if (!SafeReadObjectPosition(obj, px, py, pz))
+                    continue;
+                if (PPath::DistSq(px, pz, dx, dz) <= PPath::kArriveRadius * PPath::kArriveRadius)
+                    continue; // practically on the spot
+                if (!EnsureSetCommandWhereBound())
+                    continue;
+                PathObstacles set;
+                BuildPathObstacles(obj, nullptr, set);
+                // The blocker: the nearest obstacle touching the unit.
+                int blocker = -1;
+                float bestGap = 0.0f;
+                for (int k = 0; k < set.count; ++k)
+                {
+                    const float gap = std::sqrt(PPath::DistSq(px, pz, set.items[k].x, set.items[k].z)) -
+                                      (set.items[k].r + PPath::kCraftClearance);
+                    if (gap > 6.0f)
+                        continue;
+                    if (blocker < 0 || gap < bestGap)
+                    {
+                        blocker = k;
+                        bestGap = gap;
+                    }
+                }
+                if (blocker < 0)
+                {
+                    // No obstacle at hand: the path itself is stale - re-issue
+                    // the same destination so the engine re-plans it.
+                    if (g_PathReplanCooldown.Ready(handle, now, kPathReplanCooldownMs))
+                    {
+                        float rx = dx, rz = dz;
+                        bool adjusted = false;
+                        ChooseOrderTarget(obj, px, pz, dx, dz, 6.0f, set, rx, rz, adjusted);
+                        const float target[3] = { rx, py, rz };
+                        if (SafeSetCommandWhere(obj, kCmdGoToPosition, target, 1u))
+                        {
+                            g_PathReplanCooldown.Note(handle, now);
+                            if (InterlockedDecrement(&g_PathAwareLogBudget) >= 0)
+                                Log(L"[RTS] path re-plan handle=0x%08X (stalled, no blocker)\n", handle);
+                        }
+                    }
+                    continue;
+                }
+                if (!g_PathDetourCooldown.Ready(handle, now, kPathDetourCooldownMs))
+                    continue;
+                PPath::Candidate detour{};
+                int usedSide = 0;
+                const int firstSide = PPath::NextSide(track.detourSide);
+                if (!PPath::ChooseDetour(px, pz, dx, dz, firstSide, set.items, set.count, detour, usedSide))
+                    continue;
+                const bool yielded = TryYieldBlocker(obj, user, px, pz, dx, dz, set, blocker, now);
+                const float target[3] = { detour.x, py, detour.z };
+                if (!SafeSetCommandWhere(obj, kCmdGoToPosition, target, 1u))
+                    continue;
+                track.detourSide = usedSide;
+                g_PathDetourCooldown.Note(handle, now);
+                PathResumeSet(handle, dx, dz, now + PPath::kDetourResumeMs);
+                if (InterlockedDecrement(&g_PathAwareLogBudget) >= 0)
+                    Log(L"[RTS] path detour handle=0x%08X side=%d -> (%.0f, %.0f) then dest(%.0f, %.0f)%s\n", handle,
+                        usedSide, static_cast<double>(detour.x), static_cast<double>(detour.z),
+                        static_cast<double>(dx), static_cast<double>(dz), yielded ? L" (blocker yielded)" : L"");
+            }
+        }
+
         void ScanIdleAlerts()
         {
             const bool idleOn = g_IdleAlertActive.load(std::memory_order_acquire);
@@ -4304,6 +4747,8 @@ namespace BZROpenShim::Hooks
                 ScanHuntBuildings(n, user, now);
             if (pilotOn)
                 ScanPilotBehavior(n, user, now);
+            if (resupplyOn)
+                ScanPathAwareness(n, user, now); // layers 1-4 ride the resupply move stamps
         }
 
         // The console's own number-key consumer, entered in place of
@@ -5548,7 +5993,13 @@ namespace BZROpenShim::Hooks
             if (g_AmmoResetPending.exchange(false))
                 g_AmmoTracker.Clear();
             if (g_ResupplyResetPending.exchange(false))
+            {
                 g_ResupplyCooldown.Clear();
+                g_PathResumeCount = 0;
+                g_PathDetourCooldown.Clear();
+                g_PathYieldCooldown.Clear();
+                g_PathReplanCooldown.Clear();
+            }
             if (g_ScrapResetPending.exchange(false))
                 g_ScrapDetector.Clear();
             if (g_FollowResetPending.exchange(false))
