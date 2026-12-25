@@ -369,7 +369,11 @@ namespace BZROpenShim
         inline constexpr int kExpansionMaxSilos = 6;
         inline constexpr int kExpansionMaxBarracks = 6;
         inline constexpr int kCeilingScans = 2;                   // consecutive scans at a cap = "keeps hitting"
-        inline constexpr float kGeyserClaimCm = 6000.0f;          // "in use" radius, the ScrapRegen default (60 m)
+        // 1.1.0.163: metres, the ScrapRegen default (60 m). Was 6000.0f, which
+        // the metre-space squared compare read as 6 km: every geyser on any
+        // map counted as claimed and freeGeysers stayed 0 (no geyser-driven
+        // expansion).
+        inline constexpr float kGeyserClaimCm = 60.0f;            // "in use" radius, the ScrapRegen default (60 m)
 
         // Time growth (user ask 2026-12-24 "the longer the player waits the AI
         // needs to get stronger"): every plan want is scaled by this factor as
