@@ -615,9 +615,8 @@ namespace BZROpenShim
             // picked on a map with too few spawn points for it.
             const char* NoteText()
             {
-                const unsigned spawns = g_Maps.empty() ? 0u : g_Maps[g_State.map].spawns;
-                if (g_State.ai2 != 0 && spawns < 3)
-                    return ShimText("openshim_ui:skirmish_note_ai2_spawns", "This map has 2 spawns: no second AI.");
+                // 1.1.0.157: every AI row the map can host is offered, so the
+                // note is the mode note again (no spawn-count warnings).
                 return ModeNote();
             }
 
@@ -1144,11 +1143,17 @@ namespace BZROpenShim
                 // 1.1.0.153 (user): Start scrap first, then faction/AI/mode, and
                 // AI mode before AI difficulty (difficulty only sets what things
                 // cost; the mode is what the AI does).
-                static const int kBase[] = { RowScrap, RowPlayer, RowAiRel, RowAi, RowAiDiff, RowMode,
-                                             RowAi2, RowAi2Faction, RowAi2Diff, RowAi2Mode };
+                // 1.1.0.157 (user): the rows follow the teams the map's spawn
+                // points hold. 2 spawns: the player and the first AI only.
+                // 3 spawns add the second AI rows, 4 the third AI rows, 5+ the
+                // fourth AI rows.
+                static const int kBase[] = { RowScrap, RowPlayer, RowAiRel, RowAi, RowAiDiff, RowMode };
+                static const int kSecond[] = { RowAi2, RowAi2Faction, RowAi2Diff, RowAi2Mode };
                 static const int kThird[] = { RowAi3, RowAi3Faction, RowAi3Diff, RowAi3Mode };
                 static const int kFourth[] = { RowAi4, RowAi4Faction, RowAi4Diff, RowAi4Mode };
-                s.order.assign(kBase, kBase + 10);
+                s.order.assign(kBase, kBase + 6);
+                if (spawns >= 3)
+                    s.order.insert(s.order.end(), kSecond, kSecond + 4);
                 if (spawns >= 4)
                     s.order.insert(s.order.end(), kThird, kThird + 4);
                 if (spawns >= 5)
