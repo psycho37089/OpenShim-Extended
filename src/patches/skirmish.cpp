@@ -135,6 +135,10 @@ namespace BZROpenShim
                 // 1.1.0.159: [Skirmish] ShareResources: team-mates (the player
                 // and any AIs on the same team number) pool scrap and pilots.
                 bool shareResources = true;
+                // 1.1.0.166 (user): SKIRMISH 'AI build delay' - an AI team waits
+                // that many seconds between builds (0 = off; steps of 10 in the
+                // screen). The player's team is never delayed.
+                int aiBuildDelay = 0;
                 static constexpr int kExtraAiSlots = 3;
                 struct ExtraAi
                 {
@@ -326,6 +330,11 @@ namespace BZROpenShim
                     if (g_Config.playerGroup < 1)
                         g_Config.playerGroup = 1;
                     g_Config.shareResources = GetPrivateProfileIntA("Skirmish", "ShareResources", 1, ini.c_str()) != 0;
+                    g_Config.aiBuildDelay = GetPrivateProfileIntA("Skirmish", "AiBuildDelay", 0, ini.c_str());
+                    if (g_Config.aiBuildDelay < 0)
+                        g_Config.aiBuildDelay = 0;
+                    if (g_Config.aiBuildDelay > 120)
+                        g_Config.aiBuildDelay = 120;
                 }
                 static const char* const kModeKeys[Config::kExtraAiSlots] = { "Ai2", "Ai3", "Ai4" };
                 static const char* const kTeamKeys[Config::kExtraAiSlots] = { "Ai2Team", "Ai3Team", "Ai4Team" };
@@ -2425,6 +2434,18 @@ namespace BZROpenShim
         bool IsActive()
         {
             return g_Bound;
+        }
+
+        int AiBuildDelaySeconds()
+        {
+            return g_Config.aiBuildDelay;
+        }
+
+        bool IsAiTeamNumber(int teamNumber)
+        {
+            // 1.1.0.166: the player's team is kPlayerTeam (1); every other
+            // engine team number is an AI.
+            return teamNumber != kPlayerTeam;
         }
 
         int AiDifficultyForTeam(int team)

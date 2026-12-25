@@ -1093,6 +1093,7 @@ openshim_ui:skirmish_row_ai3_mode~Third AI mode~~~~~~
 openshim_ui:skirmish_row_ai4_mode~Fourth AI mode~~~~~~
 openshim_ui:skirmish_row_scrap~Start scrap~~~~~~
 openshim_ui:skirmish_row_share~Share resources~~~~~~
+openshim_ui:skirmish_row_ai_delay~AI build delay~~~~~~
 openshim_ui:skirmish_row_ship~Starting ship~~~~~~
 openshim_ui:skirmish_title~SKIRMISH~~~~~~
 openshim_ui:skirmish_settings~BATTLE~~~~~~

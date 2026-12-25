@@ -6,6 +6,7 @@
 #include "hook_engine.h"
 #include "offense_overflow_policy.h"
 #include "shim_log.h"
+#include "skirmish.h"
 #include "techbuilding.h"
 
 #include <windows.h>
@@ -73,9 +74,60 @@ namespace BZROpenShim
                     odf, lo, hi, team, result, refusedByPrereq ? " (prerequisite)" : "");
             }
 
+            // 1.1.0.166 (user): the SKIRMISH screen's 'AI build delay'. An AI
+            // team waits that many seconds between successful builds; the
+            // player's team is never delayed.
+            ULONGLONG g_LastAiBuildMs[8] = {};
+
+            int TeamNumberOfProducer(void* self)
+            {
+                int teamNumber = 0;
+                if (self == nullptr)
+                    return 0;
+                __try
+                {
+                    teamNumber = *reinterpret_cast<const int*>(static_cast<const uint8_t*>(self) + 0x174);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    teamNumber = 0;
+                }
+                return teamNumber;
+            }
+
+            bool AiBuildDelayRefuses(void* self)
+            {
+                const int delaySec = Skirmish::AiBuildDelaySeconds();
+                if (delaySec <= 0)
+                    return false;
+                const int teamNumber = TeamNumberOfProducer(self);
+                if (teamNumber <= 0 || !Skirmish::IsAiTeamNumber(teamNumber))
+                    return false;
+                const ULONGLONG now = GetTickCount64();
+                const ULONGLONG last = g_LastAiBuildMs[static_cast<unsigned>(teamNumber) & 7u];
+                return last != 0 && now - last < static_cast<ULONGLONG>(delaySec) * 1000ull;
+            }
+
+            void AiBuildDelayNote(void* self, unsigned result)
+            {
+                if (result == 0)
+                    return;
+                const int teamNumber = TeamNumberOfProducer(self);
+                if (teamNumber > 0 && Skirmish::IsAiTeamNumber(teamNumber))
+                    g_LastAiBuildMs[static_cast<unsigned>(teamNumber) & 7u] = GetTickCount64();
+            }
+
             unsigned __fastcall StartBuildHook(void* self, void* edx, void* buildClass)
             {
                 const uintptr_t caller = reinterpret_cast<uintptr_t>(_ReturnAddress());
+                if (AiBuildDelayRefuses(self))
+                {
+                    if (g_Observer)
+                        g_Observer(self, buildClass, caller, 0);
+                    if (g_Observer2)
+                        g_Observer2(self, buildClass, caller, 0);
+                    return 0;
+                }
                 // Refused before the stock code runs, so nothing is charged.
                 // Every stock caller handles a 0 result or ignores it (the
                 // rig's BuildGoto); AI callers are never refused here.
@@ -89,6 +141,7 @@ namespace BZROpenShim
                     return 0;
                 }
                 const unsigned result = g_Original(self, edx, buildClass);
+                AiBuildDelayNote(self, result);
                 TechBuildingOnStartBuildResult(self, result);
                 if (g_Observer)
                     g_Observer(self, buildClass, caller, result);

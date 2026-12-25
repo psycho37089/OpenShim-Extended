@@ -182,6 +182,7 @@ namespace BZROpenShim
                 RowMode,
                 RowScrap,
                 RowShare,
+                RowAiDelay,  // 1.1.0.166: AI build delay seconds (user)
                 RowAi2,
                 RowAi2Faction,
                 RowAi2Diff,
@@ -243,6 +244,7 @@ namespace BZROpenShim
                 int plan = 0;
                 int scrap = 1;
                 int share = 1;  // 1.1.0.159: team-mates share scrap and pilots (ShareResources)
+                int aiDelay = 0;  // 1.1.0.166: AI build delay in seconds, 0 = off, steps of 10
                 int ship = 0;                 // 0 = map default, else index into `ships` + 1
                 std::vector<std::string> plans;
                 // Stock lists plus any ini value they do not hold, kept as an
@@ -561,6 +563,14 @@ namespace BZROpenShim
                     s.plan = 1;
                 }
                 s.share = _stricmp(IniString("ShareResources").c_str(), "0") == 0 ? 0 : 1;
+                {
+                    int d = atoi(IniString("AiBuildDelay").c_str());
+                    if (d < 0)
+                        d = 0;
+                    if (d > 120)
+                        d = 120;
+                    s.aiDelay = (d / 10) * 10;
+                }
                 const int scrap = atoi(IniString("StartScrap").c_str());
                 if (scrap > 0)
                 {
@@ -660,6 +670,8 @@ namespace BZROpenShim
                 case RowAi4Mode: return kModes[s.ai4Mode].label;
                 case RowScrap: return std::to_string(s.scraps[s.scrap]);
                 case RowShare: return s.share ? std::string("Yes") : std::string("No");
+                case RowAiDelay:
+                    return s.aiDelay == 0 ? std::string("Off") : (std::to_string(s.aiDelay) + " s");
                 case RowShip:
                     return s.ship == 0 ? std::string(ShimText("openshim_ui:skirmish_ship_default", "Map default"))
                                        : std::string(s.ships[s.ship - 1]->name);
@@ -908,6 +920,7 @@ namespace BZROpenShim
                 case RowAi4Mode: s.ai4Mode = Wrap(s.ai4Mode, step, kModeCount); break;
                 case RowScrap: s.scrap = Wrap(s.scrap, step, static_cast<int>(s.scraps.size())); break;
                 case RowShare: s.share = 1 - s.share; break;
+                case RowAiDelay: s.aiDelay = s.aiDelay >= 120 ? 0 : s.aiDelay + 10; break;
                 case RowShip: s.ship = Wrap(s.ship, step, static_cast<int>(s.ships.size()) + 1); break;
                 }
                 RefreshRow(R);
@@ -1007,6 +1020,7 @@ namespace BZROpenShim
                 const std::string ai2Team = std::to_string(s.ai2);
                 const std::string ai3Team = std::to_string(s.ai3);
                 const std::string ai4Team = std::to_string(s.ai4);
+                const std::string aiDelayStr = std::to_string(s.aiDelay);
                 const ShimConfigValue values[] = {
                     { "Skirmish", "PlayerRecycler", s.factions[s.player].recycler },
                     { "Skirmish", "PlayerTeam", playerTeamStr.c_str() },
@@ -1029,6 +1043,7 @@ namespace BZROpenShim
                     { "Skirmish", "AiPlan", plan.c_str() },
                     { "Skirmish", "StartScrap", scrap.c_str() },
                     { "Skirmish", "ShareResources", s.share ? "1" : "0" },
+                    { "Skirmish", "AiBuildDelay", aiDelayStr.c_str() },
                     { "Skirmish", "PlayerShip", ship },
                     { "Skirmish", "LastMap", g_Maps[s.map].stem.c_str() },
                 };
@@ -1081,6 +1096,7 @@ namespace BZROpenShim
                 case RowAi4Mode: return ShimText("openshim_ui:skirmish_row_ai4_mode", "Fourth AI mode");
                 case RowScrap: return ShimText("openshim_ui:skirmish_row_scrap", "Start scrap");
                 case RowShare: return ShimText("openshim_ui:skirmish_row_share", "Share resources");
+                case RowAiDelay: return ShimText("openshim_ui:skirmish_row_ai_delay", "AI build delay");
                 default: return ShimText("openshim_ui:skirmish_row_ship", "Starting ship");
                 }
             }
@@ -1170,12 +1186,12 @@ namespace BZROpenShim
                 // points hold. 2 spawns: the player and the first AI only.
                 // 3 spawns add the second AI rows, 4 the third AI rows, 5+ the
                 // fourth AI rows.
-                static const int kBase[] = { RowScrap, RowShare, RowPlayer, RowPlayerTeam, RowAiRel, RowAi,
-                                             RowAiDiff, RowMode };
+                static const int kBase[] = { RowScrap, RowShare, RowAiDelay, RowPlayer, RowPlayerTeam, RowAiRel,
+                                             RowAi, RowAiDiff, RowMode };
                 static const int kSecond[] = { RowAi2, RowAi2Faction, RowAi2Diff, RowAi2Mode };
                 static const int kThird[] = { RowAi3, RowAi3Faction, RowAi3Diff, RowAi3Mode };
                 static const int kFourth[] = { RowAi4, RowAi4Faction, RowAi4Diff, RowAi4Mode };
-                s.order.assign(kBase, kBase + 8);
+                s.order.assign(kBase, kBase + 9);
                 if (spawns >= 3)
                     s.order.insert(s.order.end(), kSecond, kSecond + 4);
                 if (spawns >= 4)

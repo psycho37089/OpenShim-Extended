@@ -51,5 +51,11 @@ namespace BZROpenShim
         // difficulty. Used by the AI commander's profiles (the -1 resolution to
         // the engine's current difficulty is a follow-up; callers use Medium).
         int AiDifficultyForTeam(int team);
+
+        // 1.1.0.166 (user): the SKIRMISH screen's AI build delay in seconds
+        // (0 = off): an AI team waits that long between successful builds.
+        int AiBuildDelaySeconds();
+        // True for every engine team number that is not the player's team.
+        bool IsAiTeamNumber(int teamNumber);
     }
 }
