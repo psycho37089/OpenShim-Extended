@@ -62,6 +62,7 @@
 // itself uses (ExecuteMode, GameObject::SetCommand), never AI state.
 #include "ai_memory.h"
 #include "ai_siege_policy.h"
+#include "ai_commander_policy.h"
 #include "ai_placement_policy.h"
 #include "service_stay_policy.h"
 
@@ -4779,6 +4780,255 @@ namespace BZROpenShim::Hooks
             }
         }
 
+        // ---- Rich aiCore team war production + sorties (1.1.0.202, user) ------
+        // "when its over the threshold it should keep building offensive and
+        // defensive units. some should stay but most of them should be sent out
+        // if there is abundance. the ally is not helping me if it does not
+        // attack at least periodically."
+        // Applies to the same teams as the expansion builder (skirmish
+        // Advanced/full -> CR aiCore) while the team scrap is at/over 60% of
+        // its cap:
+        //   production: every idle Factory gets the stock build pick
+        //     (Producer::SetActiveMode with the unit GameObjectClass*, the call
+        //     the build menu makes) from the faction's available combat list
+        //     (vtank, vturr, vwalk, vltnk, vrckt, vfigh, vapc - whichever exist),
+        //     round robin -> offensive and defensive units both.
+        //   sortie: every 45 s the idle combat units are counted; the ones
+        //     nearest the base (max 6, a third of the army) stay as the reserve,
+        //     the others get the Hunt order (what 20) so they go out and fight
+        //     (the hunt keeper + hover-attack take it from there).
+        // Kill switch OPENSHIM_DISABLE_AI_RICH_UNITS; logs [RTS] ai unit ...
+        struct RichUnitTrack
+        {
+            ULONGLONG lastOrderMs;
+            ULONGLONG lastSortieMs;
+            ULONGLONG lastFailMs;
+            int nextPick;
+        };
+        RichUnitTrack g_RichUnitTrack[16];
+        constexpr ULONGLONG kRichUnitOrderMs = 6000;
+        constexpr ULONGLONG kRichUnitFailMs = 20000;
+        constexpr ULONGLONG kRichSortieMs = 45000;
+        constexpr int kRichSortieReserveMin = 6;
+        constexpr int kRichMaxFactories = 8;
+        constexpr int kRichMaxUnits = 160;
+        bool g_RichUnitsOff = false;
+        bool g_RichUnitsOffRead = false;
+
+        // Combat-unit ODF stems after the faction letter: the menu's offensive
+        // and defensive lines (a missing stem simply does not resolve).
+        const char* const kRichUnitStems[] = { "vtank", "vturr", "vwalk", "vltnk", "vrckt", "vfigh", "vapc" };
+        constexpr int kRichUnitStemCount = static_cast<int>(sizeof(kRichUnitStems) / sizeof(kRichUnitStems[0]));
+
+        bool RichFactoryIdle(void* factory, int& curWhat, int& pendWhat)
+        {
+            curWhat = 0;
+            pendWhat = 0;
+            int buildClass = 0;
+            if (!ReadInt(reinterpret_cast<uintptr_t>(factory) + 0xAC, curWhat) ||
+                !ReadInt(reinterpret_cast<uintptr_t>(factory) + 0xCC, pendWhat) ||
+                !ReadInt(reinterpret_cast<uintptr_t>(factory) + 0x300, buildClass))
+                return false;
+            if (buildClass != 0)
+                return false;
+            const auto ok = [](int w) { return w == 0 || w == 1 || w == 2 || w == Policy::kCmdBuild; };
+            return ok(curWhat) && ok(pendWhat);
+        }
+
+        void ScanAiRichUnits(size_t n, void* user, ULONGLONG now)
+        {
+            if (!g_RichUnitsOffRead)
+            {
+                g_RichUnitsOffRead = true;
+                g_RichUnitsOff = GetEnvironmentVariableA("OPENSHIM_DISABLE_AI_RICH_UNITS", nullptr, 0) != 0;
+                if (g_RichUnitsOff)
+                    Log(L"[RTS] ai unit: disabled by OPENSHIM_DISABLE_AI_RICH_UNITS\n");
+            }
+            if (g_RichUnitsOff || !BindAiExpandOnce())
+                return;
+            typedef void* (__cdecl* FnFindClassByName)(const char*);
+            FnFindClassByName findClass = reinterpret_cast<FnFindClassByName>(g_FnGameObjectClassFindByName);
+            for (int team = 2; team < 16; ++team)
+            {
+                if (!Hooks::SkirmishTeamUsesAiCore(team))
+                    continue;
+                int scrap = 0, scrapMax = 0;
+                if (!ReadExpandTeamScrap(team, scrap, scrapMax))
+                    continue;
+                if (scrapMax <= 0 || static_cast<long long>(scrap) * 100 < static_cast<long long>(scrapMax) * 60)
+                    continue; // only while over the threshold (rich)
+                RichUnitTrack& tr = g_RichUnitTrack[team];
+
+                void* factories[kRichMaxFactories] = {};
+                int factoryCount = 0;
+                void* units[kRichMaxUnits] = {};
+                int unitCount = 0;
+                float bx = 0.0f, by = 0.0f, bz = 0.0f;
+                int bcount = 0;
+                char prefix = 0;
+                for (size_t i = 0; i < n; ++i)
+                {
+                    void* const obj = g_ObjectScratch[i];
+                    if (!obj)
+                        continue;
+                    int objTeam = 0;
+                    if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + kGameObjectActualTeamOffset, objTeam) ||
+                        objTeam != team)
+                        continue;
+                    char odf[24] = {};
+                    if (!TryGetCraftOdfName(obj, odf, sizeof(odf)) || odf[0] == '\0')
+                        continue;
+                    if (prefix == 0 && (odf[0] == 'a' || odf[0] == 's' || odf[0] == 'c' || odf[0] == 'b'))
+                        prefix = odf[0];
+                    if (std::strstr(odf, "muf") != nullptr)
+                    {
+                        if (factoryCount < kRichMaxFactories)
+                            factories[factoryCount++] = obj;
+                    }
+                    if (AiCommander::ClassifyName(odf) == AiCommander::Role::Building)
+                    {
+                        float px = 0.0f, py = 0.0f, pz = 0.0f;
+                        if (SafeReadObjectPosition(obj, px, py, pz))
+                        {
+                            bx += px;
+                            by += py;
+                            bz += pz;
+                            ++bcount;
+                        }
+                        continue;
+                    }
+                    if (AiCommander::ClassifyName(odf) != AiCommander::Role::Army)
+                        continue;
+                    if (unitCount >= kRichMaxUnits)
+                        continue;
+                    int curWhat = 0, pendWhat = 0;
+                    if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + RtsPlacement::kCurrentRecordOffset +
+                                     RtsPlacement::kRecordWhatOffset,
+                                 curWhat) ||
+                        !ReadInt(reinterpret_cast<uintptr_t>(obj) + RtsPlacement::kPendingRecordOffset +
+                                     RtsPlacement::kRecordWhatOffset,
+                                 pendWhat))
+                        continue;
+                    if (!Policy::IsIdle(curWhat, pendWhat))
+                        continue; // busy: fighting, moving, servicing
+                    int32_t deployState = 0;
+                    if (ReadInt(reinterpret_cast<uintptr_t>(obj) + kCraftDeployState, deployState) &&
+                        deployState == kDeployed)
+                        continue; // deployed turret-tanks and the like are the static defense
+                    units[unitCount++] = obj;
+                }
+
+                // ---- production: one idle factory at a time, round robin ----------
+                if (factoryCount > 0 && bcount > 0 && prefix != 0 &&
+                    (tr.lastOrderMs == 0 || now - tr.lastOrderMs >= kRichUnitOrderMs) &&
+                    (tr.lastFailMs == 0 || now - tr.lastFailMs >= kRichUnitFailMs))
+                {
+                    void* idleFactory = nullptr;
+                    for (int f = 0; f < factoryCount && idleFactory == nullptr; ++f)
+                    {
+                        int cw = 0, pw = 0;
+                        if (RichFactoryIdle(factories[f], cw, pw))
+                            idleFactory = factories[f];
+                    }
+                    if (idleFactory != nullptr)
+                    {
+                        void* cls = nullptr;
+                        char odf[16] = {};
+                        for (int k = 0; k < kRichUnitStemCount && cls == nullptr; ++k)
+                        {
+                            const int idx = (tr.nextPick + k) % kRichUnitStemCount;
+                            odf[0] = prefix;
+                            strncpy_s(odf + 1, sizeof(odf) - 1, kRichUnitStems[idx], _TRUNCATE);
+                            __try
+                            {
+                                cls = findClass(odf);
+                            }
+                            __except (EXCEPTION_EXECUTE_HANDLER)
+                            {
+                                cls = nullptr;
+                            }
+                            if (cls != nullptr)
+                                tr.nextPick = (idx + 1) % kRichUnitStemCount;
+                        }
+                        if (cls != nullptr && g_BzrFn_ProducerSetActiveMode != nullptr)
+                        {
+                            bool ok = false;
+                            __try
+                            {
+                                ok = g_BzrFn_ProducerSetActiveMode(idleFactory, static_cast<int>(
+                                                                                        reinterpret_cast<uintptr_t>(cls)));
+                            }
+                            __except (EXCEPTION_EXECUTE_HANDLER)
+                            {
+                                ok = false;
+                            }
+                            tr.lastOrderMs = now;
+                            if (!ok)
+                                tr.lastFailMs = now;
+                            if (InterlockedDecrement(&g_ExpandLogBudget) >= 0)
+                                Log(L"[RTS] ai unit team %d: factory 0x%08X build %hs class=0x%08X ok=%d scrap %d/%d (rich)\n",
+                                    team, SafeGetHandle(idleFactory), odf,
+                                    static_cast<uint32_t>(reinterpret_cast<uintptr_t>(cls)), ok ? 1 : 0, scrap,
+                                    scrapMax);
+                        }
+                    }
+                }
+
+                // ---- sortie: send the surplus idle combat units out ---------------
+                if (unitCount > 0 && bcount > 0 &&
+                    (tr.lastSortieMs == 0 || now - tr.lastSortieMs >= kRichSortieMs))
+                {
+                    const float cx = bx / static_cast<float>(bcount);
+                    const float cz = bz / static_cast<float>(bcount);
+                    float d2[kRichMaxUnits];
+                    int order[kRichMaxUnits];
+                    for (int u = 0; u < unitCount; ++u)
+                    {
+                        order[u] = u;
+                        float px = 0.0f, py = 0.0f, pz = 0.0f;
+                        if (SafeReadObjectPosition(units[u], px, py, pz))
+                        {
+                            const float dx = px - cx, dz = pz - cz;
+                            d2[u] = dx * dx + dz * dz;
+                        }
+                        else
+                        {
+                            d2[u] = 1.0e30f;
+                        }
+                    }
+                    // nearest first: insertion sort (unitCount is small)
+                    for (int i = 1; i < unitCount; ++i)
+                    {
+                        const int key = order[i];
+                        int j = i - 1;
+                        while (j >= 0 && d2[order[j]] > d2[key])
+                        {
+                            order[j + 1] = order[j];
+                            --j;
+                        }
+                        order[j + 1] = key;
+                    }
+                    int reserve = unitCount / 3;
+                    if (reserve < kRichSortieReserveMin)
+                        reserve = kRichSortieReserveMin;
+                    if (reserve > unitCount)
+                        reserve = unitCount;
+                    int sent = 0;
+                    for (int k = reserve; k < unitCount; ++k)
+                    {
+                        void* const u = units[order[k]];
+                        if (SafeSetCommand(u, Policy::kWhatHunt))
+                            ++sent;
+                    }
+                    if (sent > 0 || reserve == unitCount)
+                        tr.lastSortieMs = now;
+                    if (sent > 0 && InterlockedDecrement(&g_ExpandLogBudget) >= 0)
+                        Log(L"[RTS] ai unit team %d: sortie sent %d of %d idle combat units (reserve %d near base) scrap %d/%d\n",
+                            team, sent, unitCount, reserve, scrap, scrapMax);
+                }
+            }
+        }
+
         // Hunt keeper: remember units seen on Hunt; when one idles again
         // (its engagement ended, its service trip is done) put it back on
         // Hunt. Non-deployed craft only; the deploy state is a deliberate
@@ -5680,7 +5930,10 @@ namespace BZROpenShim::Hooks
             if (resupplyOn)
                 ScanPathAwareness(n, user, now); // layers 1-4 ride the resupply move stamps
             if (aiExpandOn)
+            {
                 ScanAiRichBuild(n, user, now);
+                ScanAiRichUnits(n, user, now);
+            }
         }
 
         // The console's own number-key consumer, entered in place of
