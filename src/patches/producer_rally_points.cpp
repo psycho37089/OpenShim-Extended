@@ -2301,6 +2301,16 @@ namespace BZROpenShim::Hooks
     ULONGLONG g_RallyRestoreSince = 0;    // when the load was requested
     bool g_RallyRestoreSawGap = false;    // the old world left the simulation
     ULONGLONG g_RallyRestoreWaitStart = 0; // first settle attempt on the new world
+    // 1.1.0.232: a settled restore stays re-applicable for a short while: EXU's
+    // mission-start bridge (ResetMissionHookOverrides) calls
+    // ResetProducerRallyPoints right after a load and would wipe the rallies
+    // just restored (live 1.1.0.231: 'restored 3 of 3' at 21:53:19.81, then the
+    // live table held none of them and no clear was logged - only the rally the
+    // user set by hand at 21:54:21 was in it).
+    std::string g_RallyLastSidecarPath;
+    ULONGLONG g_RallyRestoredAtMs = 0;
+    bool g_RallyRestoreKeep = false;
+    int g_RallyReapplyCount = 0;
 
     bool RallySidecarEnabled()
     {
@@ -2395,6 +2405,8 @@ namespace BZROpenShim::Hooks
         g_RallyRestoreSince = GetTickCount64();
         g_RallyRestoreSawGap = false;
         g_RallyRestoreWaitStart = 0;
+        g_RallyRestoreKeep = false;
+        g_RallyReapplyCount = 0;
         Log(L"[RALLY] load noted (%hs); rally sidecar will be restored\n", savePath);
     }
 
@@ -2513,6 +2525,9 @@ namespace BZROpenShim::Hooks
             g_RallyRestoreSince = 0;
             g_RallyRestoreSawGap = false;
             g_RallyRestoreWaitStart = 0;
+            g_RallyLastSidecarPath = path;
+            g_RallyRestoredAtMs = now;
+            g_RallyRestoreKeep = applied > 0;
         }
         Log(L"[RALLY] restored %d of %d rally point(s) from %hs\n", applied, static_cast<int>(rows.size()),
             sidecarPath.c_str());
@@ -2881,16 +2896,35 @@ namespace BZROpenShim::Hooks
     {
         DestroyMeshSlots(GetOgreSceneManagerRuntime(), L"rally reset");
         Disarm(L"rally reset");
+        size_t cleared = 0;
         {
             TableExclusive lock;
+            cleared = g_Table.Size();
             g_Table.ClearAll();
         }
         g_PendingAction.store(0, std::memory_order_release);
         g_LastLivenessCheck = 0;
         g_LogBudget = 48;
+        if (cleared != 0)
+            Log(L"[RALLY] mission reset cleared %d rally point(s)\n", static_cast<int>(cleared));
         if (g_MissionAllowsNetwork.exchange(false, std::memory_order_acq_rel))
             Log(L"[RALLY] network-game opt-in cleared (mission reset)\n");
         RefreshProducerRallyPointsState();
+        // 1.1.0.232: a mission reset right after a load (EXU's bridge) wiped the
+        // rallies the sidecar had just restored: put them back on the next
+        // interactive tick (up to 3 re-applies within 15 s of the restore).
+        if (g_RallyRestoreKeep && g_RallyRestoredAtMs != 0 && g_RallyReapplyCount < 3 && WorldInteractive() &&
+            GetTickCount64() - g_RallyRestoredAtMs <= 15000 && !g_RallyLastSidecarPath.empty())
+        {
+            ++g_RallyReapplyCount;
+            std::lock_guard<std::mutex> lock(g_RallySidecarLock);
+            g_RallyRestorePath = g_RallyLastSidecarPath;
+            g_RallyRestoreSince = GetTickCount64() - 1000;
+            g_RallyRestoreSawGap = true;
+            g_RallyRestoreWaitStart = 0;
+            Log(L"[RALLY] mission reset after a restore: re-arming restore from %hs (try %d)\n",
+                g_RallyRestorePath.c_str(), g_RallyReapplyCount);
+        }
     }
 
     // EXU AllowRallyPoints: lets the running mission use rally points in a
