@@ -747,7 +747,14 @@ namespace BZROpenShim
             // body (6 whole prologue bytes: push ebp; mov ebp,esp; push esi;
             // mov esi,ecx -> resume at +6). Byte-checked so a different Ogre
             // build leaves it unhooked rather than corrupting the function.
-            if (g_s3Enabled && needUpdateReal != 0)
+            // 1.1.0.200 (perf): RETIRED from the default install - the 1.1.0.194
+            // sample put 0.26% of the game thread in this diagnostic hook's
+            // per-call tallies (caller RTTI + 128-node scan); its answer
+            // (Bone/setOrientation/setPosition/setScale re-dirty the tree, and
+            // the s3 refusals are cheap partial walks) is recorded. Opt back in
+            // with OPENSHIM_NEEDUPDATE_DIAG=1.
+            if (g_s3Enabled && needUpdateReal != 0 &&
+                GetEnvironmentVariableA("OPENSHIM_NEEDUPDATE_DIAG", nullptr, 0) != 0)
             {
                 if (NeedUpdatePrologueMatches(needUpdateReal))
                 {
