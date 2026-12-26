@@ -8,8 +8,9 @@
 // 1440x1080 design space; OpenShim used to append AutoSave/QuickSave as two
 // more rows. The list here drives twelve visible rows from Save\*.sav:
 // the AutoSave (auto.sav / auto2.sav) is pinned at the first row - drawn by
-// the screen as its own taller, larger-text slot above the scrolling rows,
-// and it does not scroll; the other saves fill the rows below it and the
+// the screen as its own slot (a stock-geometry row with the larger default
+// text scale) above the scrolling rows, and it does not scroll; the other
+// saves fill the rows below it and the
 // rows after them are empty, so scrolling down walks past the last save into
 // empty space. The scrolling window spans kMinTotalRows rows or the save
 // count, whichever is larger.

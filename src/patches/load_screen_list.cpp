@@ -14,9 +14,10 @@
 // after the ctor returns it re-labels the ten stock row buttons and adds two
 // more row buttons (visible rows 10 and 11), one Delete button beside every
 // row, and up/down scroll buttons. The AutoSave (auto.sav / auto2.sav) sits
-// in its own taller slot above the list: stock row 0 is masked off and a
-// bigger button (1100x88 at y 160, text scale 1.25 vs the rows' 0.75) takes
-// its place at the head of the list, while the rows below it (stock rows
+// in its own pinned slot at the head of the list: stock row 0 is masked off
+// and our own row button takes its place in the stock slot geometry
+// (1100x58 at y 180) with the stock default text scale 1.0 instead of the
+// rows' 0.75, so its label is the bigger line; the rows below it (stock rows
 // 1..9 plus the two added ones) stay in their stock positions and scroll
 // over the other saves and the empty rows. The list model is LoadListPolicy: the
 // Save\*.sav files at the top (gameN by slot number, then any other *.sav,
@@ -79,13 +80,16 @@ namespace BZROpenShim
             constexpr size_t kButtonBytes = 0x1EC;  // cUI_Button object size (ctor allocation)
 
             // The AutoSave's own slot: stock row 0 (y 180..238) is masked off and
-            // replaced by this taller button, which ends 8 px above row 1 (y 248).
-            // Its Delete button (row 0's, at y 180, h 58) stays beside it.
+            // replaced by this button in the stock row slot (1100x58 at y 180, the
+            // same box every other row uses). Only its label is bigger: the stock
+            // cUI_Button default text scale (1.0, what a slot the ctor found EMPTY
+            // keeps - it never gets the 0.75 the filled slots get) instead of the
+            // rows' 0.75. Its Delete button (row 0's, at y 180, h 58) stays beside it.
             constexpr float kPinnedX = 135.0f;
-            constexpr float kPinnedY = 160.0f;
-            constexpr float kPinnedW = 1100.0f;
-            constexpr float kPinnedH = 88.0f;
-            constexpr float kPinnedTextScale = 1.25f;  // bigger than the row text
+            constexpr float kPinnedY = kRowY0;
+            constexpr float kPinnedW = kRowW;
+            constexpr float kPinnedH = kRowH;
+            constexpr float kPinnedTextScale = 1.0f;  // the stock default scale: bigger than the rows' 0.75
 
             // Right of the rows: the stock rows end at x 1235 of the 1440-wide
             // design space; the right frame art starts beyond ~1400.
@@ -435,11 +439,15 @@ namespace BZROpenShim
                     SetButtonEnabled(rowButton, true);
                     if (g_BzrFn_SetButtonLabel)
                         g_BzrFn_SetButtonLabel(rowButton, label.c_str());
-                    // The AutoSave band keeps its own bigger text scale; called
-                    // after the label like the stock ctor does (label first, then
-                    // scale), so a label refresh never drops it back to the row size.
-                    if (row == Policy::kPinnedRow && g_BzrFn_SetButtonTextScale)
-                        g_BzrFn_SetButtonTextScale(rowButton, kPinnedTextScale);
+                    // Text scale AFTER the label, like the stock ctor does (label
+                    // first, then scale): the pinned AutoSave slot keeps the bigger
+                    // 1.0 scale, every scrolling row gets the stock 0.75. The rows
+                    // matter too: a stock slot the ctor found EMPTY was never given
+                    // the 0.75 scale, so once it shows a save it would render at
+                    // the default 1.0 - the live 1.1.0.213 fifth-row big-text bug.
+                    if (g_BzrFn_SetButtonTextScale)
+                        g_BzrFn_SetButtonTextScale(rowButton,
+                                                   row == Policy::kPinnedRow ? kPinnedTextScale : kRowTextScale);
                     if (g_BzrFn_SetOnClick)
                         g_BzrFn_SetOnClick(rowButton, reinterpret_cast<void*>(kRowClicks[row]));
                     if (g_BzrFn_SetOnHover)
@@ -463,8 +471,9 @@ namespace BZROpenShim
                     SetButtonEnabled(rowButton, false);
                     if (g_BzrFn_SetButtonLabel)
                         g_BzrFn_SetButtonLabel(rowButton, EmptySlotText().c_str());
-                    if (row == Policy::kPinnedRow && g_BzrFn_SetButtonTextScale)
-                        g_BzrFn_SetButtonTextScale(rowButton, kPinnedTextScale);
+                    if (g_BzrFn_SetButtonTextScale)
+                        g_BzrFn_SetButtonTextScale(rowButton,
+                                                   row == Policy::kPinnedRow ? kPinnedTextScale : kRowTextScale);
                     if (g_BzrFn_SetOnClick)
                         g_BzrFn_SetOnClick(rowButton, reinterpret_cast<void*>(&ListHoverNoop));
                     if (g_BzrFn_SetOnHover)
@@ -649,10 +658,11 @@ namespace BZROpenShim
                     }
                     stockRows[i] = button;
                 }
-                // Stock row 0 is masked off: the AutoSave gets its own taller slot
-                // there (the stock button is inactive, so it neither draws nor takes
-                // clicks, and its caption is blanked because the shell can re-show a
-                // hidden child's text). Rows 1..9 keep their stock positions.
+                // Stock row 0 is masked off: the AutoSave gets its own slot there
+                // (its own button, bigger text scale; the stock button is inactive,
+                // so it neither draws nor takes clicks, and its caption is blanked
+                // because the shell can re-show a hidden child's text). Rows 1..9
+                // keep their stock positions.
                 if (g_BzrFn_UiSetActive)
                     g_BzrFn_UiSetActive(stockRows[0], 0);
                 if (g_BzrFn_SetButtonLabel)
