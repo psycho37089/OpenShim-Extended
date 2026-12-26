@@ -47,6 +47,24 @@
 //       next child object's first line and AABB line, then jumps to
 //       0x3DC9AE.
 //
+// S4 - transform-setter no-op (1.1.0.217):
+//   Measured 2026-12-26 with OPENSHIM_NEEDUPDATE_DIAG on a late-game skirmish
+//   (1100+ live objects): Node::needUpdate is called 160-260k times/s, ~35%
+//   from the SceneNode setters (caller returns inside Node::setPosition
+//   0x2AB0CD / setOrientation 0x2AAFA5) and ~65% from Bone::needUpdate
+//   (0xE9A0E, the 0xE9A00 wrapper). The sim ticks once per frame, but the
+//   engine re-syncs object transforms in every render pass, so between the 9
+//   root cascades of a frame the same values are written again and the root is
+//   dirty again: the S3 clean gate skipped only 38% of the repeats (fps 70 ->
+//   9 as objects went 466 -> 1169, fps x node updates/frame constant ~500k/s).
+//   The three virtual setters write mPosition [this+0x60], mOrientation
+//   [this+0x50] and mScale [this+0x6C] and tail-jump to needUpdate; this hook
+//   compares the incoming value with the stored one and skips the whole call
+//   when they are bitwise identical (nothing changed; the tree stays clean and
+//   the S3 gate skips the repeat cascade instead of re-walking). The MMM
+//   overloads (0x2AB0A0 / 0x2AAFC0 / 0x2AB130) build a value and call these
+//   bodies through the vtable, so they are covered too.
+//
 // Rows: module_addresses entries in scripts/patches.json, verified by
 // BindModuleRows (module name + TimeDateStamp + SizeOfImage + guard bytes);
 // export thunks are checked to land on the recorded bodies before patching.
@@ -85,12 +103,25 @@ namespace BZROpenShim
         constexpr uint32_t kNeedParentUpdateOffset = 0x34;
         constexpr uint32_t kNeedChildUpdateOffset = 0x35;
         constexpr uint32_t kObjectsByNameOffset = 0x120;
+        constexpr uint32_t kNodeOrientationOffset = 0x50;  // Quaternion (4 floats)
+        constexpr uint32_t kNodePositionOffset = 0x60;     // Vector3 (3 floats)
+        constexpr uint32_t kNodeScaleOffset = 0x6C;        // Vector3 (3 floats)
 
         using FnNodeUpdate = void(__fastcall*)(void* self, void* edx, uint8_t updateChildren, uint8_t parentHasChanged);
         using FnUpdateBounds = void(__fastcall*)(void* self, void* edx);
 
         FnNodeUpdate g_nodeUpdate = nullptr;
         FnUpdateBounds g_updateBounds = nullptr;
+
+        // S4 transform setters: thiscall(self, const Vector3/Quaternion&)
+        using FnNodeSetVec3 = void(__thiscall*)(void* self, const void* value);
+        using FnNodeSetQuat = void(__thiscall*)(void* self, const void* value);
+        FnNodeSetVec3 g_setPositionNext = nullptr;
+        FnNodeSetVec3 g_setScaleNext = nullptr;
+        FnNodeSetQuat g_setOrientationNext = nullptr;
+        uint64_t g_setNoopPos = 0;
+        uint64_t g_setNoopQuat = 0;
+        uint64_t g_setNoopScale = 0;
         uint32_t g_backBoundsChildrenHead = 0;   // 0x3DCC29: mov ecx,[edx+0x18]
         uint32_t g_backVisibleAdvance = 0;       // 0x3DC9AE: cmp esi,edi
 
@@ -407,6 +438,59 @@ namespace BZROpenShim
             return setHead != nullptr && *static_cast<const void* const*>(setHead) != setHead;
         }
 
+        // ---- S4 hooks: transform setter no-op -----------------------------------
+
+        bool SameNodeValue(const uint8_t* stored, const uint8_t* incoming, size_t len)
+        {
+            __try
+            {
+                return std::memcmp(stored, incoming, len) == 0;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
+        void __fastcall HookNodeSetPosition(void* self, void* /*edx*/, const void* value)
+        {
+            if (self != nullptr && value != nullptr && g_setPositionNext != nullptr &&
+                SameNodeValue(static_cast<const uint8_t*>(self) + kNodePositionOffset,
+                              static_cast<const uint8_t*>(value), 12))
+            {
+                ++g_setNoopPos;
+                return;
+            }
+            if (g_setPositionNext != nullptr)
+                g_setPositionNext(self, value);
+        }
+
+        void __fastcall HookNodeSetOrientation(void* self, void* /*edx*/, const void* value)
+        {
+            if (self != nullptr && value != nullptr && g_setOrientationNext != nullptr &&
+                SameNodeValue(static_cast<const uint8_t*>(self) + kNodeOrientationOffset,
+                              static_cast<const uint8_t*>(value), 16))
+            {
+                ++g_setNoopQuat;
+                return;
+            }
+            if (g_setOrientationNext != nullptr)
+                g_setOrientationNext(self, value);
+        }
+
+        void __fastcall HookNodeSetScale(void* self, void* /*edx*/, const void* value)
+        {
+            if (self != nullptr && value != nullptr && g_setScaleNext != nullptr &&
+                SameNodeValue(static_cast<const uint8_t*>(self) + kNodeScaleOffset,
+                              static_cast<const uint8_t*>(value), 12))
+            {
+                ++g_setNoopScale;
+                return;
+            }
+            if (g_setScaleNext != nullptr)
+                g_setScaleNext(self, value);
+        }
+
         // ---- S1 hook ----------------------------------------------------------
 
         void __fastcall HookSceneNodeUpdate(void* self, void* /*edx*/, uint8_t updateChildren, uint8_t parentHasChanged)
@@ -529,13 +613,18 @@ namespace BZROpenShim
                 const uint64_t s3 = g_s3Skips;
                 const uint64_t wet = g_s3Wet;
                 const uint64_t epochs = g_s3Epochs;
+                const uint64_t np = g_setNoopPos;
+                const uint64_t nq = g_setNoopQuat;
+                const uint64_t ns = g_setNoopScale;
                 LogShimA(LogLevel::Info, kComponent,
-                         "[OGRE SHAVE] SceneNode::_update calls=%llu bounds=%llu clean-skips=%llu (%.1f%%) clean-with-objects=%llu root-updates=%llu s3-skips=%llu s3-dirty=%llu s3-epochs=%llu s3-roots=%d",
+                         "[OGRE SHAVE] SceneNode::_update calls=%llu bounds=%llu clean-skips=%llu (%.1f%%) clean-with-objects=%llu root-updates=%llu s3-skips=%llu s3-dirty=%llu s3-epochs=%llu s3-roots=%d setnoop=%llu/%llu/%llu",
                          static_cast<unsigned long long>(u), static_cast<unsigned long long>(u - s),
                          static_cast<unsigned long long>(s), u ? 100.0 * static_cast<double>(s) / static_cast<double>(u) : 0.0,
                          static_cast<unsigned long long>(b), static_cast<unsigned long long>(t),
                          static_cast<unsigned long long>(s3), static_cast<unsigned long long>(wet),
-                         static_cast<unsigned long long>(epochs), g_s3RootCount);
+                         static_cast<unsigned long long>(epochs), g_s3RootCount,
+                         static_cast<unsigned long long>(np), static_cast<unsigned long long>(nq),
+                         static_cast<unsigned long long>(ns));
 
                 const uint64_t rc = g_renderSceneCalls;
                 if (rc > 0)
@@ -589,12 +678,13 @@ namespace BZROpenShim
             kPartS3 = 4,
             kPartProbe = 8,
             kPartS3Clean = 16,  // S3 that only skips while the root tree is clean
+            kPartSetNoop = 32,  // S4: skip transform setters that write the stored value
         };
 
         int ShavePartsFromConfig()
         {
-            const int all = kPartS1 | kPartS2 | kPartS3 | kPartProbe;
-            const int safe = kPartS1 | kPartS2 | kPartProbe;  // S3 off
+            const int all = kPartS1 | kPartS2 | kPartS3 | kPartProbe | kPartSetNoop;
+            const int safe = kPartS1 | kPartS2 | kPartProbe;  // S3/S4 off
             wchar_t exe[MAX_PATH] = {};
             if (GetModuleFileNameW(nullptr, exe, MAX_PATH) == 0)
                 return safe;
@@ -614,17 +704,20 @@ namespace BZROpenShim
             // StubVisibleChildrenAdvance/StubBoundsChildrenHead themselves.
             // 's3clean-s2' keeps the old set for an A/B.
             if (_wcsicmp(value, L"s3clean") == 0)
+                return kPartS1 | kPartS3Clean | kPartProbe | kPartSetNoop;
+            // 1.1.0.217: 'no-s4' = the 1.1.0.216 set (S4 transform-setter no-op off) for an A/B.
+            if (_wcsicmp(value, L"no-s4") == 0)
                 return kPartS1 | kPartS3Clean | kPartProbe;
             if (_wcsicmp(value, L"s3clean-s2") == 0)
-                return kPartS1 | kPartS2 | kPartS3Clean | kPartProbe;
+                return kPartS1 | kPartS2 | kPartS3Clean | kPartProbe | kPartSetNoop;
             if (_wcsicmp(value, L"no-s2") == 0)
-                return kPartS1 | kPartS3 | kPartProbe;
+                return kPartS1 | kPartS3 | kPartProbe | kPartSetNoop;
             if (_wcsicmp(value, L"full-s2") == 0)
-                return kPartS1 | kPartS2 | kPartS3 | kPartProbe;
+                return kPartS1 | kPartS2 | kPartS3 | kPartProbe | kPartSetNoop;
             if (_wcsicmp(value, L"no-s1") == 0)
-                return kPartS2 | kPartS3 | kPartProbe;
+                return kPartS2 | kPartS3 | kPartProbe | kPartSetNoop;
             if (_wcsicmp(value, L"no-probe") == 0)
-                return kPartS1 | kPartS2 | kPartS3;
+                return kPartS1 | kPartS2 | kPartS3 | kPartSetNoop;
             return safe;
         }
 
@@ -640,6 +733,21 @@ namespace BZROpenShim
         bool NeedUpdatePrologueMatches(uint32_t addr)
         {
             static const uint8_t kPrologue[6] = { 0x55, 0x8B, 0xEC, 0x56, 0x8B, 0xF1 };
+            __try
+            {
+                return std::memcmp(reinterpret_cast<const void*>(static_cast<uintptr_t>(addr)), kPrologue,
+                                   sizeof(kPrologue)) == 0;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
+        // S4: the Node transform setter prologue (push ebp; mov ebp,esp; mov edx,[ebp+8]).
+        bool SetterPrologueMatches(uint32_t addr)
+        {
+            static const uint8_t kPrologue[6] = { 0x55, 0x8B, 0xEC, 0x8B, 0x55, 0x08 };
             __try
             {
                 return std::memcmp(reinterpret_cast<const void*>(static_cast<uintptr_t>(addr)), kPrologue,
@@ -729,7 +837,7 @@ namespace BZROpenShim
             }
 
             const int parts = ShavePartsFromConfig();
-            LogShimA(LogLevel::Info, kComponent, "[OGRE SHAVE] mode parts=%d (1=S1 2=S2 4=S3 8=probe 16=S3clean)", parts);
+            LogShimA(LogLevel::Info, kComponent, "[OGRE SHAVE] mode parts=%d (1=S1 2=S2 4=S3 8=probe 16=S3clean 32=S4setnoop)", parts);
             g_s3RootUpdateReturn = sceneNodeUpdate - 0x242D5;
             g_s3ModeClean = (parts & kPartS3Clean) != 0;
             g_s3Enabled = (parts & (kPartS3 | kPartS3Clean)) != 0;
@@ -816,6 +924,44 @@ namespace BZROpenShim
                     LogShimA(LogLevel::Warn, kComponent, "[OGRE SHAVE] could not patch SceneNode::_update; left stock");
                     return false;
                 }
+            }
+            // S4: the three virtual Node transform setters (body RVAs come from
+            // their export thunks; 6 whole prologue bytes: push ebp; mov ebp,esp;
+            // mov edx,[ebp+8] -> trampoline resumes at +6).
+            if (parts & kPartSetNoop)
+            {
+                const uint32_t setPositionExport = exportAt(ogre, "?setPosition@Node@Ogre@@UAEXABVVector3@2@@Z");
+                const uint32_t setOrientationExport = exportAt(ogre, "?setOrientation@Node@Ogre@@UAEXABVQuaternion@2@@Z");
+                const uint32_t setScaleExport = exportAt(ogre, "?setScale@Node@Ogre@@UAEXABVVector3@2@@Z");
+                const auto installSetter = [&](uint32_t body, void* hook) -> void* {
+                    constexpr size_t kPrologueLen = 6;
+                    if (body == 0 || !SetterPrologueMatches(body))
+                        return nullptr;
+                    void* tramp = AllocTrampoline(body, kPrologueLen, body + kPrologueLen);
+                    if (!tramp)
+                        return nullptr;
+                    std::vector<uint8_t> payload = JmpPayload(body,
+                        static_cast<uint32_t>(reinterpret_cast<uintptr_t>(hook)), kPrologueLen);
+                    if (!WriteCode(body, payload.data(), payload.size()))
+                        return nullptr;
+                    return tramp;
+                };
+                const uint32_t posBody = JumpTargetOf(setPositionExport);
+                const uint32_t oriBody = JumpTargetOf(setOrientationExport);
+                const uint32_t scaleBody = JumpTargetOf(setScaleExport);
+                void* posTramp = installSetter(posBody, reinterpret_cast<void*>(&HookNodeSetPosition));
+                void* oriTramp = installSetter(oriBody, reinterpret_cast<void*>(&HookNodeSetOrientation));
+                void* scaleTramp = installSetter(scaleBody, reinterpret_cast<void*>(&HookNodeSetScale));
+                if (posTramp)
+                    g_setPositionNext = reinterpret_cast<FnNodeSetVec3>(posTramp);
+                if (oriTramp)
+                    g_setOrientationNext = reinterpret_cast<FnNodeSetQuat>(oriTramp);
+                if (scaleTramp)
+                    g_setScaleNext = reinterpret_cast<FnNodeSetVec3>(scaleTramp);
+                LogShimA(LogLevel::Info, kComponent,
+                         "[OGRE SHAVE] S4 transform setter no-op: setPosition 0x%08X %hs, setOrientation 0x%08X %hs, setScale 0x%08X %hs",
+                         posBody, posTramp ? "on" : "off", oriBody, oriTramp ? "on" : "off", scaleBody,
+                         scaleTramp ? "on" : "off");
             }
             if (!(parts & kPartProbe))
                 return true;
