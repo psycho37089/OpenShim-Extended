@@ -254,8 +254,26 @@ policy + tests + a guarded row + an `OPENSHIM_DISABLE_*` switch and logs.
   is what lets it see and hold the surplus. A direct shim-side build order
   for full-mode teams is the remaining piece.
 
+### F3 direct build orders for aiCore (full mode) teams - 1.1.0.193
+- `ScanAiRichBuild` in `src/patches/rts_commands.cpp` (dispatcher flag
+  `g_AiExpandActive`, enabled by `[Gameplay] AiCommander` + single player;
+  kill switch `OPENSHIM_DISABLE_AI_EXPAND`). For AI teams WITHOUT a native
+  AI_Team object (table slot 0 = aiCore teams): scrap >= 60% of scrap cap
+  (RichForBuild line, cap includes shared caps) and >= 12 scrap, constructor
+  rig idle + not busy (+0x228 == 0) with both command records idle -> pick
+  the next building in the team's interest by own counts: factory (<6) ->
+  armory (<2) -> silo (<6) -> barracks (<6), ODF = faction letter from the
+  team's own building ODF (a/s/c/b) + muf/slf/bsilo/barr; class pointer via
+  `GameObjectClassFindByName`; site = rings 36..152 m x 16 angles around the
+  base centroid accepted by the rig's own GetCommand (CMD_DROPOFF 8, strict
+  power filter) and `ProbeCraftPlan`; order = `SetCommand(0x15 BUILD, pos,
+  GameObjectClass*)` (modes above 0x1A are class pointers, FUN_0049d0e0).
+  15 s cooldown per team / 30 s after a failure. Logs: `[RTS] ai expand team
+  N rig=0x.. build <odf> class=0x.. at (x, z) scrap A/B (rich, fac f arm a
+  silo s barr b)`, plus `no site`, `class not found`, `BUILD order refused`.
+  Not yet live-verified.
+
 ### Still to do in wishlist order
-- F3: direct shim build order for aiCore (full mode) teams (rig BUILD param =
-  class/prereq id hypothesis; needs a live probe).
+- F4 gun towers at choke points, F5 silo placement near scrap fields.
 - F4 gun towers at choke points (threat bearings from the ledger).
 - F5 silo placement near scrap fields.

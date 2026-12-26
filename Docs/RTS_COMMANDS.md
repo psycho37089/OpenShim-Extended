@@ -1055,3 +1055,12 @@ broadcast pings. An order without a target object (Hunt) gets no ping.
   plan-validated firing position 200 m from it
   (`include/ai_siege_policy.h`). Logs: `[RTS] ai siege attack|move|no firing
   position`. Kill switch `OPENSHIM_DISABLE_AI_SIEGE`.
+
+## 1.1.0.193 - AI expansion build orders (aiCore / full mode teams)
+
+While an aiCore team (no native AI_Team object) holds 60% of its scrap cap or
+more, an idle construction rig gets a BUILD order for the next building in the
+team's interest - factory (up to 6), armory (up to 2), silo (up to 6),
+barracks (up to 6) - at a site its GetCommand accepts around the base.
+Rides `[Gameplay] AiCommander`; kill switch `OPENSHIM_DISABLE_AI_EXPAND`;
+logs `[RTS] ai expand ...`.

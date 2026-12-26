@@ -436,6 +436,8 @@ namespace BZROpenShim::Hooks
         ULONGLONG g_PlayerCmdMs = 0;
         bool g_HuntBuildingsEnabled = false;
         std::atomic<bool> g_HuntBuildingsActive{ false };
+        bool g_AiExpandEnabled = false;
+        std::atomic<bool> g_AiExpandActive{ false };
         bool g_AmmoAlertEnabled = false;
         bool g_ScrapAlertEnabled = false;
         bool g_FollowEnabled = false;
@@ -4359,6 +4361,279 @@ namespace BZROpenShim::Hooks
             }
         }
 
+        // ---- AI expansion build orders (wishlist F3, 1.1.0.193, user) ----------
+        // "when they place more factories and armories they get more scrap its
+        // on their best interest": the want-writing AI commander only reaches
+        // native-plan AI (Basic aip / Dynamic units). Teams on CR's aiCore
+        // (Advanced / full) have no native plan to write, so this scan orders
+        // their constructor directly: while the team is RICH (scrap at 60% of
+        // its scrap cap, the 1.1.0.192 line) and its construction rig is idle
+        // + not busy, the rig gets a BUILD order for the next building in the
+        // team's interest - factory (scrap trickle on geysers, up to 6),
+        // armory (up to 2), silo (up to 6), barracks (up to 6) - at the first
+        // ring site around the team's base that its own GetCommand accepts
+        // (CMD_DROPOFF 8, with the strict power filter) and the engine plan
+        // probe reaches. The BUILD param is the building's GameObjectClass*
+        // (mode ids above 0x1A are class pointers, FUN_0049d0e0), resolved
+        // with GameObjectClassFindByName. Only teams without a native AI_Team
+        // object (aiCore teams). Kill switch OPENSHIM_DISABLE_AI_EXPAND;
+        // logs [RTS] ai expand ...; rides the AI commander switch.
+        struct ExpandTeamTrack
+        {
+            ULONGLONG lastOrderMs;
+            ULONGLONG lastFailMs;
+        };
+        ExpandTeamTrack g_ExpandTrack[16];
+        constexpr ULONGLONG kExpandCooldownMs = 15000;
+        constexpr ULONGLONG kExpandFailCooldownMs = 30000;
+        constexpr int kExpandMinScrap = 12;
+        uintptr_t g_FnGameObjectClassFindByName = 0;
+        uint32_t g_AiExpandTableVar = 0;
+        bool g_AiExpandBound = false;
+        bool g_AiExpandOff = false;
+        bool g_AiExpandOffRead = false;
+        volatile long g_ExpandLogBudget = 64;
+
+        bool BindAiExpandOnce()
+        {
+            if (g_AiExpandBound)
+                return true;
+            uint32_t findClass = 0;
+            uint32_t aiTable = 0;
+            const HookEngine::EngineRow rows[] = {
+                { "GameObjectClassFindByName", &findClass },
+                { "AiTeamTable", &aiTable },
+            };
+            if (!HookEngine::BindEngineRows("RTS AI expansion", rows) || findClass == 0 || aiTable == 0)
+            {
+                Log(L"[RTS] ai expand: engine rows did not bind; off\n");
+                g_AiExpandOff = true;
+                return false;
+            }
+            g_FnGameObjectClassFindByName = findClass;
+            g_AiExpandTableVar = aiTable;
+            g_AiExpandBound = true;
+            return true;
+        }
+
+        bool ReadExpandTeamScrap(int team, int& scrap, int& scrapMax)
+        {
+            __try
+            {
+                const uintptr_t table = EngineGlobals::TeamPointerTable();
+                if (table == 0 || team < 0 || team >= 16)
+                    return false;
+                const uintptr_t teamPtr = *reinterpret_cast<const uint32_t*>(table + static_cast<size_t>(team) * 4);
+                if (teamPtr == 0)
+                    return false;
+                scrap = static_cast<int>(*reinterpret_cast<const uint32_t*>(teamPtr + 0x16C) ^ 0x33333333u);
+                scrapMax = *reinterpret_cast<const int*>(teamPtr + 0x170);
+                return true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
+        // Buildings (base centroid + faction prefix only; turrets count as base).
+        bool ExpandIsBuildingLabel(const char* label)
+        {
+            static const char* const kBase[] = {
+                "recycler", "factory", "armory", "barracks", "supplydepot", "servicedepot",
+                "repairdepot", "comm", "powerplant", "turret", "hangar", "scrapsilo", "silo", "bunk",
+            };
+            if (label == nullptr)
+                return false;
+            for (const char* k : kBase)
+            {
+                if (std::strcmp(label, k) == 0)
+                    return true;
+            }
+            return false;
+        }
+
+        void ScanAiRichBuild(size_t n, void* user, ULONGLONG now)
+        {
+            if (!g_AiExpandOffRead)
+            {
+                g_AiExpandOffRead = true;
+                g_AiExpandOff = GetEnvironmentVariableA("OPENSHIM_DISABLE_AI_EXPAND", nullptr, 0) != 0;
+                if (g_AiExpandOff)
+                    Log(L"[RTS] ai expand disabled by OPENSHIM_DISABLE_AI_EXPAND\n");
+            }
+            if (g_AiExpandOff || !BindAiExpandOnce())
+                return;
+            const uint32_t table = *reinterpret_cast<const uint32_t*>(g_AiExpandTableVar);
+            if (table == 0)
+                return;
+            typedef void* (__cdecl* FnFindClassByName)(const char*);
+            FnFindClassByName findClass = reinterpret_cast<FnFindClassByName>(g_FnGameObjectClassFindByName);
+            for (int team = 2; team < 16; ++team)
+            {
+                const uint32_t ai = *reinterpret_cast<const uint32_t*>(table + static_cast<uintptr_t>(team) * 4);
+                if (ai != 0)
+                    continue; // native-plan team: the AI commander's wants already drive it
+                int scrap = 0, scrapMax = 0;
+                if (!ReadExpandTeamScrap(team, scrap, scrapMax))
+                    continue;
+                if (scrap < kExpandMinScrap || scrapMax <= 0)
+                    continue;
+                if (static_cast<long long>(scrap) * 100 < static_cast<long long>(scrapMax) * 60)
+                    continue; // not rich: below 60% of the cap
+                ExpandTeamTrack& tr = g_ExpandTrack[team];
+                if (tr.lastOrderMs != 0 && now - tr.lastOrderMs < kExpandCooldownMs)
+                    continue;
+                if (tr.lastFailMs != 0 && now - tr.lastFailMs < kExpandFailCooldownMs)
+                    continue;
+
+                int factories = 0, armories = 0, silos = 0, barracks = 0;
+                float bx = 0.0f, by = 0.0f, bz = 0.0f;
+                int bcount = 0;
+                char prefix = 0;
+                void* rig = nullptr;
+                for (size_t i = 0; i < n; ++i)
+                {
+                    void* const obj = g_ObjectScratch[i];
+                    int objTeam = 0;
+                    if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + kGameObjectActualTeamOffset, objTeam) ||
+                        objTeam != team)
+                        continue;
+                    char label[24] = {};
+                    if (!TryGetCraftClassLabel(obj, label, sizeof(label)) || label[0] == '\0')
+                        continue;
+                    if (std::strcmp(label, "factory") == 0)
+                        ++factories;
+                    else if (std::strcmp(label, "armory") == 0)
+                        ++armories;
+                    else if (std::strcmp(label, "scrapsilo") == 0)
+                        ++silos;
+                    else if (std::strcmp(label, "barracks") == 0)
+                        ++barracks;
+                    else if (std::strcmp(label, "constructor") == 0)
+                    {
+                        if (rig == nullptr)
+                            rig = obj;
+                    }
+                    if (ExpandIsBuildingLabel(label))
+                    {
+                        float px = 0.0f, py = 0.0f, pz = 0.0f;
+                        if (SafeReadObjectPosition(obj, px, py, pz))
+                        {
+                            bx += px;
+                            by += py;
+                            bz += pz;
+                            ++bcount;
+                        }
+                        if (prefix == 0)
+                        {
+                            char odf[24] = {};
+                            if (TryGetCraftOdfName(obj, odf, sizeof(odf)) &&
+                                (odf[0] == 'a' || odf[0] == 's' || odf[0] == 'c' || odf[0] == 'b'))
+                                prefix = odf[0];
+                        }
+                    }
+                }
+                if (rig == nullptr || bcount == 0 || prefix == 0)
+                    continue;
+                int curWhat = 0, pendWhat = 0, rigBusy = 1;
+                if (!ReadInt(reinterpret_cast<uintptr_t>(rig) + RtsPlacement::kCurrentRecordOffset +
+                                 RtsPlacement::kRecordWhatOffset,
+                             curWhat) ||
+                    !ReadInt(reinterpret_cast<uintptr_t>(rig) + RtsPlacement::kPendingRecordOffset +
+                                 RtsPlacement::kRecordWhatOffset,
+                             pendWhat) ||
+                    !ReadInt(reinterpret_cast<uintptr_t>(rig) + kRigBusyOffset, rigBusy))
+                    continue;
+                if (!Policy::IsIdle(curWhat, pendWhat) || rigBusy != 0 || !SafeCanCommand(rig))
+                    continue;
+
+                char odf[16] = {};
+                odf[0] = prefix;
+                if (factories < 6)
+                    std::strcpy(odf + 1, "muf");
+                else if (armories < 2)
+                    std::strcpy(odf + 1, "slf");
+                else if (silos < 6)
+                    std::strcpy(odf + 1, "bsilo");
+                else if (barracks < 6)
+                    std::strcpy(odf + 1, "barr");
+                else
+                    continue; // everything capped: nothing more to build
+                void* cls = nullptr;
+                __try
+                {
+                    cls = findClass(odf);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    cls = nullptr;
+                }
+                if (cls == nullptr)
+                {
+                    tr.lastFailMs = now;
+                    if (InterlockedDecrement(&g_ExpandLogBudget) >= 0)
+                        Log(L"[RTS] ai expand team %d: class %hs not found\n", team, odf);
+                    continue;
+                }
+
+                // Site: rings around the base centroid; the rig's own GetCommand
+                // validates the spot (CMD_DROPOFF 8), the strict power filter and
+                // the engine plan probe narrow it down.
+                const float cx = bx / static_cast<float>(bcount);
+                const float cy = by / static_cast<float>(bcount);
+                const float cz = bz / static_cast<float>(bcount);
+                bool placed = false;
+                float pos[3] = { 0.0f, 0.0f, 0.0f };
+                static const float kRingR[] = { 36.0f, 52.0f, 68.0f, 84.0f, 100.0f, 116.0f, 134.0f, 152.0f };
+                for (int r = 0; r < 8 && !placed; ++r)
+                {
+                    for (int a = 0; a < 16 && !placed; ++a)
+                    {
+                        const float ang = (3.14159265f * 2.0f / 16.0f) * static_cast<float>((a + team * 3) & 15);
+                        pos[0] = cx + kRingR[r] * std::cos(ang);
+                        pos[1] = cy;
+                        pos[2] = cz + kRingR[r] * std::sin(ang);
+                        int result = 0;
+                        bool queried = false;
+                        SuppressRtsGhostRecord(true);
+                        queried = SafeRigGetCommand(rig, pos, result);
+                        SuppressRtsGhostRecord(false);
+                        if (!queried)
+                            continue;
+                        result = FilterRtsPowerPlacement(rig, result);
+                        if (result != Policy::kCmdDropoff)
+                            continue;
+                        float length = 0.0f;
+                        if (!ProbeCraftPlan(rig, pos[0], pos[2], length))
+                            continue;
+                        placed = true;
+                    }
+                }
+                if (!placed)
+                {
+                    tr.lastFailMs = now;
+                    if (InterlockedDecrement(&g_ExpandLogBudget) >= 0)
+                        Log(L"[RTS] ai expand team %d: no site for %hs around (%.0f, %.0f) scrap %d/%d\n", team, odf,
+                            static_cast<double>(cx), static_cast<double>(cz), scrap, scrapMax);
+                    continue;
+                }
+                if (!SafeSetCommandWhere(rig, Policy::kCmdBuild, pos, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(cls))))
+                {
+                    tr.lastFailMs = now;
+                    if (InterlockedDecrement(&g_ExpandLogBudget) >= 0)
+                        Log(L"[RTS] ai expand team %d: BUILD order refused for %hs\n", team, odf);
+                    continue;
+                }
+                tr.lastOrderMs = now;
+                if (InterlockedDecrement(&g_ExpandLogBudget) >= 0)
+                    Log(L"[RTS] ai expand team %d rig=0x%08X build %hs class=0x%08X at (%.0f, %.0f) scrap %d/%d (rich, fac %d arm %d silo %d barr %d)\n",
+                        team, SafeGetHandle(rig), odf, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(cls)),
+                        static_cast<double>(pos[0]), static_cast<double>(pos[2]), scrap, scrapMax, factories, armories,
+                        silos, barracks);
+            }
+        }
+
         // Hunt keeper: remember units seen on Hunt; when one idles again
         // (its engagement ended, its service trip is done) put it back on
         // Hunt. Non-deployed craft only; the deploy state is a deliberate
@@ -5099,8 +5374,9 @@ namespace BZROpenShim::Hooks
             const bool huntOn = g_HuntKeeperActive.load(std::memory_order_acquire);
             const bool buildRaidOn = g_HuntBuildingsActive.load(std::memory_order_acquire);
             const bool pilotOn = g_PilotOrdersActive.load(std::memory_order_acquire);
+            const bool aiExpandOn = g_AiExpandActive.load(std::memory_order_acquire);
             if (!idleOn && !ammoOn && !scrapOn && !resupplyOn && !airborneOn && !howitzerOn && !huntOn &&
-                !buildRaidOn)
+                !buildRaidOn && !aiExpandOn)
                 return;
             const ULONGLONG now = GetTickCount64();
             if (now - g_IdleLastScanMs < kIdleScanIntervalMs)
@@ -5112,7 +5388,7 @@ namespace BZROpenShim::Hooks
             if (scrapOn)
                 ScanScrapAlert(user, now);
             if (!idleOn && !ammoOn && !resupplyOn && !airborneOn && !howitzerOn && !huntOn && !buildRaidOn &&
-                !pilotOn)
+                !pilotOn && !aiExpandOn)
                 return;
             const size_t n = SnapshotObjects(g_ObjectScratch, kMaxObjects);
             if (n == 0)
@@ -5179,6 +5455,8 @@ namespace BZROpenShim::Hooks
                 ScanPilotBehavior(n, user, now);
             if (resupplyOn)
                 ScanPathAwareness(n, user, now); // layers 1-4 ride the resupply move stamps
+            if (aiExpandOn)
+                ScanAiRichBuild(n, user, now);
         }
 
         // The console's own number-key consumer, entered in place of
@@ -6202,6 +6480,9 @@ namespace BZROpenShim::Hooks
         // Default ON: direct user ask (2026-12-17: "add a hunt option for
         // APC's to look for buildings in the map... option 7 like the others").
         g_HuntBuildingsEnabled = ReadBoolOption("RtsHuntBuildings", true);
+        // 1.1.0.193 (user): AI expansion build orders for aiCore (full mode)
+        // teams - rides the AI commander switch ([Gameplay] AiCommander).
+        g_AiExpandEnabled = ReadBoolOption("AiCommander", false);
         std::string hold;
         g_HoldMode = Policy::kHoldOff;
         if (TryGetUserConfigString("Gameplay", "RtsHold", hold) && !hold.empty())
@@ -6345,6 +6626,8 @@ namespace BZROpenShim::Hooks
         g_PilotOrdersActive.store(pilotOrders, std::memory_order_release);
         const bool buildRaid = g_HuntBuildingsEnabled && g_SharedReady && g_AlertsReady && sp;
         g_HuntBuildingsActive.store(buildRaid, std::memory_order_release);
+        const bool aiExpand = g_AiExpandEnabled && g_SharedReady && g_AlertsReady && sp;
+        g_AiExpandActive.store(aiExpand, std::memory_order_release);
         static volatile long s_airborneState = -1;
         const long airborneState = (g_AirborneEngageEnabled ? 1 : 0) | (sp ? 2 : 0) |
                                    ((g_SharedReady && g_AlertsReady) ? 4 : 0);
