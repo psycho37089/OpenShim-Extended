@@ -26,6 +26,27 @@ namespace BZROpenShim
 {
 namespace EnvConfig
 {
+    // 1.1.0.195 (perf): the shim only provides OPENSHIM_*/BZR_* variables and
+    // the short-lived BZ_* capture overrides. Everything else a module polls
+    // (SystemRoot, TEMP, ...) is answered by the real environment directly -
+    // skipping the friendly-name mapping chain and the ini lookup, which the
+    // 1.1.0.194 EIP sample caught at 1.45% of the game thread.
+    inline bool IsShimProvidedEnvironmentName(const char* name)
+    {
+        if (name == nullptr)
+            return false;
+        const auto upper = [](char c) { return (c >= 'a' && c <= 'z') ? static_cast<char>(c - 'a' + 'A') : c; };
+        const auto hasPrefix = [&](const char* prefix) {
+            for (const char* n = name; *prefix != '\0'; ++prefix, ++n)
+            {
+                if (*n == '\0' || upper(*n) != *prefix)
+                    return false;
+            }
+            return true;
+        };
+        return hasPrefix("OPENSHIM_") || hasPrefix("BZR_") || hasPrefix("BZ_");
+    }
+
     // The INI files the redirect reads, both beside the executable.
     enum class IniFile
     {

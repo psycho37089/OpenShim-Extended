@@ -100,6 +100,7 @@ namespace BZROpenShim
         // call (millions per session).
         uint64_t g_updates = 0;
         uint64_t g_skips = 0;
+        uint32_t g_logGate = 0;   // 1.1.0.195: GetTickCount64 only every 256 calls
         uint64_t g_cleanWithObjects = 0;
         uint64_t g_topLevel = 0;   // root _update calls = _updateSceneGraph calls
         int g_depth = 0;                         // re-entrancy depth (main thread only)
@@ -511,6 +512,12 @@ namespace BZROpenShim
 
             ++g_updates;
 
+            // 1.1.0.195 (perf): the 5 s clock used to be read on EVERY
+            // SceneNode::_update call (hundreds of thousands per second).
+            // The counter gate checks it every 256 calls instead; the stats
+            // line still lands within a fraction of a millisecond of 5 s.
+            if ((++g_logGate & 0xFFu) != 0)
+                return;
             const LONGLONG now = GetTickCount64();
             if (now - g_lastLog >= 5000)
             {
@@ -602,10 +609,18 @@ namespace BZROpenShim
                 return 0;
             if (_wcsicmp(value, L"full") == 0)
                 return all;
+            // 1.1.0.195 (perf): s3clean drops the S2 prefetch stubs - the EIP
+            // sample of 1.1.0.194 put 4.3% of the game thread's time inside
+            // StubVisibleChildrenAdvance/StubBoundsChildrenHead themselves.
+            // 's3clean-s2' keeps the old set for an A/B.
             if (_wcsicmp(value, L"s3clean") == 0)
+                return kPartS1 | kPartS3Clean | kPartProbe;
+            if (_wcsicmp(value, L"s3clean-s2") == 0)
                 return kPartS1 | kPartS2 | kPartS3Clean | kPartProbe;
             if (_wcsicmp(value, L"no-s2") == 0)
                 return kPartS1 | kPartS3 | kPartProbe;
+            if (_wcsicmp(value, L"full-s2") == 0)
+                return kPartS1 | kPartS2 | kPartS3 | kPartProbe;
             if (_wcsicmp(value, L"no-s1") == 0)
                 return kPartS2 | kPartS3 | kPartProbe;
             if (_wcsicmp(value, L"no-probe") == 0)

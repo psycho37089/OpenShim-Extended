@@ -660,8 +660,23 @@ namespace
     }
 }
 
+void TestShimProvidedNames()
+{
+    using BZROpenShim::EnvConfig::IsShimProvidedEnvironmentName;
+    Check(IsShimProvidedEnvironmentName("OPENSHIM_DISABLE_AI_SIEGE"), "OPENSHIM_ prefix");
+    Check(IsShimProvidedEnvironmentName("openshim_terrain_paint_live"), "lower case OPENSHIM_ prefix");
+    Check(IsShimProvidedEnvironmentName("BZR_DISABLE_CRASH_DUMP"), "BZR_ prefix");
+    Check(IsShimProvidedEnvironmentName("BZ_RELAY_CAPTURE"), "BZ_ capture override");
+    Check(!IsShimProvidedEnvironmentName("SystemRoot"), "ordinary engine probe");
+    Check(!IsShimProvidedEnvironmentName("TEMP"), "TEMP");
+    Check(!IsShimProvidedEnvironmentName(""), "empty");
+    Check(!IsShimProvidedEnvironmentName(nullptr), "null");
+    Check(!IsShimProvidedEnvironmentName("DXVK_HUD"), "other tool prefix");
+}
+
 int main()
 {
+    TestShimProvidedNames();
     TestBooleanKeysNormalise();
     TestFactionFlameNamesIgnoreLegacyIniKey();
     TestDisableNamesInvertPositiveKeys();

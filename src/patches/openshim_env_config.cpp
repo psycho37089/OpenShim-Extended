@@ -167,6 +167,12 @@ DWORD WINAPI OpenShimGetEnvironmentVariableA(LPCSTR name, LPSTR buffer, DWORD si
     if (!name || !*name)
         return ::GetEnvironmentVariableA(name, buffer, size);
 
+    // 1.1.0.195 (perf): every GetEnvironmentVariableA call in the process lands
+    // here; the mapping chain + ini lookup only apply to the shim's own
+    // variables. Ordinary names go straight to the real environment.
+    if (!IsShimProvidedEnvironmentName(name))
+        return ::GetEnvironmentVariableA(name, buffer, size);
+
     const std::filesystem::path& moduleDir = GetModuleDirectory();
     if (moduleDir.empty())
         return GetEnvironmentValue(name, buffer, size, nullptr, processEnvironment);
