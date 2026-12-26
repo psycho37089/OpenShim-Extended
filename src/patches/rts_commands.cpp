@@ -4910,12 +4910,31 @@ namespace BZROpenShim::Hooks
         //     the others get the Hunt order (what 20) so they go out and fight
         //     (the hunt keeper + hover-attack take it from there).
         // Kill switch OPENSHIM_DISABLE_AI_RICH_UNITS; logs [RTS] ai unit ...
+        // 1.1.0.218 (user 2026-12-26: "so many units around my allys recycler
+        // ... all the offensive should have been sent to hunt or attack"):
+        // the surplus units this team's sortie sent out stay on a roster and
+        // are re-ordered whenever aiCore's role pass (CR UpdateUnitRoles, 5 s
+        // beat) puts them back on DEFEND the Recycler or idle. Live 1.1.0.217
+        // session: the sortie's Hunt (what 20) was replaced by DEFEND
+        // <recycler> 0.25-1 s later and 81 of 81 combat units sat around the
+        // Recycler. The sortie now gives the surplus an explicit ATTACK on the
+        // nearest hostile structure (craft when none is left) and the reclaim
+        // step re-sends it every scan the unit is seen on DEFEND/idle again.
+        struct RichSurplusUnit
+        {
+            uint32_t handle;
+            uint32_t targetHandle; // the ATTACK target given (0 = Hunt fallback)
+            ULONGLONG lastOrderMs;
+        };
+        constexpr int kRichSurplusMax = 160;
         struct RichUnitTrack
         {
             ULONGLONG lastOrderMs;
             ULONGLONG lastSortieMs;
             ULONGLONG lastFailMs;
             int nextPick;
+            RichSurplusUnit surplus[kRichSurplusMax];
+            int surplusCount;
         };
         RichUnitTrack g_RichUnitTrack[16];
         constexpr ULONGLONG kRichUnitOrderMs = 6000;
@@ -4923,6 +4942,7 @@ namespace BZROpenShim::Hooks
         constexpr ULONGLONG kRichSortieMs = 12000;
         constexpr ULONGLONG kRichSortieReactiveMs = 10000; // enemy craft seen out: answer fast
         constexpr int kRichSortieReserve = 10; // 1.1.0.207 (user): 10 stay, the rest hunt
+        constexpr ULONGLONG kRichReclaimMs = 2000; // per-unit spacing of the DEFEND-override re-order
         constexpr int kRichMaxFactories = 8;
         constexpr int kRichMaxUnits = 160;
         bool g_RichUnitsOff = false;
@@ -4951,6 +4971,173 @@ namespace BZROpenShim::Hooks
                 return false;
             const auto ok = [](int w) { return w == 0 || w == 1 || w == 2 || w == Policy::kCmdBuild; };
             return ok(curWhat) && ok(pendWhat);
+        }
+
+        // Nearest hostile structure (any enemy Building that is not a mine),
+        // else the nearest hostile craft. Same target test as the APC raid
+        // (ScanHuntBuildings): enemy team, not allied, Building/Craft RTTI.
+        void* PickSortieTarget(void* self, float ux, float uy, float uz, size_t n, float& outDist)
+        {
+            outDist = 0.0f;
+            if (g_FnIsAlly == nullptr)
+                return nullptr;
+            int ownTeam = 0;
+            if (!ReadInt(reinterpret_cast<uintptr_t>(self) + kGameObjectActualTeamOffset, ownTeam))
+                return nullptr;
+            void* bestBuilding = nullptr;
+            float bestBuildingSq = 0.0f;
+            void* bestCraft = nullptr;
+            float bestCraftSq = 0.0f;
+            for (size_t i = 0; i < n; ++i)
+            {
+                void* const other = g_ObjectScratch[i];
+                if (!other || other == self)
+                    continue;
+                int team = 0;
+                if (!ReadInt(reinterpret_cast<uintptr_t>(other) + kGameObjectActualTeamOffset, team) || team < 1 ||
+                    team == ownTeam)
+                    continue;
+                bool ally = true;
+                __try
+                {
+                    ally = g_FnIsAlly(self, other) != 0;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    continue;
+                }
+                if (ally)
+                    continue;
+                const uintptr_t vtable = reinterpret_cast<uintptr_t>(ReadPtr(reinterpret_cast<uintptr_t>(other)));
+                if (!vtable)
+                    continue;
+                RttiNameBuffer otherName;
+                const bool building = VtableDerivesFrom(vtable, ".?AVBuilding@@");
+                const bool craft = VtableDerivesFrom(vtable, ".?AVCraft@@");
+                if (!Policy::IsHuntTarget(building, craft, RttiName(other, otherName)))
+                    continue;
+                float ox = 0.0f, oy = 0.0f, oz = 0.0f;
+                if (!SafeReadObjectPosition(other, ox, oy, oz))
+                    continue;
+                const float dx = ox - ux, dy = oy - uy, dz = oz - uz;
+                const float dSq = dx * dx + dy * dy + dz * dz;
+                if (building)
+                {
+                    if (bestBuilding == nullptr || dSq < bestBuildingSq)
+                    {
+                        bestBuilding = other;
+                        bestBuildingSq = dSq;
+                    }
+                }
+                else if (bestCraft == nullptr || dSq < bestCraftSq)
+                {
+                    bestCraft = other;
+                    bestCraftSq = dSq;
+                }
+            }
+            void* const best = bestBuilding != nullptr ? bestBuilding : bestCraft;
+            if (best != nullptr)
+            {
+                const float bestSq = bestBuilding != nullptr ? bestBuildingSq : bestCraftSq;
+                outDist = bestSq > 0.0f ? static_cast<float>(std::sqrt(static_cast<double>(bestSq))) : 0.0f;
+            }
+            return best;
+        }
+
+        // Adds (or refreshes) a unit on the team's surplus roster.
+        void SurplusRosterNote(RichUnitTrack& tr, uint32_t handle, uint32_t targetHandle, ULONGLONG now)
+        {
+            if (handle == 0)
+                return;
+            for (int i = 0; i < tr.surplusCount; ++i)
+            {
+                if (tr.surplus[i].handle == handle)
+                {
+                    tr.surplus[i].targetHandle = targetHandle;
+                    tr.surplus[i].lastOrderMs = now;
+                    return;
+                }
+            }
+            if (tr.surplusCount < kRichSurplusMax)
+                tr.surplus[tr.surplusCount++] = RichSurplusUnit{ handle, targetHandle, now };
+        }
+
+        // Orders one surplus unit out: ATTACK on the nearest hostile structure
+        // (craft when no structure is left), Hunt only when the map holds no
+        // hostile target at all. Returns true when the order was accepted.
+        bool SendSurplusUnitOut(void* u, RichUnitTrack& tr, ULONGLONG now, size_t n, int* outAttack)
+        {
+            float ux = 0.0f, uy = 0.0f, uz = 0.0f;
+            void* target = nullptr;
+            float dist = 0.0f;
+            if (SafeReadObjectPosition(u, ux, uy, uz))
+                target = PickSortieTarget(u, ux, uy, uz, n, dist);
+            bool ok = false;
+            if (target != nullptr)
+            {
+                ok = SafeSetCommandObj(u, Policy::kCmdAttack, target);
+                if (ok && outAttack != nullptr)
+                    ++*outAttack;
+            }
+            else
+            {
+                ok = SafeSetCommand(u, Policy::kWhatHunt);
+            }
+            if (ok)
+                SurplusRosterNote(tr, SafeGetHandle(u), target != nullptr ? SafeGetHandle(target) : 0u, now);
+            return ok;
+        }
+
+        // Re-orders the roster's units that aiCore's role pass sent back to
+        // DEFEND the Recycler (or left idle): runs on every 250 ms scan pass.
+        void ReclaimSurplus(int team, RichUnitTrack& tr, ULONGLONG now, size_t n)
+        {
+            if (tr.surplusCount == 0)
+                return;
+            int reordered = 0;
+            for (int s = tr.surplusCount - 1; s >= 0; --s)
+            {
+                RichSurplusUnit& e = tr.surplus[s];
+                void* const u = SafeGetObj(e.handle);
+                if (!u)
+                {
+                    tr.surplus[s] = tr.surplus[tr.surplusCount - 1];
+                    --tr.surplusCount;
+                    continue;
+                }
+                int unitTeam = 0;
+                if (ReadInt(reinterpret_cast<uintptr_t>(u) + kGameObjectActualTeamOffset, unitTeam) &&
+                    unitTeam != team)
+                    continue;
+                int32_t deployState = 0;
+                if (ReadInt(reinterpret_cast<uintptr_t>(u) + kCraftDeployState, deployState) &&
+                    deployState == kDeployed)
+                {
+                    // deployed since: static defense now, off the roster
+                    tr.surplus[s] = tr.surplus[tr.surplusCount - 1];
+                    --tr.surplusCount;
+                    continue;
+                }
+                int what = 0;
+                int who = 0;
+                if (!ReadInt(reinterpret_cast<uintptr_t>(u) + kCurCmdWhatOffset, what) ||
+                    !ReadInt(reinterpret_cast<uintptr_t>(u) + kCurCmdWhoOffset, who))
+                    continue;
+                if (what == Policy::kCmdAttack && e.targetHandle != 0 &&
+                    static_cast<uint32_t>(who) == e.targetHandle)
+                    continue; // still on the ATTACK we gave it
+                if (what == Policy::kWhatHunt && e.targetHandle == 0)
+                    continue; // still hunting (no hostile target existed)
+                if (what != RtsPlacement::kCmdDefend && !Policy::IsIdleWhat(what))
+                    continue; // engaged / moving / servicing: leave it
+                if (now - e.lastOrderMs < kRichReclaimMs)
+                    continue;
+                if (SendSurplusUnitOut(u, tr, now, n, nullptr))
+                    ++reordered;
+            }
+            if (reordered > 0 && InterlockedDecrement(&g_RichUnitLogBudget) >= 0)
+                Log(L"[RTS] ai unit team %d: %d surplus re-ordered (aiCore DEFEND/idle; roster %d)\n", team,
+                    reordered, tr.surplusCount);
         }
 
         void ScanAiRichUnits(size_t n, void* user, ULONGLONG now)
@@ -5171,10 +5358,11 @@ namespace BZROpenShim::Hooks
                     (void)rich;
                     const int reserve = unitCount < kRichSortieReserve ? unitCount : kRichSortieReserve;
                     int sent = 0;
+                    int sentAttack = 0;
                     for (int k = reserve; k < unitCount; ++k)
                     {
                         void* const u = units[order[k]];
-                        if (SafeSetCommand(u, Policy::kWhatHunt))
+                        if (SendSurplusUnitOut(u, tr, now, n, &sentAttack))
                             ++sent;
                     }
                     // 1.1.0.213 (user: "units still hovering at the recycler"):
@@ -5204,9 +5392,17 @@ namespace BZROpenShim::Hooks
                     if (sent > 0 || reserve == unitCount)
                         tr.lastSortieMs = now;
                     if (sent > 0 && InterlockedDecrement(&g_RichUnitLogBudget) >= 0)
-                        Log(L"[RTS] ai unit team %d: sortie sent %d of %d idle combat units (reserve %d near base%hs) scrap %d/%d\n",
-                            team, sent, unitCount, reserve, enemyOut ? ", enemy out" : "", scrap, scrapMax);
+                        Log(L"[RTS] ai unit team %d: sortie sent %d of %d idle combat units (reserve %d near base%hs, %d -> attack) scrap %d/%d\n",
+                            team, sent, unitCount, reserve, enemyOut ? ", enemy out" : "", sentAttack, scrap,
+                            scrapMax);
                 }
+
+                // ---- reclaim: aiCore's 5 s role pass re-DEFENDs the sortie units --
+                // Runs every scan pass (250 ms), so the recall aiCore writes on
+                // its beat is replaced by the ATTACK again almost at once and
+                // the surplus units keep marching out instead of piling up on
+                // the Recycler.
+                ReclaimSurplus(team, tr, now, n);
 
                 // ---- spread: undeployed turrets / howitzers move to a ring -------
                 // Golden-angle ring around the base so they spread instead of
