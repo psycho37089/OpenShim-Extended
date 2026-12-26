@@ -1734,6 +1734,7 @@ namespace BZROpenShim
             {"InstallMachineGunCannonParamsIfPossible", &InstallMachineGunCannonParamsIfPossible},
             {"InstallChargeGunSalvoGuardIfPossible", &InstallChargeGunSalvoGuardIfPossible},
             {"InstallSaveStateStepGuardIfPossible", &InstallSaveStateStepGuardIfPossible},
+            {"InstallTaskStateGuardIfPossible", &InstallTaskStateGuardIfPossible},
             {"InstallLoadScreenListIfPossible", &InstallLoadScreenListIfPossible},
             {"InstallSaveScreenSlotsIfPossible", &InstallSaveScreenSlotsIfPossible},
             {"InstallLauncherSalvoIfPossible", &InstallLauncherSalvoIfPossible},

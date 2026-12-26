@@ -388,6 +388,7 @@
     <ClCompile Include="src\patches\machinegun_cannon_params.cpp" />
     <ClCompile Include="src\patches\chargegun_salvo_guard.cpp" />
     <ClCompile Include="src\patches\save_state_step_guard.cpp" />
+    <ClCompile Include="src\patches\task_state_guard.cpp" />
     <ClCompile Include="src\patches\load_screen_list.cpp" />
     <ClCompile Include="src\patches\save_screen_slots.cpp" />
     <ClCompile Include="src\patches\cr_compat_audit.cpp" />

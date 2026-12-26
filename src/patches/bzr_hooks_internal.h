@@ -1817,6 +1817,8 @@ namespace BZROpenShim
         void InstallMachineGunCannonParamsIfPossible();
         void InstallChargeGunSalvoGuardIfPossible();
         void InstallSaveStateStepGuardIfPossible();
+        // UnitTask state machine null-target crash fail-soft (task_state_guard.cpp).
+        void InstallTaskStateGuardIfPossible();
         // Launcher salvoCount/salvoDelay/shotVariance ODF keys (launcher_salvo.cpp).
         void InstallLauncherSalvoIfPossible();
         // SceneManager::destroyAllEntities is about to free every Entity:
