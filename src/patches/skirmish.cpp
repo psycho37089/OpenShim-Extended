@@ -132,9 +132,12 @@ namespace BZROpenShim
                 // 1.1.0.158: [Skirmish] PlayerTeam: the player's team number
                 // (default 1). Same number = ally; any other team is hostile.
                 int playerGroup = 1;
-                // 1.1.0.159: [Skirmish] ShareResources: team-mates (the player
-                // and any AIs on the same team number) pool scrap and pilots.
-                bool shareResources = true;
+                // 1.1.0.159: [Skirmish] ShareResources pooled scrap and pilots
+                // together. 1.1.0.191 (user): split into ShareScrap and
+                // SharePilots; the legacy ShareResources key is still read as
+                // the default for both when the new keys are absent.
+                bool shareScrap = true;
+                bool sharePilots = true;
                 // 1.1.0.166 (user): SKIRMISH 'AI build delay' - an AI team waits
                 // that many seconds between builds (0 = off; steps of 10 in the
                 // screen). The player's team is never delayed.
@@ -329,7 +332,13 @@ namespace BZROpenShim
                     g_Config.playerGroup = teamOf(playerTeam, 1);
                     if (g_Config.playerGroup < 1)
                         g_Config.playerGroup = 1;
-                    g_Config.shareResources = GetPrivateProfileIntA("Skirmish", "ShareResources", 1, ini.c_str()) != 0;
+                    {
+                        const int legacyShare = GetPrivateProfileIntA("Skirmish", "ShareResources", 1, ini.c_str());
+                        g_Config.shareScrap =
+                            GetPrivateProfileIntA("Skirmish", "ShareScrap", legacyShare ? 1 : 0, ini.c_str()) != 0;
+                        g_Config.sharePilots =
+                            GetPrivateProfileIntA("Skirmish", "SharePilots", legacyShare ? 1 : 0, ini.c_str()) != 0;
+                    }
                     g_Config.aiBuildDelay = GetPrivateProfileIntA("Skirmish", "AiBuildDelay", 0, ini.c_str());
                     if (g_Config.aiBuildDelay < 0)
                         g_Config.aiBuildDelay = 0;
@@ -1741,22 +1750,41 @@ namespace BZROpenShim
             // Team+0x16C curScrap (XOR 0x33333333), +0x170 maxScrap, +0x174
             // curPilot, +0x178 maxPilot. The pool is the sum of the members'
             // holdings; each tick the change of every member's field since the
-            // last tick moves the pool, then every member gets min(pool, its
-            // cap) - a common pool where a team's displayed scrap is the pool
-            // itself until its own cap.
+            // last tick moves the pool, then every member gets min(pool, cap).
+            //
+            // 1.1.0.191 (user): two separate switches ([Skirmish] ShareScrap /
+            // SharePilots; legacy ShareResources stays the default for both) and
+            // a SHARED CAP: the members' own caps (scrap: recycler + every silo;
+            // pilots: barracks/recycler) are summed per group, each member's
+            // engine cap field is written with the sum and every member may
+            // hold min(pool, sharedCap). So every silo or barracks either
+            // partner builds raises the cap for both. The engine adjusts a
+            // cap additively (Team::AddMaxScrap +-scrapHold when a building
+            // completes / dies), so a cap value that differs from the one we
+            // wrote is applied as a delta to that member's own cap.
             struct ShareState
             {
-                bool init = false;
+                bool initScrap = false;
+                bool initPilot = false;
                 int poolScrap[16] = {};
                 int poolPilot[16] = {};
                 int seenScrap[16] = {};
                 int seenPilot[16] = {};
+                int ownCapScrap[16] = {};
+                int ownCapPilot[16] = {};
+                int wroteCapScrap[16] = {};
+                int wroteCapPilot[16] = {};
+                int sharedCapScrap[16] = {};
+                int sharedCapPilot[16] = {};
+                bool capInitScrap[16] = {};
+                bool capInitPilot[16] = {};
             };
             ShareState g_Share;
             uint32_t g_ShareGen = 0;
             bool g_ShareGenSeen = false;
             ULONGLONG g_ShareLastMs = 0;
             bool g_ShareLogged = false;
+            long g_ShareCapLogBudget = 24;
 
             bool ReadTeamResource(bool pilot, int team, int& cur, int& cap)
             {
@@ -1787,9 +1815,30 @@ namespace BZROpenShim
                 }
             }
 
+            bool WriteTeamCap(bool pilot, int team, int capValue)
+            {
+                __try
+                {
+                    const uintptr_t table = EngineGlobals::TeamPointerTable();
+                    if (table == 0 || team < 0 || team >= 16)
+                        return false;
+                    const uintptr_t teamPtr = *reinterpret_cast<const uint32_t*>(table + static_cast<size_t>(team) * 4);
+                    if (teamPtr == 0)
+                        return false;
+                    *reinterpret_cast<int*>(teamPtr + (pilot ? 0x178 : 0x170)) = capValue;
+                    return true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    return false;
+                }
+            }
+
             void ShareResourcesTick(ULONGLONG now)
             {
-                if (!g_Config.shareResources || g_Phase != Phase::Spawned)
+                const bool shareScrap = g_Config.shareScrap;
+                const bool sharePilots = g_Config.sharePilots;
+                if ((!shareScrap && !sharePilots) || g_Phase != Phase::Spawned)
                     return;
                 if (g_ShareLastMs != 0 && now - g_ShareLastMs < 250)
                     return;
@@ -1812,84 +1861,202 @@ namespace BZROpenShim
                 for (int i = 0; i < kMembers; ++i)
                     if (memberGroup[i] > 0 && memberGroup[i] < 16)
                         ++count[memberGroup[i]];
-                if (!g_Share.init)
+
+                // --- shared caps: learn each member's own cap, write the group SUM ---
+                for (int i = 0; i < kMembers; ++i)
                 {
-                    g_Share = ShareState();
+                    const int g = memberGroup[i];
+                    if (g <= 0 || g >= 16 || count[g] < 2)
+                        continue;
+                    const int t = memberTeam[i];
+                    int cur = 0, cap = 0;
+                    if (shareScrap && ReadTeamResource(false, t, cur, cap))
+                    {
+                        if (!g_Share.capInitScrap[t])
+                        {
+                            g_Share.ownCapScrap[t] = cap;
+                            g_Share.wroteCapScrap[t] = cap;
+                            g_Share.capInitScrap[t] = true;
+                        }
+                        else if (cap != g_Share.wroteCapScrap[t])
+                        {
+                            // Engine adjusted the cap: additive (AddMaxScrap +-build
+                            // scrapHold) grows the own cap; a value that cannot be a
+                            // delta is an absolute recalc -> take it as the own cap.
+                            const int grew = g_Share.ownCapScrap[t] + (cap - g_Share.wroteCapScrap[t]);
+                            g_Share.ownCapScrap[t] = grew >= 1 ? grew : cap;
+                        }
+                    }
+                    if (sharePilots && ReadTeamResource(true, t, cur, cap))
+                    {
+                        if (!g_Share.capInitPilot[t])
+                        {
+                            g_Share.ownCapPilot[t] = cap;
+                            g_Share.wroteCapPilot[t] = cap;
+                            g_Share.capInitPilot[t] = true;
+                        }
+                        else if (cap != g_Share.wroteCapPilot[t])
+                        {
+                            const int grew = g_Share.ownCapPilot[t] + (cap - g_Share.wroteCapPilot[t]);
+                            g_Share.ownCapPilot[t] = grew >= 1 ? grew : cap;
+                        }
+                    }
+                }
+                for (int g = 1; g < 16; ++g)
+                {
+                    if (count[g] < 2)
+                        continue;
+                    int sumScrap = 0, sumPilot = 0;
+                    for (int i = 0; i < kMembers; ++i)
+                    {
+                        if (memberGroup[i] != g)
+                            continue;
+                        sumScrap += g_Share.ownCapScrap[memberTeam[i]];
+                        sumPilot += g_Share.ownCapPilot[memberTeam[i]];
+                    }
+                    const bool changeS = shareScrap && g_Share.sharedCapScrap[g] != sumScrap;
+                    const bool changeP = sharePilots && g_Share.sharedCapPilot[g] != sumPilot;
+                    if (!changeS && !changeP)
+                        continue;
+                    g_Share.sharedCapScrap[g] = sumScrap;
+                    g_Share.sharedCapPilot[g] = sumPilot;
+                    for (int i = 0; i < kMembers; ++i)
+                    {
+                        if (memberGroup[i] != g)
+                            continue;
+                        const int t = memberTeam[i];
+                        if (shareScrap && sumScrap > 0)
+                        {
+                            int cur = 0, cap = 0;
+                            if (ReadTeamResource(false, t, cur, cap) && cap != sumScrap &&
+                                WriteTeamCap(false, t, sumScrap))
+                                g_Share.wroteCapScrap[t] = sumScrap;
+                        }
+                        if (sharePilots && sumPilot > 0)
+                        {
+                            int cur = 0, cap = 0;
+                            if (ReadTeamResource(true, t, cur, cap) && cap != sumPilot &&
+                                WriteTeamCap(true, t, sumPilot))
+                                g_Share.wroteCapPilot[t] = sumPilot;
+                        }
+                    }
+                    if (InterlockedDecrement(&g_ShareCapLogBudget) >= 0)
+                        LogShimA(LogLevel::Info, kComponent,
+                                 "share caps group %d: scrap %d, pilots %d (scrap shared=%d pilots shared=%d)",
+                                 g, sumScrap, sumPilot, shareScrap ? 1 : 0, sharePilots ? 1 : 0);
+                }
+
+                // --- scrap pool ---
+                if (shareScrap)
+                {
+                    if (!g_Share.initScrap)
+                    {
+                        for (int i = 0; i < kMembers; ++i)
+                        {
+                            const int g = memberGroup[i];
+                            if (g <= 0 || g >= 16 || count[g] < 2)
+                                continue;
+                            int cur = 0, cap = 0;
+                            if (ReadTeamResource(false, memberTeam[i], cur, cap))
+                            {
+                                g_Share.poolScrap[g] += cur;
+                                g_Share.seenScrap[memberTeam[i]] = cur;
+                            }
+                        }
+                        g_Share.initScrap = true;
+                    }
                     for (int i = 0; i < kMembers; ++i)
                     {
                         const int g = memberGroup[i];
                         if (g <= 0 || g >= 16 || count[g] < 2)
                             continue;
+                        const int t = memberTeam[i];
                         int cur = 0, cap = 0;
-                        if (ReadTeamResource(false, memberTeam[i], cur, cap))
+                        if (ReadTeamResource(false, t, cur, cap))
                         {
-                            g_Share.poolScrap[g] += cur;
-                            g_Share.seenScrap[memberTeam[i]] = cur;
-                        }
-                        if (ReadTeamResource(true, memberTeam[i], cur, cap))
-                        {
-                            g_Share.poolPilot[g] += cur;
-                            g_Share.seenPilot[memberTeam[i]] = cur;
+                            g_Share.poolScrap[g] += cur - g_Share.seenScrap[t];
+                            g_Share.seenScrap[t] = cur;
                         }
                     }
-                    g_Share.init = true;
-                }
-                bool any = false;
-                for (int i = 0; i < kMembers; ++i)
-                {
-                    const int g = memberGroup[i];
-                    if (g <= 0 || g >= 16 || count[g] < 2)
-                        continue;
-                    any = true;
-                    const int t = memberTeam[i];
-                    int cur = 0, cap = 0;
-                    if (ReadTeamResource(false, t, cur, cap))
+                    for (int g = 1; g < 16; ++g)
+                        if (g_Share.poolScrap[g] < 0)
+                            g_Share.poolScrap[g] = 0;
+                    for (int i = 0; i < kMembers; ++i)
                     {
-                        g_Share.poolScrap[g] += cur - g_Share.seenScrap[t];
-                        g_Share.seenScrap[t] = cur;
-                    }
-                    if (ReadTeamResource(true, t, cur, cap))
-                    {
-                        g_Share.poolPilot[g] += cur - g_Share.seenPilot[t];
-                        g_Share.seenPilot[t] = cur;
-                    }
-                }
-                if (!any)
-                    return;
-                for (int g = 1; g < 16; ++g)
-                {
-                    if (g_Share.poolScrap[g] < 0)
-                        g_Share.poolScrap[g] = 0;
-                    if (g_Share.poolPilot[g] < 0)
-                        g_Share.poolPilot[g] = 0;
-                }
-                for (int i = 0; i < kMembers; ++i)
-                {
-                    const int g = memberGroup[i];
-                    if (g <= 0 || g >= 16 || count[g] < 2)
-                        continue;
-                    const int t = memberTeam[i];
-                    int cur = 0, cap = 0;
-                    if (ReadTeamResource(false, t, cur, cap))
-                    {
-                        const int target = g_Share.poolScrap[g] > cap ? cap : g_Share.poolScrap[g];
+                        const int g = memberGroup[i];
+                        if (g <= 0 || g >= 16 || count[g] < 2)
+                            continue;
+                        const int t = memberTeam[i];
+                        int cur = 0, cap = 0;
+                        if (!ReadTeamResource(false, t, cur, cap))
+                            continue;
+                        const int limit = g_Share.sharedCapScrap[g] > 0 ? g_Share.sharedCapScrap[g] : cap;
+                        const int target = g_Share.poolScrap[g] > limit ? limit : g_Share.poolScrap[g];
                         if (target != cur && SafeSetScrap(t, target))
                             g_Share.seenScrap[t] = target;
                     }
-                    if (ReadTeamResource(true, t, cur, cap))
+                }
+
+                // --- pilot pool ---
+                if (sharePilots)
+                {
+                    if (!g_Share.initPilot)
                     {
-                        const int target = g_Share.poolPilot[g] > cap ? cap : g_Share.poolPilot[g];
+                        for (int i = 0; i < kMembers; ++i)
+                        {
+                            const int g = memberGroup[i];
+                            if (g <= 0 || g >= 16 || count[g] < 2)
+                                continue;
+                            int cur = 0, cap = 0;
+                            if (ReadTeamResource(true, memberTeam[i], cur, cap))
+                            {
+                                g_Share.poolPilot[g] += cur;
+                                g_Share.seenPilot[memberTeam[i]] = cur;
+                            }
+                        }
+                        g_Share.initPilot = true;
+                    }
+                    for (int i = 0; i < kMembers; ++i)
+                    {
+                        const int g = memberGroup[i];
+                        if (g <= 0 || g >= 16 || count[g] < 2)
+                            continue;
+                        const int t = memberTeam[i];
+                        int cur = 0, cap = 0;
+                        if (ReadTeamResource(true, t, cur, cap))
+                        {
+                            g_Share.poolPilot[g] += cur - g_Share.seenPilot[t];
+                            g_Share.seenPilot[t] = cur;
+                        }
+                    }
+                    for (int g = 1; g < 16; ++g)
+                        if (g_Share.poolPilot[g] < 0)
+                            g_Share.poolPilot[g] = 0;
+                    for (int i = 0; i < kMembers; ++i)
+                    {
+                        const int g = memberGroup[i];
+                        if (g <= 0 || g >= 16 || count[g] < 2)
+                            continue;
+                        const int t = memberTeam[i];
+                        int cur = 0, cap = 0;
+                        if (!ReadTeamResource(true, t, cur, cap))
+                            continue;
+                        const int limit = g_Share.sharedCapPilot[g] > 0 ? g_Share.sharedCapPilot[g] : cap;
+                        const int target = g_Share.poolPilot[g] > limit ? limit : g_Share.poolPilot[g];
                         if (target != cur && SafeSetPilot(t, target))
                             g_Share.seenPilot[t] = target;
                     }
                 }
+
                 if (!g_ShareLogged)
                 {
                     g_ShareLogged = true;
                     LogShimA(LogLevel::Info, kComponent,
-                             "share resources on: team %d (team no %d), AI %d (team no %d), extras %d/%d/%d - pool scrap",
+                             "share resources on: team %d (team no %d), AI %d (team no %d), extras %d/%d/%d - "
+                             "share scrap=%d pilots=%d",
                              kPlayerTeam, g_Config.playerGroup, g_Config.aiTeam, g_Config.aiGroup,
-                             g_Config.extra[0].group, g_Config.extra[1].group, g_Config.extra[2].group);
+                             g_Config.extra[0].group, g_Config.extra[1].group, g_Config.extra[2].group,
+                             shareScrap ? 1 : 0, sharePilots ? 1 : 0);
                 }
             }
 
