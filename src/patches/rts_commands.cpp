@@ -4678,67 +4678,36 @@ namespace BZROpenShim::Hooks
                 // 1.1.0.208: the shipped building stems are not one pattern
                 // (NSDF avmuf / abbarr / abtowe / avslf, CCA cvmuf ...; live
                 // 1.1.0.207: "class cmuf not found"). Try the candidates per kind.
-                char odf[16] = {};
-                bool wantTurret = false;
-                int wantSilo = 0; // 0 none, 1 silo (site near scrap when possible)
-                const char* cands[4] = {};
-                int candN = 0;
-                const auto addCand = [&](const char* s) {
-                    if (candN < 4)
-                        cands[candN++] = s;
+                // 1.1.0.219 (user 2026-12-26: "let the AI build turrets and spread
+                // them out"): the kinds are tried IN ORDER in one pass - a kind
+                // that finds no site falls through to the next instead of
+                // spending the whole 30 s fail cooldown on the same unplaceable
+                // one. Live 1.1.0.218: both aiCore teams logged "no site for
+                // avmuf/svmuf" every 30 s (factories < 6 for the whole match),
+                // so the turret branch below was never reached and no gun tower
+                // was ever ordered.
+                enum ExpandKind
+                {
+                    kKindFactory,
+                    kKindArmory,
+                    kKindSilo,
+                    kKindBarracks,
+                    kKindTurret
                 };
-                static char buf0[16], buf1[16], buf2[16];
+                ExpandKind kinds[5];
+                int kindN = 0;
                 if (factories < 6)
-                {
-                    buf0[0] = prefix; strcpy(buf0 + 1, "vmuf"); addCand(buf0);
-                    buf1[0] = prefix; strcpy(buf1 + 1, "muf"); addCand(buf1);
-                }
-                else if (armories < 2)
-                {
-                    buf0[0] = prefix; strcpy(buf0 + 1, "vslf"); addCand(buf0);
-                    buf1[0] = prefix; strcpy(buf1 + 1, "slf"); addCand(buf1);
-                }
-                else if (silos < 6)
-                {
-                    buf0[0] = prefix; strcpy(buf0 + 1, "bsilo"); addCand(buf0);
-                    buf1[0] = prefix; strcpy(buf1 + 1, "vsilo"); addCand(buf1);
-                    buf2[0] = prefix; strcpy(buf2 + 1, "silo"); addCand(buf2);
-                    wantSilo = 1;
-                }
-                else if (barracks < 6)
-                {
-                    buf0[0] = prefix; strcpy(buf0 + 1, "bbarr"); addCand(buf0);
-                    buf1[0] = prefix; strcpy(buf1 + 1, "barr"); addCand(buf1);
-                }
-                else if (turrets < kExpandMaxTurrets)
-                {
-                    // 1.1.0.198 F4: gun towers on the threat corridor.
-                    buf0[0] = prefix; strcpy(buf0 + 1, "btowe"); addCand(buf0);
-                    buf1[0] = prefix; strcpy(buf1 + 1, "towe"); addCand(buf1);
-                    wantTurret = true;
-                }
-                else
+                    kinds[kindN++] = kKindFactory;
+                if (armories < 2)
+                    kinds[kindN++] = kKindArmory;
+                if (silos < 6)
+                    kinds[kindN++] = kKindSilo;
+                if (barracks < 6)
+                    kinds[kindN++] = kKindBarracks;
+                if (turrets < kExpandMaxTurrets)
+                    kinds[kindN++] = kKindTurret;
+                if (kindN == 0)
                     continue; // everything capped: nothing more to build
-                void* cls = nullptr;
-                for (int ci = 0; ci < candN && cls == nullptr; ++ci)
-                {
-                    strncpy_s(odf, sizeof(odf), cands[ci], _TRUNCATE);
-                    __try
-                    {
-                        cls = findClass(odf);
-                    }
-                    __except (EXCEPTION_EXECUTE_HANDLER)
-                    {
-                        cls = nullptr;
-                    }
-                }
-                if (cls == nullptr)
-                {
-                    tr.lastFailMs = now;
-                    if (InterlockedDecrement(&g_ExpandLogBudget) >= 0)
-                        Log(L"[RTS] ai expand team %d: class %hs not found\n", team, odf);
-                    continue;
-                }
 
                 // Site: rings around the base centroid; the rig's own GetCommand
                 // validates the spot (CMD_DROPOFF 8), the strict power filter and
@@ -4748,7 +4717,11 @@ namespace BZROpenShim::Hooks
                 const float cz = bz / static_cast<float>(bcount);
                 bool placed = false;
                 float pos[3] = { 0.0f, 0.0f, 0.0f };
+                int siteTries = 0; // per-pass budget: the fall-through runs several kinds
                 const auto trySite = [&](float sx, float sz) -> bool {
+                    if (siteTries >= 320)
+                        return false;
+                    ++siteTries;
                     pos[0] = sx;
                     pos[1] = cy;
                     pos[2] = sz;
@@ -4764,131 +4737,196 @@ namespace BZROpenShim::Hooks
                     float length = 0.0f;
                     return ProbeCraftPlan(rig, pos[0], pos[2], length);
                 };
-                // 1.1.0.211 (live 1.1.0.210: "no site for avmuf/cvmuf around base"):
-                // factories and armories need power - the strict power filter
-                // refuses any spot away from a geyser, so the base rings never
-                // pass. Try rings around the geysers nearest the base first.
-                if (!wantSilo && wantTurret == false && geyserCount > 0 &&
-                    (std::strstr(odf, "muf") != nullptr || std::strstr(odf, "slf") != nullptr))
+                for (int ki = 0; ki < kindN && !placed; ++ki)
                 {
-                    int order[32];
-                    float gd[32];
-                    for (int g = 0; g < geyserCount; ++g)
+                    const ExpandKind kind = kinds[ki];
+                    char odf[16] = {};
+                    const bool wantTurret = kind == kKindTurret;
+                    const bool wantSilo = kind == kKindSilo;
+                    const char* cands[4] = {};
+                    int candN = 0;
+                    const auto addCand = [&](const char* s) {
+                        if (candN < 4)
+                            cands[candN++] = s;
+                    };
+                    static char buf0[16], buf1[16], buf2[16];
+                    switch (kind)
                     {
-                        order[g] = g;
-                        const float dx = geysers[g].x - cx, dz = geysers[g].z - cz;
-                        gd[g] = dx * dx + dz * dz;
+                    case kKindFactory:
+                        buf0[0] = prefix; strcpy(buf0 + 1, "vmuf"); addCand(buf0);
+                        buf1[0] = prefix; strcpy(buf1 + 1, "muf"); addCand(buf1);
+                        break;
+                    case kKindArmory:
+                        buf0[0] = prefix; strcpy(buf0 + 1, "vslf"); addCand(buf0);
+                        buf1[0] = prefix; strcpy(buf1 + 1, "slf"); addCand(buf1);
+                        break;
+                    case kKindSilo:
+                        buf0[0] = prefix; strcpy(buf0 + 1, "bsilo"); addCand(buf0);
+                        buf1[0] = prefix; strcpy(buf1 + 1, "vsilo"); addCand(buf1);
+                        buf2[0] = prefix; strcpy(buf2 + 1, "silo"); addCand(buf2);
+                        break;
+                    case kKindBarracks:
+                        buf0[0] = prefix; strcpy(buf0 + 1, "bbarr"); addCand(buf0);
+                        buf1[0] = prefix; strcpy(buf1 + 1, "barr"); addCand(buf1);
+                        break;
+                    case kKindTurret:
+                        // 1.1.0.198 F4: gun towers on the threat corridor.
+                        buf0[0] = prefix; strcpy(buf0 + 1, "btowe"); addCand(buf0);
+                        buf1[0] = prefix; strcpy(buf1 + 1, "towe"); addCand(buf1);
+                        break;
                     }
-                    for (int i = 1; i < geyserCount; ++i)
+                    void* cls = nullptr;
+                    for (int ci = 0; ci < candN && cls == nullptr; ++ci)
                     {
-                        const int key = order[i];
-                        int j = i - 1;
-                        while (j >= 0 && gd[order[j]] > gd[key])
+                        strncpy_s(odf, sizeof(odf), cands[ci], _TRUNCATE);
+                        __try
                         {
-                            order[j + 1] = order[j];
-                            --j;
+                            cls = findClass(odf);
                         }
-                        order[j + 1] = key;
+                        __except (EXCEPTION_EXECUTE_HANDLER)
+                        {
+                            cls = nullptr;
+                        }
                     }
-                    for (int k = 0; k < geyserCount && !placed; ++k)
+                    if (cls == nullptr)
                     {
-                        const AiPlacementPolicy::Point g = geysers[order[k]];
-                        if (k == 0 && InterlockedDecrement(&g_ExpandLogBudget) >= 0)
+                        if (InterlockedDecrement(&g_ExpandLogBudget) >= 0)
+                            Log(L"[RTS] ai expand team %d: class %hs not found\n", team, odf);
+                        continue; // next kind
+                    }
+                    // 1.1.0.211 (live 1.1.0.210: "no site for avmuf/cvmuf around base"):
+                    // factories and armories need power - the strict power filter
+                    // refuses any spot away from a geyser, so the base rings never
+                    // pass. Try rings around the geysers nearest the base first.
+                    if (!wantSilo && wantTurret == false && geyserCount > 0 &&
+                        (std::strstr(odf, "muf") != nullptr || std::strstr(odf, "slf") != nullptr))
+                    {
+                        int order[32];
+                        float gd[32];
+                        for (int g = 0; g < geyserCount; ++g)
                         {
-                            // 1.1.0.212 diagnostic: why does the first geyser site fail?
-                            float tp[3] = { g.x + 24.0f, cy, g.z };
-                            int rr = 0;
-                            SuppressRtsGhostRecord(true);
-                            const bool q = SafeRigGetCommand(rig, tp, rr);
-                            SuppressRtsGhostRecord(false);
-                            const int strict = FilterRtsPowerPlacement(rig, rr);
-                            float plen = 0.0f;
-                            const bool probe = ProbeCraftPlan(rig, tp[0], tp[2], plen);
-                            Log(L"[RTS] ai expand team %d: geyser probe geys=%d at (%.0f, %.0f) q=%d stock=%d strict=%d probe=%d\n",
-                                team, geyserCount, static_cast<double>(g.x), static_cast<double>(g.z), q ? 1 : 0, rr, strict,
-                                probe ? 1 : 0);
+                            order[g] = g;
+                            const float dx = geysers[g].x - cx, dz = geysers[g].z - cz;
+                            gd[g] = dx * dx + dz * dz;
                         }
-                        for (int ri = 0; ri < 3 && !placed; ++ri)
+                        for (int gi = 1; gi < geyserCount; ++gi)
                         {
-                            const float rr = 24.0f + 10.0f * static_cast<float>(ri);
-                            for (int ai = 0; ai < 8 && !placed; ++ai)
+                            const int key = order[gi];
+                            int gj = gi - 1;
+                            while (gj >= 0 && gd[order[gj]] > gd[key])
                             {
-                                const float ang = (3.14159265f * 2.0f / 8.0f) * static_cast<float>((ai + team * 3) & 7);
-                                if (trySite(g.x + rr * std::cos(ang), g.z + rr * std::sin(ang)))
-                                    placed = true;
+                                order[gj + 1] = order[gj];
+                                --gj;
+                            }
+                            order[gj + 1] = key;
+                        }
+                        for (int k = 0; k < geyserCount && !placed; ++k)
+                        {
+                            const AiPlacementPolicy::Point g = geysers[order[k]];
+                            if (k == 0 && InterlockedDecrement(&g_ExpandLogBudget) >= 0)
+                            {
+                                // 1.1.0.212 diagnostic: why does the first geyser site fail?
+                                float tp[3] = { g.x + 24.0f, cy, g.z };
+                                int rr = 0;
+                                SuppressRtsGhostRecord(true);
+                                const bool q = SafeRigGetCommand(rig, tp, rr);
+                                SuppressRtsGhostRecord(false);
+                                const int strict = FilterRtsPowerPlacement(rig, rr);
+                                float plen = 0.0f;
+                                const bool probe = ProbeCraftPlan(rig, tp[0], tp[2], plen);
+                                Log(L"[RTS] ai expand team %d: geyser probe geys=%d at (%.0f, %.0f) q=%d stock=%d strict=%d probe=%d\n",
+                                    team, geyserCount, static_cast<double>(g.x), static_cast<double>(g.z), q ? 1 : 0, rr, strict,
+                                    probe ? 1 : 0);
+                            }
+                            for (int ri = 0; ri < 3 && !placed; ++ri)
+                            {
+                                const float rr = 24.0f + 10.0f * static_cast<float>(ri);
+                                for (int ai = 0; ai < 8 && !placed; ++ai)
+                                {
+                                    const float ang = (3.14159265f * 2.0f / 8.0f) * static_cast<float>((ai + team * 3) & 7);
+                                    if (trySite(g.x + rr * std::cos(ang), g.z + rr * std::sin(ang)))
+                                        placed = true;
+                                }
                             }
                         }
                     }
-                }
-                // 1.1.0.198 F4/F5: preferred sites first - silos toward the
-                // nearest scrap pile, towers on the threat corridor.
-                const char* siteTag = "rings";
-                AiPlacementPolicy::Point cand[AiPlacementPolicy::kMaxCandidates];
-                int candCount = 0;
-                if (wantSilo)
-                {
-                    candCount = AiPlacementPolicy::SiloNearScrapSites(cx, cz, scrapPiles, scrapPileCount, cand,
-                                                                      AiPlacementPolicy::kMaxCandidates);
-                    for (int c = 0; c < candCount && !placed; ++c)
-                        if (trySite(cand[c].x, cand[c].z))
-                        {
-                            placed = true;
-                            siteTag = "scrap";
-                        }
-                }
-                else if (wantTurret)
-                {
-                    const unsigned long long memNow = static_cast<unsigned long long>(static_cast<DWORD>(now));
-                    AiMemoryPolicy::Entry ents[AiMemoryPolicy::kMaxEntries];
-                    const int memCount =
-                        AiMemory::Snapshot(team, ents, AiMemoryPolicy::kMaxEntries, memNow, kExpandThreatFreshMs);
-                    AiPlacementPolicy::Point threats[AiMemoryPolicy::kMaxEntries];
-                    int threatCount = 0;
-                    for (int e = 0; e < memCount; ++e)
-                        threats[threatCount++] = AiPlacementPolicy::Point{ ents[e].x, ents[e].z };
-                    candCount = AiPlacementPolicy::CorridorSites(cx, cz, threats, threatCount, cand,
-                                                                 AiPlacementPolicy::kMaxCandidates);
-                    // 1.1.0.207: no fresh sighting = no corridor site; the ring
-                    // search below still places the tower (the constructor keeps
-                    // building defensive towers).
-                    for (int c = 0; c < candCount && !placed; ++c)
-                        if (trySite(cand[c].x, cand[c].z))
-                        {
-                            placed = true;
-                            siteTag = "corridor";
-                        }
-                }
-                static const float kRingR[] = { 36.0f, 52.0f, 68.0f, 84.0f, 100.0f, 116.0f, 134.0f, 152.0f };
-                for (int r = 0; r < 8 && !placed; ++r)
-                {
-                    for (int a = 0; a < 16 && !placed; ++a)
+                    // 1.1.0.198 F4/F5: preferred sites first - silos toward the
+                    // nearest scrap pile, towers on the threat corridor.
+                    const char* siteTag = "rings";
+                    AiPlacementPolicy::Point cand[AiPlacementPolicy::kMaxCandidates];
+                    int candCount = 0;
+                    if (wantSilo)
                     {
-                        const float ang = (3.14159265f * 2.0f / 16.0f) * static_cast<float>((a + team * 3) & 15);
-                        if (trySite(cx + kRingR[r] * std::cos(ang), cz + kRingR[r] * std::sin(ang)))
-                            placed = true;
+                        candCount = AiPlacementPolicy::SiloNearScrapSites(cx, cz, scrapPiles, scrapPileCount, cand,
+                                                                          AiPlacementPolicy::kMaxCandidates);
+                        for (int c = 0; c < candCount && !placed; ++c)
+                            if (trySite(cand[c].x, cand[c].z))
+                            {
+                                placed = true;
+                                siteTag = "scrap";
+                            }
                     }
+                    else if (wantTurret)
+                    {
+                        const unsigned long long memNow = static_cast<unsigned long long>(static_cast<DWORD>(now));
+                        AiMemoryPolicy::Entry ents[AiMemoryPolicy::kMaxEntries];
+                        const int memCount =
+                            AiMemory::Snapshot(team, ents, AiMemoryPolicy::kMaxEntries, memNow, kExpandThreatFreshMs);
+                        AiPlacementPolicy::Point threats[AiMemoryPolicy::kMaxEntries];
+                        int threatCount = 0;
+                        for (int e = 0; e < memCount; ++e)
+                            threats[threatCount++] = AiPlacementPolicy::Point{ ents[e].x, ents[e].z };
+                        candCount = AiPlacementPolicy::CorridorSites(cx, cz, threats, threatCount, cand,
+                                                                     AiPlacementPolicy::kMaxCandidates);
+                        // 1.1.0.207: no fresh sighting = no corridor site; the ring
+                        // search below still places the tower (the constructor keeps
+                        // building defensive towers).
+                        for (int c = 0; c < candCount && !placed; ++c)
+                            if (trySite(cand[c].x, cand[c].z))
+                            {
+                                placed = true;
+                                siteTag = "corridor";
+                            }
+                    }
+                    static const float kRingR[] = { 36.0f, 52.0f, 68.0f, 84.0f, 100.0f, 116.0f, 134.0f, 152.0f };
+                    for (int r = 0; r < 8 && !placed; ++r)
+                    {
+                        for (int a = 0; a < 16 && !placed; ++a)
+                        {
+                            // 1.1.0.219: a new tower starts 3 slots further round
+                            // the ring than the last one (turrets count), so the
+                            // gun towers are spread around the base instead of
+                            // filling one angle first.
+                            const int slot = (a + team * 3 + (wantTurret ? turrets * 3 : 0)) & 15;
+                            const float ang = (3.14159265f * 2.0f / 16.0f) * static_cast<float>(slot);
+                            if (trySite(cx + kRingR[r] * std::cos(ang), cz + kRingR[r] * std::sin(ang)))
+                                placed = true;
+                        }
+                    }
+                    if (!placed)
+                    {
+                        if (InterlockedDecrement(&g_ExpandLogBudget) >= 0)
+                            Log(L"[RTS] ai expand team %d: no site for %hs around (%.0f, %.0f) scrap %d/%d geys=%d\n", team,
+                                odf, static_cast<double>(cx), static_cast<double>(cz), scrap, scrapMax, geyserCount);
+                        continue; // next kind in the same pass
+                    }
+                    if (!SafeSetCommandWhere(rig, Policy::kCmdBuild, pos, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(cls))))
+                    {
+                        tr.lastFailMs = now;
+                        placed = false;
+                        if (InterlockedDecrement(&g_ExpandLogBudget) >= 0)
+                            Log(L"[RTS] ai expand team %d: BUILD order refused for %hs\n", team, odf);
+                        break;
+                    }
+                    tr.lastOrderMs = now;
+                    if (InterlockedDecrement(&g_ExpandLogBudget) >= 0)
+                        Log(L"[RTS] ai expand team %d rig=0x%08X build %hs class=0x%08X at (%.0f, %.0f) site=%hs scrap %d/%d (rich, fac %d arm %d silo %d barr %d turr %d)\n",
+                            team, SafeGetHandle(rig), odf, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(cls)),
+                            static_cast<double>(pos[0]), static_cast<double>(pos[2]), siteTag, scrap, scrapMax, factories,
+                            armories, silos, barracks, turrets);
                 }
                 if (!placed)
-                {
                     tr.lastFailMs = now;
-                    if (InterlockedDecrement(&g_ExpandLogBudget) >= 0)
-                        Log(L"[RTS] ai expand team %d: no site for %hs around (%.0f, %.0f) scrap %d/%d geys=%d\n", team,
-                            odf, static_cast<double>(cx), static_cast<double>(cz), scrap, scrapMax, geyserCount);
-                    continue;
-                }
-                if (!SafeSetCommandWhere(rig, Policy::kCmdBuild, pos, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(cls))))
-                {
-                    tr.lastFailMs = now;
-                    if (InterlockedDecrement(&g_ExpandLogBudget) >= 0)
-                        Log(L"[RTS] ai expand team %d: BUILD order refused for %hs\n", team, odf);
-                    continue;
-                }
-                tr.lastOrderMs = now;
-                if (InterlockedDecrement(&g_ExpandLogBudget) >= 0)
-                    Log(L"[RTS] ai expand team %d rig=0x%08X build %hs class=0x%08X at (%.0f, %.0f) site=%hs scrap %d/%d (rich, fac %d arm %d silo %d barr %d turr %d)\n",
-                        team, SafeGetHandle(rig), odf, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(cls)),
-                        static_cast<double>(pos[0]), static_cast<double>(pos[2]), siteTag, scrap, scrapMax, factories,
-                        armories, silos, barracks, turrets);
             }
         }
 
