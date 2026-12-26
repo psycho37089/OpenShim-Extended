@@ -5377,6 +5377,82 @@ namespace BZROpenShim::Hooks
                         pending);
                 if (!Policy::HuntKeepResumes(pending))
                     continue; // a queued order is about to run: not idle yet
+                // 1.1.0.203 (user 2026-12-26: "units that hunt stay too long in
+                // scrap piles and do not keep hunting" / "units are not
+                // attacking buildings"): an idle hunter does not get a plain
+                // Hunt re-send when it is stuck in a scrap pile (the engine
+                // would block it there again) or when it sits next to a hostile
+                // structure (Hunt never targets buildings): nudge it out of the
+                // pile, or attack the building, and only then fall through to
+                // the Hunt re-send.
+                if (scrapReleaseOn || !HuntHoverAttackDisabled())
+                {
+                    float ux = 0.0f, uy = 0.0f, uz = 0.0f;
+                    if (SafeReadObjectPosition(obj, ux, uy, uz))
+                    {
+                        if (scrapReleaseOn && scrapCount > 0)
+                        {
+                            int best = -1;
+                            float bestD2 = 0.0f;
+                            for (int q = 0; q < scrapCount; ++q)
+                            {
+                                const float dx = scrapSpots[q].x - ux;
+                                const float dz = scrapSpots[q].z - uz;
+                                const float d2 = dx * dx + dz * dz;
+                                if (best < 0 || d2 < bestD2)
+                                {
+                                    best = q;
+                                    bestD2 = d2;
+                                }
+                            }
+                            const UnitTrack& nt = UnitTrackFor(handle);
+                            if (best >= 0 && bestD2 <= Policy::kScrapNearRadiusSq &&
+                                Policy::ScrapStuckEligible(nt.lastMoveMs, nt.lastFireMs, now) &&
+                                g_ScrapReleaseCooldown.Ready(handle, now, kScrapReleaseCooldownMs))
+                            {
+                                float dx = ux - scrapSpots[best].x;
+                                float dz = uz - scrapSpots[best].z;
+                                float len = std::sqrt(dx * dx + dz * dz);
+                                if (!(len > 1.0f))
+                                {
+                                    dx = 0.0f;
+                                    dz = 1.0f;
+                                    len = 1.0f;
+                                }
+                                PathObstacles set;
+                                BuildPathObstacles(obj, nullptr, set);
+                                float awayX = ux + dx / len * 60.0f;
+                                float awayZ = uz + dz / len * 60.0f;
+                                bool adjusted = false;
+                                ChooseOrderTarget(obj, ux, uz, awayX, awayZ, 6.0f, set, awayX, awayZ, adjusted);
+                                const float target[3] = { awayX, uy, awayZ };
+                                if (EnsureSetCommandWhereBound() &&
+                                    SafeSetCommandWhere(obj, kCmdGoToPosition, target, 1u))
+                                {
+                                    g_ScrapReleaseCooldown.Note(handle, now);
+                                    g_HuntResumeCooldown.Note(handle, now);
+                                    UnitTrackFor(handle).lastMoveMs = now;
+                                    if (InterlockedDecrement(&g_HuntResumeLogBudget) >= 0)
+                                        Log(L"[RTS] scrap-pile hunter nudged out (idle) handle=0x%08X\n", handle);
+                                    continue;
+                                }
+                            }
+                        }
+                        if (!HuntHoverAttackDisabled())
+                        {
+                            void* const hoverTarget = NearestEnemyHoverBuilding(obj, ux, uz, n);
+                            if (hoverTarget != nullptr && SafeSetCommandObj(obj, Policy::kCmdAttack, hoverTarget))
+                            {
+                                g_HuntResumeCooldown.Note(handle, now);
+                                UnitTrackFor(handle).lastMoveMs = now;
+                                if (InterlockedDecrement(&g_HuntResumeLogBudget) >= 0)
+                                    Log(L"[RTS] hunt hover attack (idle) handle=0x%08X -> building 0x%08X\n", handle,
+                                        SafeGetHandle(hoverTarget));
+                                continue;
+                            }
+                        }
+                    }
+                }
                 if (!SafeSetCommand(obj, Policy::kWhatHunt))
                     continue;
                 g_HuntResumeCooldown.Note(handle, now);
