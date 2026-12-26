@@ -2298,7 +2298,9 @@ namespace BZROpenShim::Hooks
 
     std::mutex g_RallySidecarLock;
     std::string g_RallyRestorePath;
-    ULONGLONG g_RallyRestoreSince = 0;
+    ULONGLONG g_RallyRestoreSince = 0;    // when the load was requested
+    bool g_RallyRestoreSawGap = false;    // the old world left the simulation
+    ULONGLONG g_RallyRestoreWaitStart = 0; // first settle attempt on the new world
 
     bool RallySidecarEnabled()
     {
@@ -2390,24 +2392,44 @@ namespace BZROpenShim::Hooks
             return;
         std::lock_guard<std::mutex> lock(g_RallySidecarLock);
         g_RallyRestorePath = savePath;
-        g_RallyRestoreSince = 0;
+        g_RallyRestoreSince = GetTickCount64();
+        g_RallyRestoreSawGap = false;
+        g_RallyRestoreWaitStart = 0;
         Log(L"[RALLY] load noted (%hs); rally sidecar will be restored\n", savePath);
     }
 
     void TryRestoreRallySidecar()
     {
         std::string path;
+        bool sawGap = false;
+        ULONGLONG notedMs = 0;
         {
             std::lock_guard<std::mutex> lock(g_RallySidecarLock);
             if (g_RallyRestorePath.empty())
                 return;
             path = g_RallyRestorePath;
+            sawGap = g_RallyRestoreSawGap;
+            notedMs = g_RallyRestoreSince;
         }
-        if (!g_Active.load(std::memory_order_acquire) || !WorldInteractive())
+        const bool live = g_Active.load(std::memory_order_acquire) && WorldInteractive();
+        if (!live)
+        {
+            // The old world going away (mission left / loading screen).
+            std::lock_guard<std::mutex> lock(g_RallySidecarLock);
+            g_RallyRestoreSawGap = true;
+            return;
+        }
+        // 1.1.0.229: the load request arrives while the OLD world is still
+        // interactive. Live 1.1.0.227: 'restored 2 of 2' fired in the same
+        // millisecond as the load click, then the mission left the simulation
+        // (ResetProducerRallyPoints clears the table) and the loaded world had
+        // no rallies. Wait until the simulation has actually gone (sawGap) and
+        // the loaded world is interactive again.
+        if (!sawGap || GetTickCount64() - notedMs < 300)
             return;
         const ULONGLONG now = GetTickCount64();
-        if (g_RallyRestoreSince == 0)
-            g_RallyRestoreSince = now;
+        if (g_RallyRestoreWaitStart == 0)
+            g_RallyRestoreWaitStart = now;
 
         std::vector<RallySidecarRow> rows;
         const std::string sidecarPath = path + ".rally";
@@ -2451,6 +2473,8 @@ namespace BZROpenShim::Hooks
                 std::lock_guard<std::mutex> lock(g_RallySidecarLock);
                 g_RallyRestorePath.clear();
                 g_RallyRestoreSince = 0;
+                g_RallyRestoreSawGap = false;
+                g_RallyRestoreWaitStart = 0;
             }
             if (std::filesystem::exists(sidecarPath))
                 Log(L"[RALLY] sidecar %hs has no rallies; nothing to restore\n", sidecarPath.c_str());
@@ -2470,12 +2494,14 @@ namespace BZROpenShim::Hooks
         }
         // Producers may still be resolving on the first frames of a load: wait
         // up to 4 s for them before settling for what was found.
-        if (applied != present && now - g_RallyRestoreSince < 4000)
+        if (applied != present && now - g_RallyRestoreWaitStart < 4000)
             return;
         {
             std::lock_guard<std::mutex> lock(g_RallySidecarLock);
             g_RallyRestorePath.clear();
             g_RallyRestoreSince = 0;
+            g_RallyRestoreSawGap = false;
+            g_RallyRestoreWaitStart = 0;
         }
         Log(L"[RALLY] restored %d of %d rally point(s) from %hs\n", applied, static_cast<int>(rows.size()),
             sidecarPath.c_str());
