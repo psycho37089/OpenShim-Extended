@@ -4434,7 +4434,7 @@ namespace BZROpenShim::Hooks
         constexpr int kExpandMinScrap = 12;
         // 1.1.0.198 F4/F5: gun tower cap for the rich builder and how fresh a
         // remembered enemy sighting may be to steer a tower site.
-        constexpr int kExpandMaxTurrets = 12;
+        constexpr int kExpandMaxTurrets = 16;
         constexpr unsigned long long kExpandThreatFreshMs = 120000ull;
         uintptr_t g_FnGameObjectClassFindByName = 0;
         bool g_AiExpandBound = false;
@@ -4524,8 +4524,9 @@ namespace BZROpenShim::Hooks
                     continue;
                 if (scrap < kExpandMinScrap || scrapMax <= 0)
                     continue;
-                if (static_cast<long long>(scrap) * 100 < static_cast<long long>(scrapMax) * 60)
-                    continue; // not rich: below 60% of the cap
+                if (static_cast<long long>(scrap) * 100 < static_cast<long long>(scrapMax) * 40 &&
+                    scrap < 20)
+                    continue; // 1.1.0.207: the constructor keeps building from 40% of the cap down
                 ExpandTeamTrack& tr = g_ExpandTrack[team];
                 if (tr.lastOrderMs != 0 && now - tr.lastOrderMs < kExpandCooldownMs)
                     continue;
@@ -4748,11 +4749,9 @@ namespace BZROpenShim::Hooks
                         threats[threatCount++] = AiPlacementPolicy::Point{ ents[e].x, ents[e].z };
                     candCount = AiPlacementPolicy::CorridorSites(cx, cz, threats, threatCount, cand,
                                                                  AiPlacementPolicy::kMaxCandidates);
-                    if (candCount == 0)
-                    {
-                        tr.lastFailMs = now; // no fresh enemy sighting: no corridor to guard
-                        continue;
-                    }
+                    // 1.1.0.207: no fresh sighting = no corridor site; the ring
+                    // search below still places the tower (the constructor keeps
+                    // building defensive towers).
                     for (int c = 0; c < candCount && !placed; ++c)
                         if (trySite(cand[c].x, cand[c].z))
                         {
@@ -4824,7 +4823,7 @@ namespace BZROpenShim::Hooks
         constexpr ULONGLONG kRichUnitFailMs = 20000;
         constexpr ULONGLONG kRichSortieMs = 30000;
         constexpr ULONGLONG kRichSortieReactiveMs = 10000; // enemy craft seen out: answer fast
-        constexpr int kRichSortieReserveMin = 1;
+        constexpr int kRichSortieReserve = 10; // 1.1.0.207 (user): 10 stay, the rest hunt
         constexpr int kRichMaxFactories = 8;
         constexpr int kRichMaxUnits = 160;
         bool g_RichUnitsOff = false;
@@ -4881,6 +4880,12 @@ namespace BZROpenShim::Hooks
                 // every aiCore team regardless of scrap.
                 const bool rich = scrapMax > 0 &&
                                   static_cast<long long>(scrap) * 100 >= static_cast<long long>(scrapMax) * 60;
+                // 1.1.0.207 (user): "anything after 10 can be sent hunting and it
+                // should be producing" - factory production runs from 40% of the
+                // cap down (and never below 20 scrap) instead of only while rich.
+                const bool canProduce =
+                    (scrapMax > 0 && static_cast<long long>(scrap) * 100 >= static_cast<long long>(scrapMax) * 40) ||
+                    scrap >= 20;
                 RichUnitTrack& tr = g_RichUnitTrack[team];
 
                 void* factories[kRichMaxFactories] = {};
@@ -4953,7 +4958,7 @@ namespace BZROpenShim::Hooks
                 }
 
                 // ---- production: one idle factory at a time, round robin ----------
-                if (rich && factoryCount > 0 && bcount > 0 && prefix != 0 &&
+                if (canProduce && factoryCount > 0 && bcount > 0 && prefix != 0 &&
                     (tr.lastOrderMs == 0 || now - tr.lastOrderMs >= kRichUnitOrderMs) &&
                     (tr.lastFailMs == 0 || now - tr.lastFailMs >= kRichUnitFailMs))
                 {
@@ -5060,11 +5065,7 @@ namespace BZROpenShim::Hooks
                         order[j + 1] = key;
                     }
                     (void)rich;
-                    int reserve = unitCount / 8;
-                    if (reserve < kRichSortieReserveMin)
-                        reserve = kRichSortieReserveMin;
-                    if (reserve > unitCount)
-                        reserve = unitCount;
+                    const int reserve = unitCount < kRichSortieReserve ? unitCount : kRichSortieReserve;
                     int sent = 0;
                     for (int k = reserve; k < unitCount; ++k)
                     {
