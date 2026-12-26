@@ -130,6 +130,148 @@ namespace BZROpenShim
         // Other root->_update callers (UI node sync) keep the full cascade.
         uint32_t g_s3RootUpdateReturn = 0;
         uint64_t g_s3Skips = 0;
+
+        // ---- dirty-origin diagnostic (1.1.0.194) --------------------------------
+        // The S3 clean gate refuses a skip while the root tree has pending
+        // updates (s3-dirty), so the cascade still walks the whole scene graph.
+        // Who marks nodes? Ogre::Node::needUpdate (real body 0x102AA4C0, vtable
+        // slot +0x108, export thunk ?needUpdate@Node@Ogre@@UAEX_N@Z) is what
+        // every transform change calls: it sets mNeedParentUpdate|mNeedChildUpdate
+        // and notifies the parent (requestUpdate -> mChildrenToUpdate). Hooking
+        // it tallies, per 5 s window: how many calls, how many distinct nodes,
+        // and the top (caller return address, node class) pairs - caller address
+        // tells the engine/Ogre function, the class comes from the object's
+        // RTTI (.?AVSceneNode@Ogre@@ etc). Proves what keeps the tree dirty.
+        using FnNodeNeedUpdate = void(__fastcall*)(void* self, void* edx, uint8_t force);
+        FnNodeNeedUpdate g_needUpdateReal = nullptr;
+        uint64_t g_nuCalls = 0;
+        constexpr int kNuTop = 6;
+        uint32_t g_nuTopCaller[kNuTop] = {};
+        uint32_t g_nuTopVtable[kNuTop] = {};
+        uint32_t g_nuTopCount[kNuTop] = {};
+        constexpr int kNuNodes = 128;
+        const uint8_t* g_nuNodes[kNuNodes] = {};
+        int g_nuNodeCount = 0;
+        uint32_t g_nuNodeOverflow = 0;
+
+        const char* NuClassName(uint32_t vtable, char* buf, size_t cap)
+        {
+            buf[0] = '\0';
+            if (vtable == 0)
+                return buf;
+            uint32_t td = 0;
+            __try
+            {
+                const uint32_t col = *reinterpret_cast<const uint32_t*>(vtable - 4);
+                if (col != 0)
+                    td = *reinterpret_cast<const uint32_t*>(col + 0x0C);
+                if (td != 0)
+                {
+                    const char* raw = reinterpret_cast<const char*>(td + 8);
+                    size_t i = 0;
+                    for (; i + 1 < cap && raw[i] != '\0'; ++i)
+                        buf[i] = raw[i];
+                    buf[i] = '\0';
+                }
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                buf[0] = '\0';
+            }
+            return buf;
+        }
+
+        void __fastcall HookNodeNeedUpdate(void* self, void* /*edx*/, uint8_t force)
+        {
+            ++g_nuCalls;
+            const uint8_t* node = static_cast<const uint8_t*>(self);
+            if (node != nullptr)
+            {
+                bool seen = false;
+                for (int i = 0; i < g_nuNodeCount; ++i)
+                    if (g_nuNodes[i] == node)
+                    {
+                        seen = true;
+                        break;
+                    }
+                if (!seen)
+                {
+                    if (g_nuNodeCount < kNuNodes)
+                        g_nuNodes[g_nuNodeCount++] = node;
+                    else
+                        ++g_nuNodeOverflow;
+                }
+                uint32_t vtable = 0;
+                __try
+                {
+                    vtable = *reinterpret_cast<const uint32_t*>(node);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    vtable = 0;
+                }
+                const uint32_t caller = reinterpret_cast<uint32_t>(_ReturnAddress());
+                int slot = -1;
+                for (int i = 0; i < kNuTop; ++i)
+                {
+                    if (g_nuTopCaller[i] == caller && g_nuTopVtable[i] == vtable)
+                    {
+                        slot = i;
+                        break;
+                    }
+                    if (g_nuTopCaller[i] == 0)
+                    {
+                        slot = i;
+                        break;
+                    }
+                }
+                if (slot >= 0)
+                {
+                    if (g_nuTopCaller[slot] == 0)
+                    {
+                        g_nuTopCaller[slot] = caller;
+                        g_nuTopVtable[slot] = vtable;
+                        g_nuTopCount[slot] = 1;
+                    }
+                    else
+                    {
+                        ++g_nuTopCount[slot];
+                    }
+                }
+            }
+            g_needUpdateReal(self, nullptr, force);
+        }
+
+        void LogNuStats(const LONGLONG now, const uint64_t frameUpdates, const uint64_t frameBounds)
+        {
+            static LONGLONG s_lastLog = 0;
+            if (now - s_lastLog < 5000)
+                return;
+            s_lastLog = now;
+            char detail[480] = {};
+            int used = 0;
+            for (int i = 0; i < kNuTop && g_nuTopCaller[i] != 0; ++i)
+            {
+                char cls[48];
+                NuClassName(g_nuTopVtable[i], cls, sizeof(cls));
+                used += snprintf(detail + used, sizeof(detail) - used, " %s0x%08X(%s) x%u", i ? "| " : "",
+                                 g_nuTopCaller[i], cls[0] ? cls : "?", g_nuTopCount[i]);
+            }
+            LogShimA(LogLevel::Info, kComponent,
+                     "[OGRE SHAVE] needUpdate calls=%llu nodes=%d(+%u) top: %s",
+                     static_cast<unsigned long long>(g_nuCalls), g_nuNodeCount, g_nuNodeOverflow, detail);
+            g_nuCalls = 0;
+            g_nuNodeCount = 0;
+            g_nuNodeOverflow = 0;
+            for (int i = 0; i < kNuTop; ++i)
+            {
+                g_nuTopCaller[i] = 0;
+                g_nuTopVtable[i] = 0;
+                g_nuTopCount[i] = 0;
+            }
+            (void)frameUpdates;
+            (void)frameBounds;
+        }
         // 1.1.0.182 diagnostics + candidate fix (OgreSceneShaveMode=s3clean):
         //   s3-dirty  skips (blind mode) or refused skips (clean mode) where
         //             the root node was DIRTY at skip time (pending transforms
@@ -145,6 +287,7 @@ namespace BZROpenShim
         const void* g_s3Roots[8] = {};
         int g_s3RootCount = 0;
         int g_s3SkipSamples = 0;
+        int g_s3DirtySamples = 0;   // 1.1.0.194: first dirty refusals dump the root flags
 
         // ---- S2 stubs (naked) -------------------------------------------------
 
@@ -297,7 +440,24 @@ namespace BZROpenShim
                     // no-op).
                     const bool doSkip = !g_s3ModeClean || !dirtyNow;
                     if (dirtyNow)
+                    {
                         ++g_s3Wet;
+                        if (g_s3DirtySamples < 8)
+                        {
+                            // Who/what keeps the tree dirty: root's own flags
+                            // (np = mNeedParentUpdate, nc = mNeedChildUpdate,
+                            // set = mChildrenToUpdate size, phc = parentHasChanged
+                            // arg). nc=1 at the root = the whole tree walks.
+                            ++g_s3DirtySamples;
+                            const uint8_t np = obj[kNeedParentUpdateOffset];
+                            const uint8_t nc = obj[kNeedChildUpdateOffset];
+                            const uint32_t setSize = *reinterpret_cast<const uint32_t*>(obj + kChildrenToUpdateOffset + 4);
+                            LogShimA(LogLevel::Info, kComponent,
+                                     "[OGRE SHAVE] s3 dirty sample root=%p epoch=%u np=%d nc=%d set=%u phc=%d",
+                                     self, epoch, static_cast<int>(np), static_cast<int>(nc), setSize,
+                                     static_cast<int>(parentHasChanged));
+                        }
+                    }
                     if (doSkip)
                     {
                         ++g_s3Skips;
@@ -388,6 +548,8 @@ namespace BZROpenShim
                     LogShimA(LogLevel::Info, kComponent, "[OGRE SHAVE] Camera::_renderScene calls=%llu%s",
                              static_cast<unsigned long long>(rc), detail);
                 }
+                if (g_needUpdateReal != nullptr)
+                    LogNuStats(now, u, t);
             }
         }
 
@@ -460,6 +622,20 @@ namespace BZROpenShim
             return thunk + 5 + static_cast<uint32_t>(rel);
         }
 
+        bool NeedUpdatePrologueMatches(uint32_t addr)
+        {
+            static const uint8_t kPrologue[6] = { 0x55, 0x8B, 0xEC, 0x56, 0x8B, 0xF1 };
+            __try
+            {
+                return std::memcmp(reinterpret_cast<const void*>(static_cast<uintptr_t>(addr)), kPrologue,
+                                   sizeof(kPrologue)) == 0;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
         bool WriteCode(uint32_t site, const void* data, size_t len)
         {
             DWORD oldProtect = 0;
@@ -524,6 +700,8 @@ namespace BZROpenShim
             const uint32_t nodeUpdateExport = exportAt(ogre, "?_update@Node@Ogre@@UAEX_N0@Z");
             const uint32_t cameraRenderExport = exportAt(
                 ogre, "?_renderScene@Camera@Ogre@@QAEXPAVViewport@2@_N@Z");
+            const uint32_t needUpdateExport = exportAt(ogre, "?needUpdate@Node@Ogre@@UAEX_N@Z");
+            const uint32_t needUpdateReal = JumpTargetOf(needUpdateExport);
             if (JumpTargetOf(updateExport) != sceneNodeUpdate ||
                 JumpTargetOf(boundsExport) != updateBounds ||
                 JumpTargetOf(visibleExport) != findVisible ||
@@ -549,6 +727,38 @@ namespace BZROpenShim
             if (g_s3Enabled && !g_rootGetSingleton)
                 LogShimA(LogLevel::Warn, kComponent,
                          "[OGRE SHAVE] Root::getSingleton export missing; S3 gate off (S1/S2 still on)");
+
+            // 1.1.0.194: dirty-origin diagnostic - hook the real Node::needUpdate
+            // body (6 whole prologue bytes: push ebp; mov ebp,esp; push esi;
+            // mov esi,ecx -> resume at +6). Byte-checked so a different Ogre
+            // build leaves it unhooked rather than corrupting the function.
+            if (g_s3Enabled && needUpdateReal != 0)
+            {
+                if (NeedUpdatePrologueMatches(needUpdateReal))
+                {
+                    void* tramp = AllocTrampoline(needUpdateReal, 6, needUpdateReal + 6);
+                    if (tramp != nullptr)
+                    {
+                        std::vector<uint8_t> nuPayload = JmpPayload(needUpdateReal,
+                            static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&HookNodeNeedUpdate)), 6);
+                        if (WriteCode(needUpdateReal, nuPayload.data(), nuPayload.size()))
+                        {
+                            g_needUpdateReal = reinterpret_cast<FnNodeNeedUpdate>(tramp);
+                            LogShimA(LogLevel::Info, kComponent, "[OGRE SHAVE] needUpdate diagnostic hooked at 0x%08X",
+                                     needUpdateReal);
+                        }
+                    }
+                }
+                else
+                {
+                    LogShimA(LogLevel::Warn, kComponent,
+                             "[OGRE SHAVE] needUpdate prologue bytes differ at 0x%08X; diagnostic off", needUpdateReal);
+                }
+            }
+            else if (g_s3Enabled)
+            {
+                LogShimA(LogLevel::Warn, kComponent, "[OGRE SHAVE] needUpdate export missing; diagnostic off");
+            }
 
             g_nodeUpdate = reinterpret_cast<FnNodeUpdate>(static_cast<uintptr_t>(nodeUpdate));
             g_updateBounds = reinterpret_cast<FnUpdateBounds>(static_cast<uintptr_t>(updateBounds));
