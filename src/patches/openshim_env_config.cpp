@@ -173,6 +173,48 @@ DWORD WINAPI OpenShimGetEnvironmentVariableA(LPCSTR name, LPSTR buffer, DWORD si
     if (!IsShimProvidedEnvironmentName(name))
         return ::GetEnvironmentVariableA(name, buffer, size);
 
+    // 1.1.0.195b (perf): a per-thread 1 s cache for the shim's own names. Hot
+    // pollers (per-frame EnvFlagEnabled checks of OPENSHIM_*/BZR_* names) kept
+    // TryReadFriendlyMapping at 2.4% of the game thread even after the prefix
+    // filter. The overrides are fixed for a run (launch environment or the
+    // openshim.ini read at start; ini edits mid-run are picked up after 1 s).
+    struct EnvCacheEntry
+    {
+        char name[48];
+        char value[120];
+        DWORD tick;
+        uint8_t state; // 0 empty, 1 absent, 2 present
+    };
+    thread_local EnvCacheEntry t_envCache[24] = {};
+    thread_local int t_envCacheNext = 0;
+    const char* const cachedName = name;
+    const bool cacheable = buffer != nullptr && size > 0 && std::strlen(cachedName) < sizeof(t_envCache[0].name);
+    const DWORD nowTick = cacheable ? ::GetTickCount() : 0;
+    if (cacheable)
+    {
+        for (int i = 0; i < 24; ++i)
+        {
+            EnvCacheEntry& e = t_envCache[i];
+            if (e.state == 0 || std::strcmp(e.name, cachedName) != 0)
+                continue;
+            if (nowTick - e.tick >= 1000)
+                break; // stale: recompute below
+            if (e.state == 1)
+            {
+                buffer[0] = '\0';
+                return 0;
+            }
+            const DWORD len = static_cast<DWORD>(std::strlen(e.value));
+            if (len + 1 <= size)
+            {
+                std::memcpy(buffer, e.value, len + 1);
+                return len;
+            }
+            buffer[0] = '\0';
+            return len + 1;
+        }
+    }
+
     const std::filesystem::path& moduleDir = GetModuleDirectory();
     if (moduleDir.empty())
         return GetEnvironmentValue(name, buffer, size, nullptr, processEnvironment);
@@ -185,5 +227,23 @@ DWORD WINAPI OpenShimGetEnvironmentVariableA(LPCSTR name, LPSTR buffer, DWORD si
             return TryReadIniValue(BZROpenShim::Layout::OpenShimIniPath(), section, key, out);
         return TryReadIniValue(moduleDir / IniFileName(file), section, key, out);
     };
-    return GetEnvironmentValue(name, buffer, size, &ini, processEnvironment);
+    const DWORD result = GetEnvironmentValue(name, buffer, size, &ini, processEnvironment);
+    if (cacheable && (result == 0 || result < size) && result < sizeof(t_envCache[0].value))
+    {
+        EnvCacheEntry& e = t_envCache[t_envCacheNext++ % 24];
+        std::memcpy(e.name, cachedName, std::strlen(cachedName) + 1);
+        if (result == 0)
+        {
+            e.value[0] = '\0';
+            e.state = 1;
+        }
+        else
+        {
+            std::memcpy(e.value, buffer, result);
+            e.value[result] = '\0';
+            e.state = 2;
+        }
+        e.tick = nowTick;
+    }
+    return result;
 }

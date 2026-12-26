@@ -2839,30 +2839,42 @@ namespace BZROpenShim::Hooks
             track.savedSinceMs = now;
         }
 
+        // Landed pods of one resupply scan, collected ONCE per pass (1.1.0.196
+        // perf: the old NearestLandedPod ran TryGetCraftClassLabel over every
+        // object in the snapshot for every unit and every pod kind, a
+        // units x objects label storm - TryGetCraftClassLabel was 1% of the
+        // game thread in the 1.1.0.195 sample).
+        struct PodSite
+        {
+            void* obj;
+            uint8_t team;
+            uint8_t kind; // 1 repairkit, 2 ammopack
+            float x;
+            float y;
+            float z;
+        };
+        constexpr int kMaxPodSites = 256;
+
         // Nearest friendly landed pod of the given classLabel within the
         // stock 30 m fallback radius (3D, so mid-flight arc pods hundreds of
         // metres up never qualify). Fills distSq; null when none.
-        void* NearestLandedPod(int team, const char* label, float px, float py, float pz, double& distSq)
+        void* NearestLandedPod(int team, const char* label, float px, float py, float pz, double& distSq,
+                               const PodSite* pods, int podCount)
         {
             distSq = -1.0;
             void* best = nullptr;
-            for (size_t i = 0; i < g_ObjectScratchCount; ++i)
+            if (pods == nullptr || label == nullptr)
+                return nullptr;
+            const uint8_t wantKind = std::strcmp(label, "repairkit") == 0 ? 1 : 2;
+            for (int i = 0; i < podCount; ++i)
             {
-                void* const other = g_ObjectScratch[i];
-                if (!other)
+                const PodSite& ps = pods[i];
+                void* const other = ps.obj;
+                if (!other || ps.team != team || ps.kind != wantKind)
                     continue;
-                char otherLabel[24] = {};
-                if (!TryGetCraftClassLabel(other, otherLabel, sizeof(otherLabel)) ||
-                    std::strcmp(otherLabel, label) != 0)
-                    continue;
-                int otherTeam = 0;
-                if (!ReadInt(reinterpret_cast<uintptr_t>(other) + kObjectTeamOffset, otherTeam) || otherTeam != team)
-                    continue;
-                float ox = 0.0f;
-                float oy = 0.0f;
-                float oz = 0.0f;
-                if (!SafeReadObjectPosition(other, ox, oy, oz))
-                    continue;
+                const float ox = ps.x;
+                const float oy = ps.y;
+                const float oz = ps.z;
                 // Horizontal reach with only an extreme-height cutoff: pods
                 // stacked on a turret or heap count at any stack height (user
                 // 2026-12-25), mid-flight arc pods stay out.
@@ -3203,7 +3215,8 @@ namespace BZROpenShim::Hooks
 
 
         void TryAutoResupplyUnit(void* obj, uint32_t handle, int level, int team, bool mayFlee, ULONGLONG now,
-                                 bool hasArmory, const ServiceSite* sites, int siteCount)
+                                 bool hasArmory, const ServiceSite* sites, int siteCount, const PodSite* pods,
+                                 int podCount)
         {
             int ammo = 0;
             int maxAmmo = 0;
@@ -3438,8 +3451,8 @@ namespace BZROpenShim::Hooks
                 // where the unit was, and only a unit that moves onto one
                 // collects it (live 2026-12-16: five pods sat on a deployed
                 // turret, 70+ littered the map, nothing was collected).
-                NearestLandedPod(team, "repairkit", px, py, pz, repairPodD2);
-                NearestLandedPod(team, "ammopack", px, py, pz, ammoPodD2);
+                NearestLandedPod(team, "repairkit", px, py, pz, repairPodD2, pods, podCount);
+                NearestLandedPod(team, "ammopack", px, py, pz, ammoPodD2, pods, podCount);
             }
             const bool still = havePos && now - track.lastMoveMs >= Policy::kResupplyStillMs;
             const bool underFire = now < track.underFireUntilMs;
@@ -3497,7 +3510,8 @@ namespace BZROpenShim::Hooks
                     const bool wantRepairP = Policy::ResupplyHullDeficit(level, health, maxHealth);
                     double parkedD2 = -1.0;
                     void* const parked =
-                        NearestLandedPod(team, wantRepairP ? "repairkit" : "ammopack", px, py, pz, parkedD2);
+                        NearestLandedPod(team, wantRepairP ? "repairkit" : "ammopack", px, py, pz, parkedD2, pods,
+                                         podCount);
                     if (parked != nullptr && parkedD2 <= Policy::kDeployedPodGiveRadiusSq &&
                         TryGiveParkedPodToCraft(parked, obj, wantRepairP))
                     {
@@ -3551,7 +3565,8 @@ namespace BZROpenShim::Hooks
                     return;
                 const bool wantRepair = Policy::ResupplyHullDeficit(level, health, maxHealth);
                 double podD2 = -1.0;
-                void* const pod = NearestLandedPod(team, wantRepair ? "repairkit" : "ammopack", px, py, pz, podD2);
+                void* const pod =
+                    NearestLandedPod(team, wantRepair ? "repairkit" : "ammopack", px, py, pz, podD2, pods, podCount);
                 if (pod == nullptr)
                     return;
                 // A pod stacked on a turret or a heap is out of the engine's
@@ -3640,6 +3655,8 @@ namespace BZROpenShim::Hooks
             uint32_t armoryTeams = 0;
             ServiceSite sites[kMaxServiceSites];
             int siteCount = 0;
+            PodSite pods[kMaxPodSites];
+            int podCount = 0;
             for (size_t i = 0; i < n; ++i)
             {
                 void* const obj = g_ObjectScratch[i];
@@ -3648,6 +3665,22 @@ namespace BZROpenShim::Hooks
                 char label[24] = {};
                 if (!TryGetCraftClassLabel(obj, label, sizeof(label)))
                     continue;
+                if (std::strcmp(label, "repairkit") == 0 || std::strcmp(label, "ammopack") == 0)
+                {
+                    if (podCount < kMaxPodSites)
+                    {
+                        int pteam = 0;
+                        float px = 0.0f;
+                        float py = 0.0f;
+                        float pz = 0.0f;
+                        if (ReadInt(reinterpret_cast<uintptr_t>(obj) + kObjectTeamOffset, pteam) && pteam >= 1 &&
+                            pteam < 32 && SafeReadObjectPosition(obj, px, py, pz))
+                            pods[podCount++] = PodSite{ obj, static_cast<uint8_t>(pteam),
+                                                        static_cast<uint8_t>(std::strcmp(label, "repairkit") == 0 ? 1 : 2),
+                                                        px, py, pz };
+                    }
+                    continue;
+                }
                 if (std::strcmp(label, "armory") == 0)
                 {
                     int team = 0;
@@ -3706,7 +3739,8 @@ namespace BZROpenShim::Hooks
                 // craft never walk: the policy answers pods for them first.
                 constexpr bool kMayFlee = true;
                 if (handle != 0)
-                    TryAutoResupplyUnit(obj, handle, level, team, kMayFlee, now, hasArmory, sites, siteCount);
+                    TryAutoResupplyUnit(obj, handle, level, team, kMayFlee, now, hasArmory, sites, siteCount, pods,
+                                        podCount);
             }
         }
 
