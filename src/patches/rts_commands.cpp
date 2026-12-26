@@ -62,6 +62,7 @@
 // itself uses (ExecuteMode, GameObject::SetCommand), never AI state.
 #include "ai_memory.h"
 #include "ai_siege_policy.h"
+#include "ai_placement_policy.h"
 #include "service_stay_policy.h"
 
 #include "bzr_hooks_internal.h"
@@ -4421,6 +4422,10 @@ namespace BZROpenShim::Hooks
         constexpr ULONGLONG kExpandCooldownMs = 15000;
         constexpr ULONGLONG kExpandFailCooldownMs = 30000;
         constexpr int kExpandMinScrap = 12;
+        // 1.1.0.198 F4/F5: gun tower cap for the rich builder and how fresh a
+        // remembered enemy sighting may be to steer a tower site.
+        constexpr int kExpandMaxTurrets = 12;
+        constexpr unsigned long long kExpandThreatFreshMs = 120000ull;
         uintptr_t g_FnGameObjectClassFindByName = 0;
         bool g_AiExpandBound = false;
         bool g_AiExpandOff = false;
@@ -4517,20 +4522,31 @@ namespace BZROpenShim::Hooks
                 if (tr.lastFailMs != 0 && now - tr.lastFailMs < kExpandFailCooldownMs)
                     continue;
 
-                int factories = 0, armories = 0, silos = 0, barracks = 0;
+                int factories = 0, armories = 0, silos = 0, barracks = 0, turrets = 0;
                 float bx = 0.0f, by = 0.0f, bz = 0.0f;
                 int bcount = 0;
                 char prefix = 0;
                 void* rig = nullptr;
+                // 1.1.0.198 F5: scrap piles near the base steer the silo site.
+                AiPlacementPolicy::Point scrapPiles[64];
+                int scrapPileCount = 0;
                 for (size_t i = 0; i < n; ++i)
                 {
                     void* const obj = g_ObjectScratch[i];
+                    char label[24] = {};
+                    const bool labelled = TryGetCraftClassLabel(obj, label, sizeof(label)) && label[0] != '\0';
+                    if (labelled && std::strcmp(label, "scrap") == 0)
+                    {
+                        float sx = 0.0f, sy = 0.0f, sz = 0.0f;
+                        if (scrapPileCount < 64 && SafeReadObjectPosition(obj, sx, sy, sz))
+                            scrapPiles[scrapPileCount++] = AiPlacementPolicy::Point{ sx, sz };
+                        continue;
+                    }
                     int objTeam = 0;
                     if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + kGameObjectActualTeamOffset, objTeam) ||
                         objTeam != team)
                         continue;
-                    char label[24] = {};
-                    if (!TryGetCraftClassLabel(obj, label, sizeof(label)) || label[0] == '\0')
+                    if (!labelled)
                         continue;
                     if (std::strcmp(label, "factory") == 0)
                         ++factories;
@@ -4540,6 +4556,8 @@ namespace BZROpenShim::Hooks
                         ++silos;
                     else if (std::strcmp(label, "barracks") == 0)
                         ++barracks;
+                    else if (std::strcmp(label, "turret") == 0)
+                        ++turrets;
                     else if (std::strcmp(label, "constructor") == 0)
                     {
                         if (rig == nullptr)
@@ -4580,14 +4598,25 @@ namespace BZROpenShim::Hooks
 
                 char odf[16] = {};
                 odf[0] = prefix;
+                bool wantTurret = false;
+                int wantSilo = 0; // 0 none, 1 silo (site near scrap when possible)
                 if (factories < 6)
                     std::strcpy(odf + 1, "muf");
                 else if (armories < 2)
                     std::strcpy(odf + 1, "slf");
                 else if (silos < 6)
+                {
                     std::strcpy(odf + 1, "bsilo");
+                    wantSilo = 1;
+                }
                 else if (barracks < 6)
                     std::strcpy(odf + 1, "barr");
+                else if (turrets < kExpandMaxTurrets)
+                {
+                    // 1.1.0.198 F4: gun towers on the threat corridor.
+                    std::strcpy(odf + 1, "btowe");
+                    wantTurret = true;
+                }
                 else
                     continue; // everything capped: nothing more to build
                 void* cls = nullptr;
@@ -4615,29 +4644,70 @@ namespace BZROpenShim::Hooks
                 const float cz = bz / static_cast<float>(bcount);
                 bool placed = false;
                 float pos[3] = { 0.0f, 0.0f, 0.0f };
+                const auto trySite = [&](float sx, float sz) -> bool {
+                    pos[0] = sx;
+                    pos[1] = cy;
+                    pos[2] = sz;
+                    int result = 0;
+                    SuppressRtsGhostRecord(true);
+                    const bool queried = SafeRigGetCommand(rig, pos, result);
+                    SuppressRtsGhostRecord(false);
+                    if (!queried)
+                        return false;
+                    result = FilterRtsPowerPlacement(rig, result);
+                    if (result != Policy::kCmdDropoff)
+                        return false;
+                    float length = 0.0f;
+                    return ProbeCraftPlan(rig, pos[0], pos[2], length);
+                };
+                // 1.1.0.198 F4/F5: preferred sites first - silos toward the
+                // nearest scrap pile, towers on the threat corridor.
+                const char* siteTag = "rings";
+                AiPlacementPolicy::Point cand[AiPlacementPolicy::kMaxCandidates];
+                int candCount = 0;
+                if (wantSilo)
+                {
+                    candCount = AiPlacementPolicy::SiloNearScrapSites(cx, cz, scrapPiles, scrapPileCount, cand,
+                                                                      AiPlacementPolicy::kMaxCandidates);
+                    for (int c = 0; c < candCount && !placed; ++c)
+                        if (trySite(cand[c].x, cand[c].z))
+                        {
+                            placed = true;
+                            siteTag = "scrap";
+                        }
+                }
+                else if (wantTurret)
+                {
+                    const unsigned long long memNow = static_cast<unsigned long long>(static_cast<DWORD>(now));
+                    AiMemoryPolicy::Entry ents[AiMemoryPolicy::kMaxEntries];
+                    const int memCount =
+                        AiMemory::Snapshot(team, ents, AiMemoryPolicy::kMaxEntries, memNow, kExpandThreatFreshMs);
+                    AiPlacementPolicy::Point threats[AiMemoryPolicy::kMaxEntries];
+                    int threatCount = 0;
+                    for (int e = 0; e < memCount; ++e)
+                        threats[threatCount++] = AiPlacementPolicy::Point{ ents[e].x, ents[e].z };
+                    candCount = AiPlacementPolicy::CorridorSites(cx, cz, threats, threatCount, cand,
+                                                                 AiPlacementPolicy::kMaxCandidates);
+                    if (candCount == 0)
+                    {
+                        tr.lastFailMs = now; // no fresh enemy sighting: no corridor to guard
+                        continue;
+                    }
+                    for (int c = 0; c < candCount && !placed; ++c)
+                        if (trySite(cand[c].x, cand[c].z))
+                        {
+                            placed = true;
+                            siteTag = "corridor";
+                        }
+                }
                 static const float kRingR[] = { 36.0f, 52.0f, 68.0f, 84.0f, 100.0f, 116.0f, 134.0f, 152.0f };
                 for (int r = 0; r < 8 && !placed; ++r)
                 {
                     for (int a = 0; a < 16 && !placed; ++a)
                     {
                         const float ang = (3.14159265f * 2.0f / 16.0f) * static_cast<float>((a + team * 3) & 15);
-                        pos[0] = cx + kRingR[r] * std::cos(ang);
-                        pos[1] = cy;
-                        pos[2] = cz + kRingR[r] * std::sin(ang);
-                        int result = 0;
-                        bool queried = false;
-                        SuppressRtsGhostRecord(true);
-                        queried = SafeRigGetCommand(rig, pos, result);
-                        SuppressRtsGhostRecord(false);
-                        if (!queried)
-                            continue;
-                        result = FilterRtsPowerPlacement(rig, result);
-                        if (result != Policy::kCmdDropoff)
-                            continue;
-                        float length = 0.0f;
-                        if (!ProbeCraftPlan(rig, pos[0], pos[2], length))
-                            continue;
-                        placed = true;
+                        if (trySite(cx + kRingR[r] * std::cos(ang), cz + kRingR[r] * std::sin(ang)))
+                            placed = true;
                     }
                 }
                 if (!placed)
@@ -4657,10 +4727,10 @@ namespace BZROpenShim::Hooks
                 }
                 tr.lastOrderMs = now;
                 if (InterlockedDecrement(&g_ExpandLogBudget) >= 0)
-                    Log(L"[RTS] ai expand team %d rig=0x%08X build %hs class=0x%08X at (%.0f, %.0f) scrap %d/%d (rich, fac %d arm %d silo %d barr %d)\n",
+                    Log(L"[RTS] ai expand team %d rig=0x%08X build %hs class=0x%08X at (%.0f, %.0f) site=%hs scrap %d/%d (rich, fac %d arm %d silo %d barr %d turr %d)\n",
                         team, SafeGetHandle(rig), odf, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(cls)),
-                        static_cast<double>(pos[0]), static_cast<double>(pos[2]), scrap, scrapMax, factories, armories,
-                        silos, barracks);
+                        static_cast<double>(pos[0]), static_cast<double>(pos[2]), siteTag, scrap, scrapMax, factories,
+                        armories, silos, barracks, turrets);
             }
         }
 

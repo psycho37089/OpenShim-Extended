@@ -1484,6 +1484,11 @@ target_include_directories(ai_siege_policy_tests PRIVATE ../include)
 target_compile_features(ai_siege_policy_tests PRIVATE cxx_std_17)
 add_test(NAME ai_siege_policy_tests COMMAND ai_siege_policy_tests)
 
+add_executable(ai_placement_policy_tests ai_placement_policy_tests.cpp)
+target_include_directories(ai_placement_policy_tests PRIVATE ../include)
+target_compile_features(ai_placement_policy_tests PRIVATE cxx_std_17)
+add_test(NAME ai_placement_policy_tests COMMAND ai_placement_policy_tests)
+
 add_executable(service_stay_policy_tests service_stay_policy_tests.cpp)
 target_include_directories(service_stay_policy_tests PRIVATE ../include)
 target_compile_features(service_stay_policy_tests PRIVATE cxx_std_17)
