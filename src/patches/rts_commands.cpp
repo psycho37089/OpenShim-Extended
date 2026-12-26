@@ -4573,6 +4573,16 @@ namespace BZROpenShim::Hooks
                         if (rig == nullptr)
                             rig = obj;
                     }
+                    // 1.1.0.204: the class label is not "constructor" for every
+                    // faction (live 1.1.0.202: no team's rig was found by label);
+                    // the ODF stem always carries "cnst" (avcnst, svcnst, ...).
+                    if (rig == nullptr)
+                    {
+                        char rigOdf[24] = {};
+                        if (TryGetCraftOdfName(obj, rigOdf, sizeof(rigOdf)) &&
+                            std::strstr(rigOdf, "cnst") != nullptr)
+                            rig = obj;
+                    }
                     if (ExpandIsBuildingLabel(label))
                     {
                         float px = 0.0f, py = 0.0f, pz = 0.0f;
@@ -4594,9 +4604,13 @@ namespace BZROpenShim::Hooks
                 }
                 if (rig == nullptr || bcount == 0 || prefix == 0)
                 {
-                    if (rig == nullptr && InterlockedDecrement(&g_ExpandLogBudget) >= 0)
-                        Log(L"[RTS] ai expand team %d: no construction rig in the census (bldg %d)\n", team,
-                            bcount);
+                    if (tr.lastSkipLogMs == 0 || now - tr.lastSkipLogMs >= 30000)
+                    {
+                        tr.lastSkipLogMs = now;
+                        if (rig == nullptr && InterlockedDecrement(&g_ExpandLogBudget) >= 0)
+                            Log(L"[RTS] ai expand team %d: no construction rig in the census (bldg %d)\n", team,
+                                bcount);
+                    }
                     continue;
                 }
                 int curWhat = 0, pendWhat = 0, rigBusy = 1;
@@ -4814,6 +4828,7 @@ namespace BZROpenShim::Hooks
         constexpr int kRichMaxUnits = 160;
         bool g_RichUnitsOff = false;
         bool g_RichUnitsOffRead = false;
+        volatile long g_RichUnitLogBudget = 96;
 
         // Combat-unit ODF stems after the faction letter: the menu's offensive
         // and defensive lines (a missing stem simply does not resolve).
@@ -4965,7 +4980,7 @@ namespace BZROpenShim::Hooks
                             tr.lastOrderMs = now;
                             if (!ok)
                                 tr.lastFailMs = now;
-                            if (InterlockedDecrement(&g_ExpandLogBudget) >= 0)
+                            if (InterlockedDecrement(&g_RichUnitLogBudget) >= 0)
                                 Log(L"[RTS] ai unit team %d: factory 0x%08X build %hs class=0x%08X ok=%d scrap %d/%d (rich)\n",
                                     team, SafeGetHandle(idleFactory), odf,
                                     static_cast<uint32_t>(reinterpret_cast<uintptr_t>(cls)), ok ? 1 : 0, scrap,
@@ -5022,7 +5037,7 @@ namespace BZROpenShim::Hooks
                     }
                     if (sent > 0 || reserve == unitCount)
                         tr.lastSortieMs = now;
-                    if (sent > 0 && InterlockedDecrement(&g_ExpandLogBudget) >= 0)
+                    if (sent > 0 && InterlockedDecrement(&g_RichUnitLogBudget) >= 0)
                         Log(L"[RTS] ai unit team %d: sortie sent %d of %d idle combat units (reserve %d near base) scrap %d/%d\n",
                             team, sent, unitCount, reserve, scrap, scrapMax);
                 }
