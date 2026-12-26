@@ -6067,6 +6067,12 @@ namespace BZROpenShim::Hooks
             uint32_t handle;
             bool serviceSeen;
             ULONGLONG serviceMs;
+            // 1.1.0.221: when the marked APC was first seen idle again (0 = not
+            // idle) and the last "idle wait" diagnostic (user 2026-12-26: "I sent
+            // some units to hunt and after they destroyed the enemy unit they
+            // stopped").
+            ULONGLONG idleSinceMs;
+            ULONGLONG idleLogMs;
         };
         BuildRaidMarkEntry g_BuildRaidMarks[64] = {};
         int g_BuildRaidCount = 0;
@@ -6110,7 +6116,13 @@ namespace BZROpenShim::Hooks
                              sizeof(BuildRaidMarkEntry) * static_cast<size_t>(g_BuildRaidCount - 1));
                 --g_BuildRaidCount;
             }
-            g_BuildRaidMarks[g_BuildRaidCount++] = BuildRaidMarkEntry{ handle, false, 0 };
+            g_BuildRaidMarks[g_BuildRaidCount++] = BuildRaidMarkEntry{ handle, false, 0, 0, 0 };
+        }
+
+        void RaidMarkLogCleared(uint32_t handle, const wchar_t* why)
+        {
+            if (InterlockedDecrement(&g_BuildRaidLogBudget) >= 0)
+                Log(L"[RTS] hunt mark cleared handle=0x%08X: %s\n", handle, why);
         }
 
         // Every marked APC that is idle looks for the nearest ENEMY target
@@ -6128,27 +6140,78 @@ namespace BZROpenShim::Hooks
                 void* const obj = SafeGetObj(handle);
                 if (!obj)
                 {
+                    RaidMarkLogCleared(handle, L"object gone");
                     BuildRaidMark(handle, false);
                     continue;
                 }
                 RttiNameBuffer name;
-                if (!Policy::IsHuntBuildingsUnit(RttiName(obj, name)) || !SafeCanCommand(obj))
+                if (!Policy::IsHuntBuildingsUnit(RttiName(obj, name)))
                 {
+                    RaidMarkLogCleared(handle, L"not an APC");
                     BuildRaidMark(handle, false);
+                    continue;
+                }
+                // 1.1.0.221 (user: "after they destroyed the enemy unit they
+                // stopped"): a TRANSIENT state no longer drops the hunt mark.
+                // CanCommand answers false and the +0x228 word reads deployed
+                // while the APC is unloading its squad / busy; the old code
+                // cleared the mark on the first scan that saw either, so a
+                // marked APC that was mid-unload when its target died stayed
+                // idle for good. Both states just hold this pass now.
+                if (!SafeCanCommand(obj))
+                {
+                    if (BuildRaidMarkEntry* const hold = BuildRaidMarkEntryFor(handle))
+                        if (hold->idleLogMs == 0 || now - hold->idleLogMs >= 15000)
+                        {
+                            hold->idleLogMs = now;
+                            if (InterlockedDecrement(&g_BuildRaidLogBudget) >= 0)
+                                Log(L"[RTS] hunt hold handle=0x%08X: CanCommand false\n", handle);
+                        }
                     continue;
                 }
                 int32_t deployState = 0;
                 if (ReadInt(reinterpret_cast<uintptr_t>(obj) + kCraftDeployState, deployState) &&
                     deployState == kDeployed)
                 {
-                    BuildRaidMark(handle, false); // a deployed craft holds its ground
-                    continue;
+                    if (BuildRaidMarkEntry* const hold = BuildRaidMarkEntryFor(handle))
+                        if (hold->idleLogMs == 0 || now - hold->idleLogMs >= 15000)
+                        {
+                            hold->idleLogMs = now;
+                            if (InterlockedDecrement(&g_BuildRaidLogBudget) >= 0)
+                                Log(L"[RTS] hunt hold handle=0x%08X: deployed word %d\n", handle, deployState);
+                        }
+                    continue; // deployed/unloading: hold this pass
                 }
                 int currentWhat = 0;
                 if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + RtsPlacement::kCurrentRecordOffset +
                                  RtsPlacement::kRecordWhatOffset,
                              currentWhat))
                     continue;
+                // 1.1.0.221 watchdog: a marked APC that sits idle gets a
+                // diagnostic every 15 s so a stuck resume names itself.
+                if (BuildRaidMarkEntry* const idleEntry = BuildRaidMarkEntryFor(handle))
+                {
+                    if (Policy::HuntKeepResumes(currentWhat))
+                    {
+                        if (idleEntry->idleSinceMs == 0)
+                            idleEntry->idleSinceMs = now;
+                        if (now - idleEntry->idleSinceMs >= 5000 &&
+                            (idleEntry->idleLogMs == 0 || now - idleEntry->idleLogMs >= 15000))
+                        {
+                            int pendDbg = 0;
+                            ReadInt(reinterpret_cast<uintptr_t>(obj) + RtsPlacement::kPendingRecordOffset +
+                                        RtsPlacement::kRecordWhatOffset,
+                                    pendDbg);
+                            idleEntry->idleLogMs = now;
+                            if (InterlockedDecrement(&g_BuildRaidLogBudget) >= 0)
+                                Log(L"[RTS] hunt idle wait handle=0x%08X what=%d pend=%d since %.0f s\n", handle,
+                                    currentWhat, pendDbg,
+                                    static_cast<double>(now - idleEntry->idleSinceMs) / 1000.0);
+                        }
+                    }
+                    else
+                        idleEntry->idleSinceMs = 0;
+                }
                 if (Policy::ServiceTailWhat(currentWhat))
                 {
                     // A resupply trip pauses the raid; it resumes when the
@@ -6176,12 +6239,14 @@ namespace BZROpenShim::Hooks
                         const bool playerPark = Policy::HuntStopIsPlayerPark(g_PlayerCmdMs, now);
                         if (!(serviceSeen || !playerPark))
                         {
+                            RaidMarkLogCleared(handle, L"player Stop");
                             BuildRaidMark(handle, false);
                             continue;
                         }
                     }
                     else
                     {
+                        RaidMarkLogCleared(handle, L"follow/formation/patrol order");
                         BuildRaidMark(handle, false);
                         continue;
                     }
@@ -6267,6 +6332,7 @@ namespace BZROpenShim::Hooks
                 {
                     mark->serviceSeen = false;
                     mark->serviceMs = 0;
+                    mark->idleSinceMs = 0;
                 }
                 if (InterlockedDecrement(&g_BuildRaidLogBudget) >= 0)
                     Log(L"[RTS] hunt handle=0x%08X -> enemy 0x%08X dist=%.0f\n", handle,
