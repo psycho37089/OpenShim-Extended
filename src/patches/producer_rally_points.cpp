@@ -2492,16 +2492,20 @@ namespace BZROpenShim::Hooks
             if (SetProducerRally(obj, pos))
                 ++applied;
         }
-        // 1.1.0.230: live 1.1.0.229: the restore now fires after the load click
-        // (not in the same millisecond any more) but at 1.2 s - the world is
-        // still loading and no object exists yet (present 0 -> 'restored 0 of
-        // 1'; a live probe of the loaded world shows factory 0xF79005C9 team 1
-        // right there). While no producer of the sidecar has appeared, keep
-        // waiting up to 20 s; once some are present give them 4 s to resolve.
+        // 1.1.0.230: live 1.1.0.229: the restore fires after the load click but
+        // at 1.2 s - the world is still loading and no object exists yet
+        // (present 0 -> 'restored 0 of 1'; a live probe of the loaded world
+        // shows the handle right there).
+        // 1.1.0.231: live 1.1.0.230 restored '1 of 2' - it settled as soon as
+        // applied == present (the first producer resolved, the second not yet;
+        // both handles do exist in the loaded world: 0xFBD0017A and 0xFC900116,
+        // team-1 factories). Keep retrying until EVERY sidecar entry is applied
+        // or kRallyRestoreMaxWaitMs (20 s) passes since the first attempt;
+        // SetProducerRally on an already-restored producer just rewrites the
+        // same entry.
         constexpr ULONGLONG kRallyRestoreMaxWaitMs = 20000;
-        if (present == 0 && now - g_RallyRestoreWaitStart < kRallyRestoreMaxWaitMs)
-            return;
-        if (applied != present && now - g_RallyRestoreWaitStart < 4000)
+        const int total = static_cast<int>(rows.size());
+        if (applied < total && now - g_RallyRestoreWaitStart < kRallyRestoreMaxWaitMs)
             return;
         {
             std::lock_guard<std::mutex> lock(g_RallySidecarLock);
