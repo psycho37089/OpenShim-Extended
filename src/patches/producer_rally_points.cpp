@@ -2492,8 +2492,15 @@ namespace BZROpenShim::Hooks
             if (SetProducerRally(obj, pos))
                 ++applied;
         }
-        // Producers may still be resolving on the first frames of a load: wait
-        // up to 4 s for them before settling for what was found.
+        // 1.1.0.230: live 1.1.0.229: the restore now fires after the load click
+        // (not in the same millisecond any more) but at 1.2 s - the world is
+        // still loading and no object exists yet (present 0 -> 'restored 0 of
+        // 1'; a live probe of the loaded world shows factory 0xF79005C9 team 1
+        // right there). While no producer of the sidecar has appeared, keep
+        // waiting up to 20 s; once some are present give them 4 s to resolve.
+        constexpr ULONGLONG kRallyRestoreMaxWaitMs = 20000;
+        if (present == 0 && now - g_RallyRestoreWaitStart < kRallyRestoreMaxWaitMs)
+            return;
         if (applied != present && now - g_RallyRestoreWaitStart < 4000)
             return;
         {
