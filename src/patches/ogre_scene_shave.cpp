@@ -669,8 +669,10 @@ namespace BZROpenShim
         // Diagnostic modes (1.1.0.135): [Graphics] OgreSceneShaveMode in
         // openshim\openshim.ini selects which parts install, so the parts can be
         // bisected without a rebuild: s3clean (default since 1.1.0.183) |
-        // full (blind S3) | no-s3 | no-s2 | no-s1 | no-probe | off. Read once
-        // at install.
+        // s3blind (1.1.0.222: blind S3 + S4, no S2 stubs) | full (blind S3 + S2) |
+        // no-s3 | no-s4 | no-s2 | no-s1 | no-probe | off. Read once
+        // at install. Every mode stands down while a shim shell screen is live
+        // (1.1.0.220: ShellScreens::AnyLiveScreen()).
         // S3 history: the blind once-per-frame root gate (full) was OFF by
         // default because it hid the shim SKIRMISH screen's label text (live
         // bisect 2026-12-23: 1.1.0.129 fine, 1.1.0.130 S3 on textless). The
@@ -718,6 +720,15 @@ namespace BZROpenShim
             if (_wcsicmp(value, L"s3clean-s2") == 0)
                 return kPartS1 | kPartS2 | kPartS3Clean | kPartProbe | kPartSetNoop;
             if (_wcsicmp(value, L"no-s2") == 0)
+                return kPartS1 | kPartS3 | kPartProbe | kPartSetNoop;
+            // 1.1.0.222: 's3blind' = the blind once-per-frame gate WITH S4 and
+            // without the S2 stubs (the same set as 'no-s2', readable name).
+            // A/B for late game: live 1.1.0.220 stats show roots/frame 3.0 at
+            // 1000 live objects (60k node updates/frame, 9 fps) - the clean gate
+            // still refuses ~2 repeat passes a frame because the tree is dirty
+            // again (animation). The shell screens stay protected: the gate
+            // stands down while ShellScreens::AnyLiveScreen() (1.1.0.220).
+            if (_wcsicmp(value, L"s3blind") == 0)
                 return kPartS1 | kPartS3 | kPartProbe | kPartSetNoop;
             if (_wcsicmp(value, L"full-s2") == 0)
                 return kPartS1 | kPartS2 | kPartS3 | kPartProbe | kPartSetNoop;
