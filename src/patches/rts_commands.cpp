@@ -4920,7 +4920,7 @@ namespace BZROpenShim::Hooks
         RichUnitTrack g_RichUnitTrack[16];
         constexpr ULONGLONG kRichUnitOrderMs = 6000;
         constexpr ULONGLONG kRichUnitFailMs = 20000;
-        constexpr ULONGLONG kRichSortieMs = 30000;
+        constexpr ULONGLONG kRichSortieMs = 12000;
         constexpr ULONGLONG kRichSortieReactiveMs = 10000; // enemy craft seen out: answer fast
         constexpr int kRichSortieReserve = 10; // 1.1.0.207 (user): 10 stay, the rest hunt
         constexpr int kRichMaxFactories = 8;
@@ -5176,6 +5176,30 @@ namespace BZROpenShim::Hooks
                         void* const u = units[order[k]];
                         if (SafeSetCommand(u, Policy::kWhatHunt))
                             ++sent;
+                    }
+                    // 1.1.0.213 (user: "units still hovering at the recycler"):
+                    // the keep-10 reserve that sits on the Recycler is moved out
+                    // to a spread ring slot around the base; it stays the reserve.
+                    if (reserve > 0 && EnsureSetCommandWhereBound())
+                    {
+                        int spreadRes = 0;
+                        for (int k = 0; k < reserve; ++k)
+                        {
+                            void* const u = units[order[k]];
+                            float px = 0.0f, py = 0.0f, pz = 0.0f;
+                            if (!SafeReadObjectPosition(u, px, py, pz))
+                                continue;
+                            const float dx = px - cx, dz = pz - cz;
+                            if (dx * dx + dz * dz >= 30.0f * 30.0f)
+                                continue; // already clear of the Recycler
+                            const float ang = 2.39996323f * static_cast<float>(k + team * 5);
+                            const float rr = 58.0f;
+                            const float target[3] = { cx + std::cos(ang) * rr, py, cz + std::sin(ang) * rr };
+                            if (SafeSetCommandWhere(u, kCmdGoToPosition, target, 1u))
+                                ++spreadRes;
+                        }
+                        if (spreadRes > 0 && InterlockedDecrement(&g_RichUnitLogBudget) >= 0)
+                            Log(L"[RTS] ai unit team %d: reserve %d moved off the recycler to ring\n", team, spreadRes);
                     }
                     if (sent > 0 || reserve == unitCount)
                         tr.lastSortieMs = now;
@@ -5517,6 +5541,66 @@ namespace BZROpenShim::Hooks
                             // plain Hunt re-send stays the fallback.
                             void* hoverTarget = nullptr;
                             float hx = 0.0f, hy = 0.0f, hz = 0.0f;
+                            // 1.1.0.213: a stuck hunter ON an enemy mine field
+                            // gets nudged off before anything else (user: the
+                            // ally's units hover at mines).
+                            if (mineCount > 0 && g_FnIsAlly != nullptr && SafeReadObjectPosition(obj, hx, hy, hz))
+                            {
+                                int mBest = -1;
+                                float mBestD2 = 0.0f;
+                                for (int q = 0; q < mineCount; ++q)
+                                {
+                                    bool ally = true;
+                                    __try
+                                    {
+                                        ally = g_FnIsAlly(obj, mineSpots[q].obj) != 0;
+                                    }
+                                    __except (EXCEPTION_EXECUTE_HANDLER)
+                                    {
+                                        ally = true;
+                                    }
+                                    if (ally)
+                                        continue;
+                                    const float dx = mineSpots[q].x - hx, dz = mineSpots[q].z - hz;
+                                    const float d2 = dx * dx + dz * dz;
+                                    if (d2 > 45.0f * 45.0f)
+                                        continue;
+                                    if (mBest < 0 || d2 < mBestD2)
+                                    {
+                                        mBest = q;
+                                        mBestD2 = d2;
+                                    }
+                                }
+                                if (mBest >= 0 && g_ScrapReleaseCooldown.Ready(handle, now, kScrapReleaseCooldownMs))
+                                {
+                                    float dx = hx - mineSpots[mBest].x;
+                                    float dz = hz - mineSpots[mBest].z;
+                                    float len = std::sqrt(dx * dx + dz * dz);
+                                    if (!(len > 1.0f))
+                                    {
+                                        dx = 0.0f;
+                                        dz = 1.0f;
+                                        len = 1.0f;
+                                    }
+                                    PathObstacles set;
+                                    BuildPathObstacles(obj, nullptr, set);
+                                    float awayX = hx + dx / len * 60.0f;
+                                    float awayZ = hz + dz / len * 60.0f;
+                                    bool adjusted = false;
+                                    ChooseOrderTarget(obj, hx, hz, awayX, awayZ, 6.0f, set, awayX, awayZ, adjusted);
+                                    const float target[3] = { awayX, hy, awayZ };
+                                    if (EnsureSetCommandWhereBound() &&
+                                        SafeSetCommandWhere(obj, kCmdGoToPosition, target, 1u))
+                                    {
+                                        g_ScrapReleaseCooldown.Note(handle, now);
+                                        g_HuntResumeCooldown.Note(handle, now);
+                                        UnitTrackFor(handle).lastMoveMs = now;
+                                        if (InterlockedDecrement(&g_HuntResumeLogBudget) >= 0)
+                                            Log(L"[RTS] hunt mine hover nudged out (hunt) handle=0x%08X\n", handle);
+                                        continue;
+                                    }
+                                }
+                            }
                             if (!HuntHoverAttackDisabled() && SafeReadObjectPosition(obj, hx, hy, hz))
                                 hoverTarget = NearestEnemyHoverBuilding(obj, hx, hz, n);
                             if (hoverTarget != nullptr && SafeSetCommandObj(obj, Policy::kCmdAttack, hoverTarget))
