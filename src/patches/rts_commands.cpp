@@ -4732,7 +4732,9 @@ namespace BZROpenShim::Hooks
                 bool placed = false;
                 float pos[3] = { 0.0f, 0.0f, 0.0f };
                 int siteTries = 0; // per-pass budget: the fall-through runs several kinds
-                constexpr float kExpandClearance = 34.0f; // metres from any standing building
+                constexpr float kExpandClearance = 34.0f;       // metres from any standing building
+                constexpr float kExpandTurretClearance = 14.0f; // 1.1.0.233: gun towers are small - live 1.1.0.231/232 'no site for cbtowe'
+                float siteClearance = kExpandClearance;
                 const auto trySite = [&](float sx, float sz) -> bool {
                     if (siteTries >= 320)
                         return false;
@@ -4741,7 +4743,7 @@ namespace BZROpenShim::Hooks
                     {
                         const float dx = blocks[b].x - sx;
                         const float dz = blocks[b].z - sz;
-                        if (dx * dx + dz * dz < kExpandClearance * kExpandClearance)
+                        if (dx * dx + dz * dz < siteClearance * siteClearance)
                             return false;
                     }
                     pos[0] = sx;
@@ -4767,6 +4769,7 @@ namespace BZROpenShim::Hooks
                     const ExpandKind kind = kinds[ki];
                     char odf[16] = {};
                     const bool wantTurret = kind == kKindTurret;
+                    siteClearance = wantTurret ? kExpandTurretClearance : kExpandClearance;
                     const bool wantSilo = kind == kKindSilo;
                     const char* cands[4] = {};
                     int candN = 0;
