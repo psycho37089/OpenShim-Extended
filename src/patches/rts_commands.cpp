@@ -4544,6 +4544,14 @@ namespace BZROpenShim::Hooks
                 // 1.1.0.211: geysers steer the factory/armory site (they need power).
                 AiPlacementPolicy::Point geysers[32];
                 int geyserCount = 0;
+                // 1.1.0.228: every building on the map (both teams) - a new site
+                // must stay clear of them. Live 1.1.0.227: 5 factories of team 2
+                // and 4 of team 3 landed within a few metres of each other, all
+                // at the same first valid ring spot: ConstructionRig::GetCommand's
+                // CanBuildHere does not test placed structures, so the search
+                // kept picking the identical spot for every building.
+                AiPlacementPolicy::Point blocks[160];
+                int blockCount = 0;
                 for (size_t i = 0; i < n; ++i)
                 {
                     void* const obj = g_ObjectScratch[i];
@@ -4563,11 +4571,17 @@ namespace BZROpenShim::Hooks
                             geysers[geyserCount++] = AiPlacementPolicy::Point{ gx, gz };
                         continue;
                     }
+                    if (!labelled)
+                        continue;
+                    if (ExpandIsBuildingLabel(label) && blockCount < 160)
+                    {
+                        float ox = 0.0f, oy = 0.0f, oz = 0.0f;
+                        if (SafeReadObjectPosition(obj, ox, oy, oz))
+                            blocks[blockCount++] = AiPlacementPolicy::Point{ ox, oz };
+                    }
                     int objTeam = 0;
                     if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + kGameObjectActualTeamOffset, objTeam) ||
                         objTeam != team)
-                        continue;
-                    if (!labelled)
                         continue;
                     if (std::strcmp(label, "factory") == 0)
                         ++factories;
@@ -4718,10 +4732,18 @@ namespace BZROpenShim::Hooks
                 bool placed = false;
                 float pos[3] = { 0.0f, 0.0f, 0.0f };
                 int siteTries = 0; // per-pass budget: the fall-through runs several kinds
+                constexpr float kExpandClearance = 34.0f; // metres from any standing building
                 const auto trySite = [&](float sx, float sz) -> bool {
                     if (siteTries >= 320)
                         return false;
                     ++siteTries;
+                    for (int b = 0; b < blockCount; ++b)
+                    {
+                        const float dx = blocks[b].x - sx;
+                        const float dz = blocks[b].z - sz;
+                        if (dx * dx + dz * dz < kExpandClearance * kExpandClearance)
+                            return false;
+                    }
                     pos[0] = sx;
                     pos[1] = cy;
                     pos[2] = sz;
