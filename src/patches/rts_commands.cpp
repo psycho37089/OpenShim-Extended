@@ -4800,11 +4800,17 @@ namespace BZROpenShim::Hooks
                     // trySite (result == kCmdDropoff 8) rejects all of them.
                     // Live 1.1.0.222: 64 ai expand attempts, every one 'no site',
                     // geyser probe q=1 stock=3 strict=3 probe=1 (= mode 1).
-                    if (g_BzrFn_ProducerSetActiveMode != nullptr)
+                    // 1.1.0.224: Producer::SetActiveMode (0x5AEAB0) does NOT write
+                    // the rig's drop class - ConstructionRig::SetActiveMode
+                    // (0x49D0E0, vtable slot 11) is the one that stores the picked
+                    // building class at rig+0x370 (live 1.1.0.223: still stock=3
+                    // and rig+0x370 == 0 after the Producer call).
+                    if (g_BzrFn_ConstructionRigSetActiveMode != nullptr)
                     {
                         __try
                         {
-                            g_BzrFn_ProducerSetActiveMode(rig, static_cast<int>(reinterpret_cast<uintptr_t>(cls)));
+                            g_BzrFn_ConstructionRigSetActiveMode(rig,
+                                                                 static_cast<int>(reinterpret_cast<uintptr_t>(cls)));
                         }
                         __except (EXCEPTION_EXECUTE_HANDLER)
                         {
