@@ -4638,9 +4638,13 @@ namespace BZROpenShim::Hooks
                             tr.rigZ = rz;
                             tr.rigStillMs = now;
                         }
-                        else if (curWhat == Policy::kCmdGo && Policy::IsIdleWhat(pendWhat) && rigBusy == 0 &&
-                                 now - tr.rigStillMs >= 2000)
+                        else if ((curWhat == Policy::kCmdGo || curWhat == Policy::kCmdBuild) &&
+                                 Policy::IsIdleWhat(pendWhat) && rigBusy == 0 && now - tr.rigStillMs >= 2000)
                         {
+                            // 1.1.0.209: a stale finished Build record (what=21,
+                            // busy 0, no pending) is the same parked state; live
+                            // 1.1.0.208: team 2's rig sat on what=21 busy=0 for
+                            // the whole session and the builder skipped it.
                             parkedGo = true;
                         }
                     }
@@ -5110,7 +5114,7 @@ namespace BZROpenShim::Hooks
                     if (sent > 0 || reserve == unitCount)
                         tr.lastSortieMs = now;
                     if (sent > 0 && InterlockedDecrement(&g_RichUnitLogBudget) >= 0)
-                        Log(L"[RTS] ai unit team %d: sortie sent %d of %d idle combat units (reserve %d near base%s) scrap %d/%d\n",
+                        Log(L"[RTS] ai unit team %d: sortie sent %d of %d idle combat units (reserve %d near base%hs) scrap %d/%d\n",
                             team, sent, unitCount, reserve, enemyOut ? ", enemy out" : "", scrap, scrapMax);
                 }
 
