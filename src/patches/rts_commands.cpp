@@ -4794,6 +4794,22 @@ namespace BZROpenShim::Hooks
                             Log(L"[RTS] ai expand team %d: class %hs not found\n", team, odf);
                         continue; // next kind
                     }
+                    // 1.1.0.223: the rig has to have the building class picked as
+                    // its ACTIVE MODE before ConstructionRig::GetCommand(pos) -
+                    // with mode 1 it answers 3 (plain Go) at every spot and
+                    // trySite (result == kCmdDropoff 8) rejects all of them.
+                    // Live 1.1.0.222: 64 ai expand attempts, every one 'no site',
+                    // geyser probe q=1 stock=3 strict=3 probe=1 (= mode 1).
+                    if (g_BzrFn_ProducerSetActiveMode != nullptr)
+                    {
+                        __try
+                        {
+                            g_BzrFn_ProducerSetActiveMode(rig, static_cast<int>(reinterpret_cast<uintptr_t>(cls)));
+                        }
+                        __except (EXCEPTION_EXECUTE_HANDLER)
+                        {
+                        }
+                    }
                     // 1.1.0.211 (live 1.1.0.210: "no site for avmuf/cvmuf around base"):
                     // factories and armories need power - the strict power filter
                     // refuses any spot away from a geyser, so the base rings never
