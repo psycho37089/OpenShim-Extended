@@ -4099,7 +4099,8 @@ namespace BZROpenShim::Hooks
 
         // Deployed howitzers fire on their own: any howitzer-family craft
         // with the deploy state takes an attack order on the nearest hostile
-        // non-person object inside the shipped 400 m scan range. Live
+        // non-person object inside the shell reach (575 m since 1.1.0.234).
+        // Live
         // behaviour otherwise (user ask 2026-12-16 night: "once deployed to
         // attack enemies in range"); the engine's shotDelay paces volleys.
         void ScanDeployedHowitzers(size_t n, void* user, ULONGLONG now)
@@ -4317,8 +4318,8 @@ namespace BZROpenShim::Hooks
                 int32_t deployState = 0;
                 const bool deployed =
                     ReadInt(reinterpret_cast<uintptr_t>(obj) + kCraftDeployState, deployState) && deployState == kDeployed;
-                // deployed: the shipped rangeScan (400 m; kHowitzerEngageRangeSq is its square)
-                const float searchRadius = deployed ? 400.0f : AiSiegePolicy::kMaxSearchRange;
+                // deployed: the shell reach (was the shipped rangeScan 400 m, out-ranged by the CR AI)
+                const float searchRadius = deployed ? AiSiegePolicy::kShellReach : AiSiegePolicy::kMaxSearchRange;
                 float tx = 0.0f, tz = 0.0f;
                 char label[12] = {};
                 if (!AiMemory::NearestStructure(team, ux, uz, memNow, kSiegeMemoryFreshMs, searchRadius, tx, tz, label,

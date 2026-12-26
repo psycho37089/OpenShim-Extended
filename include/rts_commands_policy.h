@@ -977,7 +977,12 @@ namespace BZROpenShim
         // every howitzer row (avartl/svartl/cvartl/bvartl and the -a
         // variants); the engine's own reload (ghartill shotDelay 5.0) paces
         // the actual volleys.
-        inline constexpr double kHowitzerEngageRangeSq = 400.0 * 400.0;
+        // 1.1.0.234: was 400^2 (the shipped rangeScan). The shell's ballistic
+        // reach is shotSpeed^2/(2*4.9) = 75^2/9.8 = 574 m and the CR AI fires
+        // from up to that range (aiCore HowitzerManager: standoff 0.8 x reach,
+        // open fire at 0.9 x, keep to 1.0 x), so a 400 m auto-fire scan let
+        // AI howitzers shell the player's deployed ones unanswered.
+        inline constexpr double kHowitzerEngageRangeSq = 575.0 * 575.0;
 
         inline bool ResupplyHullDeficit(int level, float health, float maxHealth)
         {

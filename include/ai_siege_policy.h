@@ -17,13 +17,17 @@ namespace BZROpenShim
 {
     namespace AiSiegePolicy
     {
-        // Howitzer shell reach: the weapon's rangeScan is 400 m and the live
-        // 1.1.0.189 session had deployed howitzers engaging at 371-374 m, so
-        // attack inside 380 m; the firing position is 320 m from the target
-        // (rings 272..368 m), well inside that reach.
-        constexpr float kAttackRange = 380.0f;
-        constexpr float kStandoffRange = 320.0f;
-        constexpr float kMaxSearchRange = 650.0f;   // memory search radius from the howitzer
+        // Howitzer shell reach (1.1.0.234): the shell leaves at shotSpeed 75
+        // and falls under the game's 4.9 half-gravity, so v^2/(2g) = 574 m -
+        // exactly what the CR skirmish AI (aiCore HowitzerManager) reads as the
+        // howitzer range: it stands at 0.8 x range (459 m) and opens fire up
+        // to 0.9-1.0 x range (516-574 m). The shipped rangeScan of 400 m is
+        // only the target scan radius - the 1.1.0.189 380 m attack range came
+        // from it and left the player's auto-firing howitzers out-ranged.
+        constexpr float kShellReach = 575.0f;
+        constexpr float kAttackRange = 560.0f;      // inside the shell reach
+        constexpr float kStandoffRange = 450.0f;    // like aiCore's 0.8 x reach
+        constexpr float kMaxSearchRange = 800.0f;   // memory search radius from the howitzer
         constexpr float kArriveRadius = 12.0f;      // at the firing position
         constexpr int kMaxCandidates = 15;
 
