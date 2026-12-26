@@ -86,6 +86,12 @@ namespace BZROpenShim::ShellScreens
 
     // The live screen built for `id`, or null when it is not on screen.
     void* LiveScreen(uint32_t id);
+    // True while any OpenShim shell screen is alive. The Skirmish setup screen
+    // keeps a 3D preview scene, and the Ogre scene shave must stand down while
+    // it renders: with the S4 setter no-op on (1.1.0.217+) the scene tree stays
+    // clean, the S3 gate skips every root cascade and the screen loses its label
+    // text (1.1.0.220).
+    bool AnyLiveScreen();
     // The id the shell factory built `screen` with, when it is the screen the
     // factory built last (stock or OpenShim); 0 otherwise. The shell's
     // current-type global names the loop's entry screen, not a screen a Back

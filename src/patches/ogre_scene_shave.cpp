@@ -74,6 +74,7 @@
 #include "bool_token.h"
 #include "hook_engine.h"
 #include "shim_log.h"
+#include "shell_screens.h"
 
 #include <Windows.h>
 #include <intrin.h>
@@ -454,7 +455,7 @@ namespace BZROpenShim
 
         void __fastcall HookNodeSetPosition(void* self, void* /*edx*/, const void* value)
         {
-            if (self != nullptr && value != nullptr && g_setPositionNext != nullptr &&
+            if (self != nullptr && value != nullptr && !BZROpenShim::ShellScreens::AnyLiveScreen() && g_setPositionNext != nullptr &&
                 SameNodeValue(static_cast<const uint8_t*>(self) + kNodePositionOffset,
                               static_cast<const uint8_t*>(value), 12))
             {
@@ -467,7 +468,7 @@ namespace BZROpenShim
 
         void __fastcall HookNodeSetOrientation(void* self, void* /*edx*/, const void* value)
         {
-            if (self != nullptr && value != nullptr && g_setOrientationNext != nullptr &&
+            if (self != nullptr && value != nullptr && !BZROpenShim::ShellScreens::AnyLiveScreen() && g_setOrientationNext != nullptr &&
                 SameNodeValue(static_cast<const uint8_t*>(self) + kNodeOrientationOffset,
                               static_cast<const uint8_t*>(value), 16))
             {
@@ -480,7 +481,7 @@ namespace BZROpenShim
 
         void __fastcall HookNodeSetScale(void* self, void* /*edx*/, const void* value)
         {
-            if (self != nullptr && value != nullptr && g_setScaleNext != nullptr &&
+            if (self != nullptr && value != nullptr && !BZROpenShim::ShellScreens::AnyLiveScreen() && g_setScaleNext != nullptr &&
                 SameNodeValue(static_cast<const uint8_t*>(self) + kNodeScaleOffset,
                               static_cast<const uint8_t*>(value), 12))
             {
@@ -523,7 +524,13 @@ namespace BZROpenShim
                     // blind mode skips regardless; clean mode only while the
                     // whole tree has no pending update (the cascade would be a
                     // no-op).
-                    const bool doSkip = !g_s3ModeClean || !dirtyNow;
+                    // 1.1.0.220: in an OpenShim shell screen (the Skirmish setup
+                    // screen renders a 3D preview: several cameras on one root) the
+                    // skip is OFF. With S4 on the tree stays clean, so the clean gate
+                    // skipped every cascade of the frame and the screen lost all of
+                    // its label text while the panels and the model still drew.
+                    const bool doSkip = !BZROpenShim::ShellScreens::AnyLiveScreen() &&
+                                        (!g_s3ModeClean || !dirtyNow);
                     if (dirtyNow)
                     {
                         ++g_s3Wet;

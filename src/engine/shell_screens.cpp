@@ -567,6 +567,14 @@ namespace BZROpenShim::ShellScreens
                 return entry.screen;
         return nullptr;
     }
+    bool AnyLiveScreen()
+    {
+        for (const auto& entry : g_Live)
+            if (entry.id != 0 && entry.screen != nullptr)
+                return true;
+        return false;
+    }
+
 
     uint32_t BuiltScreenId(void* screen)
     {
