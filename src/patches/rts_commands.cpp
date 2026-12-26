@@ -4737,7 +4737,9 @@ namespace BZROpenShim::Hooks
                     float length = 0.0f;
                     return ProbeCraftPlan(rig, pos[0], pos[2], length);
                 };
-                bool modePicked = false;
+                const uintptr_t rigModeList = reinterpret_cast<uintptr_t>(rig) + 0x1A4;
+                int modeSelSaved = -1;
+                ReadInt(rigModeList + 0x30, modeSelSaved);
                 for (int ki = 0; ki < kindN && !placed; ++ki)
                 {
                     const ExpandKind kind = kinds[ki];
@@ -4815,31 +4817,37 @@ namespace BZROpenShim::Hooks
                     // rig mode on this pass, and let the NEXT pass (rig settled,
                     // mode already the class) do the GetCommand probe. Never call
                     // SetActiveMode again while the mode already is the class.
+                    // 1.1.0.227: live 1.1.0.225: the 'picked ... as the rig mode'
+                    // line repeated every 250 ms, always 'was 0x1' - the rig's
+                    // ModeList (u32[11] entries at rig+0x1A4, selected index at
+                    // +0x30) is rebuilt back to its default list between passes,
+                    // so a mode picked on one pass is gone by the next. The probe
+                    // has to run in the SAME pass: select the class by writing
+                    // the ModeList slot + selected index and the drop class at
+                    // rig+0x370 (what ConstructionRig::GetCommand 0x49D230 reads:
+                    // mode = list[selected], > 0x1A = picked building class), then
+                    // probe right away. The old selected index is put back after
+                    // the kind loop (the engine's own UpdateModeList refills the
+                    // list anyway).
                     {
-                        int modeSel = 0;
-                        int modeNow = 0;
-                        const uintptr_t listBase = reinterpret_cast<uintptr_t>(rig) + 0x1A4;
-                        if (ReadInt(listBase + 0x30, modeSel) && modeSel >= 0 && modeSel < 11)
-                            ReadInt(listBase + static_cast<uintptr_t>(modeSel) * 4, modeNow);
-                        if (modeNow != static_cast<int>(reinterpret_cast<uintptr_t>(cls)))
+                        const int clsInt = static_cast<int>(reinterpret_cast<uintptr_t>(cls));
+                        int slot = -1;
+                        for (int i = 0; i < 11; ++i)
                         {
-                            if (g_BzrFn_ConstructionRigSetActiveMode != nullptr)
+                            int v = 0;
+                            if (ReadInt(rigModeList + static_cast<uintptr_t>(i) * 4, v) && v == clsInt)
                             {
-                                __try
-                                {
-                                    g_BzrFn_ConstructionRigSetActiveMode(
-                                        rig, static_cast<int>(reinterpret_cast<uintptr_t>(cls)));
-                                }
-                                __except (EXCEPTION_EXECUTE_HANDLER)
-                                {
-                                }
+                                slot = i;
+                                break;
                             }
-                            if (InterlockedDecrement(&g_ExpandLogBudget) >= 0)
-                                Log(L"[RTS] ai expand team %d: picked %hs as the rig mode (was 0x%X), probing next pass\n",
-                                    team, odf, static_cast<unsigned>(modeNow));
-                            modePicked = true;
-                            break; // wait for the rig to settle, then probe this kind
                         }
+                        if (slot < 0)
+                        {
+                            slot = 10; // spare slot: put the wanted class there
+                            WriteBytes(rigModeList + 40, &clsInt, sizeof(clsInt));
+                        }
+                        WriteBytes(rigModeList + 0x30, &slot, sizeof(slot));
+                        WriteBytes(reinterpret_cast<uintptr_t>(rig) + 0x370, &clsInt, sizeof(clsInt));
                     }
                     // 1.1.0.211 (live 1.1.0.210: "no site for avmuf/cvmuf around base"):
                     // factories and armories need power - the strict power filter
@@ -4972,7 +4980,9 @@ namespace BZROpenShim::Hooks
                             static_cast<double>(pos[0]), static_cast<double>(pos[2]), siteTag, scrap, scrapMax, factories,
                             armories, silos, barracks, turrets);
                 }
-                if (!placed && !modePicked)
+                if (modeSelSaved >= 0)
+                    WriteBytes(rigModeList + 0x30, &modeSelSaved, sizeof(modeSelSaved));
+                if (!placed)
                     tr.lastFailMs = now;
             }
         }
