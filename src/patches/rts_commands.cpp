@@ -4420,6 +4420,12 @@ namespace BZROpenShim::Hooks
         {
             ULONGLONG lastOrderMs;
             ULONGLONG lastFailMs;
+            // 1.1.0.201: a rig parked on a finished Go record counts as idle;
+            // these hold the reference position and when it was first seen.
+            float rigX;
+            float rigZ;
+            ULONGLONG rigStillMs;
+            ULONGLONG lastSkipLogMs;
         };
         ExpandTeamTrack g_ExpandTrack[16];
         constexpr ULONGLONG kExpandCooldownMs = 15000;
@@ -4586,7 +4592,12 @@ namespace BZROpenShim::Hooks
                     }
                 }
                 if (rig == nullptr || bcount == 0 || prefix == 0)
+                {
+                    if (rig == nullptr && InterlockedDecrement(&g_ExpandLogBudget) >= 0)
+                        Log(L"[RTS] ai expand team %d: no construction rig in the census (bldg %d)\n", team,
+                            bcount);
                     continue;
+                }
                 int curWhat = 0, pendWhat = 0, rigBusy = 1;
                 if (!ReadInt(reinterpret_cast<uintptr_t>(rig) + RtsPlacement::kCurrentRecordOffset +
                                  RtsPlacement::kRecordWhatOffset,
@@ -4596,8 +4607,39 @@ namespace BZROpenShim::Hooks
                              pendWhat) ||
                     !ReadInt(reinterpret_cast<uintptr_t>(rig) + kRigBusyOffset, rigBusy))
                     continue;
-                if (!Policy::IsIdle(curWhat, pendWhat) || rigBusy != 0 || !SafeCanCommand(rig))
+                // 1.1.0.201: aiCore leaves the rig parked on a finished Go record
+                // (what=3, busy 0, pending empty) - seen for whole minutes live on
+                // the ally team, which made the 1.1.0.197-200 scan skip forever.
+                // Treat that as idle once the rig has not moved for 2 s.
+                bool parkedGo = false;
+                {
+                    float rx = 0.0f, ry = 0.0f, rz = 0.0f;
+                    if (SafeReadObjectPosition(rig, rx, ry, rz))
+                    {
+                        if (tr.rigStillMs == 0 || std::fabs(rx - tr.rigX) > 1.0f || std::fabs(rz - tr.rigZ) > 1.0f)
+                        {
+                            tr.rigX = rx;
+                            tr.rigZ = rz;
+                            tr.rigStillMs = now;
+                        }
+                        else if (curWhat == Policy::kCmdGo && Policy::IsIdleWhat(pendWhat) && rigBusy == 0 &&
+                                 now - tr.rigStillMs >= 2000)
+                        {
+                            parkedGo = true;
+                        }
+                    }
+                }
+                if ((!Policy::IsIdle(curWhat, pendWhat) && !parkedGo) || rigBusy != 0 || !SafeCanCommand(rig))
+                {
+                    if (tr.lastSkipLogMs == 0 || now - tr.lastSkipLogMs >= 30000)
+                    {
+                        tr.lastSkipLogMs = now;
+                        if (InterlockedDecrement(&g_ExpandLogBudget) >= 0)
+                            Log(L"[RTS] ai expand team %d: rig busy what=%d pend=%d busy=%d canCmd=%d\n", team,
+                                curWhat, pendWhat, rigBusy, SafeCanCommand(rig) ? 1 : 0);
+                    }
                     continue;
+                }
 
                 char odf[16] = {};
                 odf[0] = prefix;
@@ -4850,11 +4892,13 @@ namespace BZROpenShim::Hooks
                 }
                 if (ally)
                     continue;
-                const uintptr_t vt = reinterpret_cast<uintptr_t>(ReadPtr(reinterpret_cast<uintptr_t>(other)));
-                if (!vt)
-                    continue;
-                RttiNameBuffer nm;
-                if (!Policy::IsHuntTarget(VtableDerivesFrom(vt, ".?AVBuilding@@"), false, RttiName(other, nm)))
+                // 1.1.0.201: ProximityMine derives from Building, so the RTTI
+                // Building test let hunters attack mines as if they were
+                // structures (live 1.1.0.200: hover attacks sent at mine
+                // 0xEDA0096B). Use the class-label whitelist instead.
+                char otherLabel[24] = {};
+                if (!TryGetCraftClassLabel(other, otherLabel, sizeof(otherLabel)) ||
+                    !ExpandIsBuildingLabel(otherLabel))
                     continue;
                 float ox = 0.0f, oy = 0.0f, oz = 0.0f;
                 if (!SafeReadObjectPosition(other, ox, oy, oz))

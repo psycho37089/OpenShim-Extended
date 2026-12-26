@@ -275,6 +275,10 @@ namespace BZROpenShim
         {
             if (derivesFromCraft)
                 return true;
+            // ProximityMine : Mine : Building - a mine is not a raid target.
+            if (rttiName != nullptr &&
+                (std::strcmp(rttiName, ".?AVProximityMine@@") == 0 || std::strcmp(rttiName, ".?AVMine@@") == 0))
+                return false;
             return IsBaseStructure(derivesFromBuilding, rttiName);
         }
 
