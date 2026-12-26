@@ -4541,6 +4541,9 @@ namespace BZROpenShim::Hooks
                 // 1.1.0.198 F5: scrap piles near the base steer the silo site.
                 AiPlacementPolicy::Point scrapPiles[64];
                 int scrapPileCount = 0;
+                // 1.1.0.211: geysers steer the factory/armory site (they need power).
+                AiPlacementPolicy::Point geysers[32];
+                int geyserCount = 0;
                 for (size_t i = 0; i < n; ++i)
                 {
                     void* const obj = g_ObjectScratch[i];
@@ -4551,6 +4554,13 @@ namespace BZROpenShim::Hooks
                         float sx = 0.0f, sy = 0.0f, sz = 0.0f;
                         if (scrapPileCount < 64 && SafeReadObjectPosition(obj, sx, sy, sz))
                             scrapPiles[scrapPileCount++] = AiPlacementPolicy::Point{ sx, sz };
+                        continue;
+                    }
+                    if (labelled && std::strcmp(label, "geyser") == 0)
+                    {
+                        float gx = 0.0f, gy = 0.0f, gz = 0.0f;
+                        if (geyserCount < 32 && SafeReadObjectPosition(obj, gx, gy, gz))
+                            geysers[geyserCount++] = AiPlacementPolicy::Point{ gx, gz };
                         continue;
                     }
                     int objTeam = 0;
@@ -4754,6 +4764,47 @@ namespace BZROpenShim::Hooks
                     float length = 0.0f;
                     return ProbeCraftPlan(rig, pos[0], pos[2], length);
                 };
+                // 1.1.0.211 (live 1.1.0.210: "no site for avmuf/cvmuf around base"):
+                // factories and armories need power - the strict power filter
+                // refuses any spot away from a geyser, so the base rings never
+                // pass. Try rings around the geysers nearest the base first.
+                if (!wantSilo && wantTurret == false && geyserCount > 0 &&
+                    (std::strstr(odf, "muf") != nullptr || std::strstr(odf, "slf") != nullptr))
+                {
+                    int order[32];
+                    float gd[32];
+                    for (int g = 0; g < geyserCount; ++g)
+                    {
+                        order[g] = g;
+                        const float dx = geysers[g].x - cx, dz = geysers[g].z - cz;
+                        gd[g] = dx * dx + dz * dz;
+                    }
+                    for (int i = 1; i < geyserCount; ++i)
+                    {
+                        const int key = order[i];
+                        int j = i - 1;
+                        while (j >= 0 && gd[order[j]] > gd[key])
+                        {
+                            order[j + 1] = order[j];
+                            --j;
+                        }
+                        order[j + 1] = key;
+                    }
+                    for (int k = 0; k < geyserCount && !placed; ++k)
+                    {
+                        const AiPlacementPolicy::Point g = geysers[order[k]];
+                        for (int ri = 0; ri < 3 && !placed; ++ri)
+                        {
+                            const float rr = 24.0f + 10.0f * static_cast<float>(ri);
+                            for (int ai = 0; ai < 8 && !placed; ++ai)
+                            {
+                                const float ang = (3.14159265f * 2.0f / 8.0f) * static_cast<float>((ai + team * 3) & 7);
+                                if (trySite(g.x + rr * std::cos(ang), g.z + rr * std::sin(ang)))
+                                    placed = true;
+                            }
+                        }
+                    }
+                }
                 // 1.1.0.198 F4/F5: preferred sites first - silos toward the
                 // nearest scrap pile, towers on the threat corridor.
                 const char* siteTag = "rings";
