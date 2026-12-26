@@ -61,11 +61,17 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <mutex>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace BZROpenShim::Hooks
 {
+    // 1.1.0.226: rally sidecar restore tick (defined after the anonymous
+    // namespace, called from MainLoopTick).
+    void TryRestoreRallySidecar();
+
     namespace
     {
         namespace Policy = ProducerRallyPolicy;
@@ -832,6 +838,7 @@ namespace BZROpenShim::Hooks
 
         void MainLoopTick()
         {
+            TryRestoreRallySidecar();
             EnsureSubclass();
             AttachMarkerOnGameThread();
             AttachPanelRowOnGameThread();
@@ -2267,6 +2274,211 @@ namespace BZROpenShim::Hooks
     {
         TableExclusive lock;
         return g_Table.Clear(reinterpret_cast<uintptr_t>(producer));
+    }
+
+    // ---- rally persistence across save and load (1.1.0.226) ----------------
+    // User 2026-12-26: "can you make rally points stay after every save. ive
+    // noticed that i have to keep placing them". The table is shim memory only
+    // and ResetProducerRallyPoints clears it when the mission is left, so every
+    // successful save now writes a sidecar beside the save file:
+    //   "<save>.rally": "OPENSHIM-RALLY v1" then "<handle hex> <x> <y> <z>"
+    //   per rally (producer handle + ground position).
+    // Loading that save notes the path (NoteRallySidecarLoad, called by the
+    // load screen rows and QuickLoad) and the main-loop tick restores the
+    // entries on their producer handle once the loaded world is interactive
+    // again (handles travel with the objects in the save). Best effort: a
+    // handle that is missing or no longer a Recycler/Factory is skipped;
+    // nothing here touches game state except SetProducerRally, the same call
+    // the V key uses. Kill switch: [Gameplay] RallyPersist (absent = on).
+    struct RallySidecarRow
+    {
+        uint32_t handle;
+        float pos[3];
+    };
+
+    std::mutex g_RallySidecarLock;
+    std::string g_RallyRestorePath;
+    ULONGLONG g_RallyRestoreSince = 0;
+
+    bool RallySidecarEnabled()
+    {
+        static std::atomic<int> cached{ -1 };
+        int v = cached.load(std::memory_order_relaxed);
+        if (v < 0)
+        {
+            v = 1;
+            wchar_t exe[MAX_PATH] = {};
+            if (GetModuleFileNameW(nullptr, exe, MAX_PATH) != 0)
+            {
+                std::wstring ini = exe;
+                const size_t slash = ini.find_last_of(L"\\/");
+                if (slash != std::wstring::npos)
+                {
+                    ini.resize(slash + 1);
+                    ini += L"openshim\\openshim.ini";
+                    v = GetPrivateProfileIntW(L"Gameplay", L"RallyPersist", 1, ini.c_str()) != 0 ? 1 : 0;
+                }
+            }
+            cached.store(v, std::memory_order_relaxed);
+        }
+        return v != 0;
+    }
+
+    void WriteRallySidecar(const char* savePath)
+    {
+        if (!RallySidecarEnabled() || !savePath || !savePath[0])
+            return;
+        std::vector<RallySidecarRow> rows;
+        {
+            TableShared lock;
+            for (size_t i = 0; i < g_Table.Size(); ++i)
+            {
+                const Policy::RallyEntry& e = g_Table.At(i);
+                RallySidecarRow row = {};
+                row.handle = e.producerHandle;
+                row.pos[0] = e.pos[0];
+                row.pos[1] = e.pos[1];
+                row.pos[2] = e.pos[2];
+                rows.push_back(row);
+            }
+        }
+        const std::string sidecarPath = std::string(savePath) + ".rally";
+        std::error_code ec;
+        if (rows.empty())
+        {
+            // No rally to keep: drop a stale sidecar so an older state cannot
+            // come back on the next load.
+            std::filesystem::remove(sidecarPath, ec);
+            return;
+        }
+        std::ofstream out(sidecarPath.c_str(), std::ios::binary | std::ios::trunc);
+        if (!out.is_open())
+        {
+            Log(L"[RALLY] could not write sidecar %hs; this save keeps no rally points\n", sidecarPath.c_str());
+            return;
+        }
+        out << "OPENSHIM-RALLY v1\n";
+        char line[160];
+        for (const RallySidecarRow& r : rows)
+        {
+            _snprintf_s(line, _TRUNCATE, "%08lX %g %g %g\n", static_cast<unsigned long>(r.handle),
+                        static_cast<double>(r.pos[0]), static_cast<double>(r.pos[1]),
+                        static_cast<double>(r.pos[2]));
+            out << line;
+        }
+        out.close();
+        Log(L"[RALLY] sidecar written: %d rally point(s) -> %hs\n", static_cast<int>(rows.size()),
+            sidecarPath.c_str());
+    }
+
+    void WriteRallySidecarForSlot(int slot)
+    {
+        if (slot < 1)
+            return;
+        wchar_t exe[MAX_PATH] = {};
+        if (GetModuleFileNameW(nullptr, exe, MAX_PATH) == 0)
+            return;
+        const std::filesystem::path saveFile =
+            std::filesystem::path(exe).parent_path() / L"Save" / (L"game" + std::to_wstring(slot) + L".sav");
+        const std::string pathText = saveFile.string();
+        WriteRallySidecar(pathText.c_str());
+    }
+
+    void NoteRallySidecarLoad(const char* savePath)
+    {
+        if (!RallySidecarEnabled() || !savePath || !savePath[0])
+            return;
+        std::lock_guard<std::mutex> lock(g_RallySidecarLock);
+        g_RallyRestorePath = savePath;
+        g_RallyRestoreSince = 0;
+        Log(L"[RALLY] load noted (%hs); rally sidecar will be restored\n", savePath);
+    }
+
+    void TryRestoreRallySidecar()
+    {
+        std::string path;
+        {
+            std::lock_guard<std::mutex> lock(g_RallySidecarLock);
+            if (g_RallyRestorePath.empty())
+                return;
+            path = g_RallyRestorePath;
+        }
+        if (!g_Active.load(std::memory_order_acquire) || !WorldInteractive())
+            return;
+        const ULONGLONG now = GetTickCount64();
+        if (g_RallyRestoreSince == 0)
+            g_RallyRestoreSince = now;
+
+        std::vector<RallySidecarRow> rows;
+        const std::string sidecarPath = path + ".rally";
+        {
+            std::ifstream in(sidecarPath.c_str(), std::ios::binary);
+            if (in.is_open())
+            {
+                std::string line;
+                bool first = true;
+                while (std::getline(in, line))
+                {
+                    while (!line.empty() && (line.back() == '\r' || line.back() == '\n'))
+                        line.pop_back();
+                    if (line.empty())
+                        continue;
+                    if (first)
+                    {
+                        first = false;
+                        if (line.compare(0, 14, "OPENSHIM-RALLY") != 0)
+                            break; // not our file
+                        continue;
+                    }
+                    unsigned handle = 0;
+                    double x = 0.0, y = 0.0, z = 0.0;
+                    if (sscanf_s(line.c_str(), "%x %lf %lf %lf", &handle, &x, &y, &z) == 4 &&
+                        handle != 0)
+                    {
+                        RallySidecarRow row = {};
+                        row.handle = static_cast<uint32_t>(handle);
+                        row.pos[0] = static_cast<float>(x);
+                        row.pos[1] = static_cast<float>(y);
+                        row.pos[2] = static_cast<float>(z);
+                        rows.push_back(row);
+                    }
+                }
+            }
+        }
+        if (rows.empty())
+        {
+            {
+                std::lock_guard<std::mutex> lock(g_RallySidecarLock);
+                g_RallyRestorePath.clear();
+                g_RallyRestoreSince = 0;
+            }
+            if (std::filesystem::exists(sidecarPath))
+                Log(L"[RALLY] sidecar %hs has no rallies; nothing to restore\n", sidecarPath.c_str());
+            return;
+        }
+        int applied = 0;
+        int present = 0;
+        for (const RallySidecarRow& r : rows)
+        {
+            void* const obj = SafeGetObj(r.handle);
+            if (!obj || !IsHookedProducer(obj))
+                continue;
+            ++present;
+            const float pos[3] = { r.pos[0], r.pos[1], r.pos[2] };
+            if (SetProducerRally(obj, pos))
+                ++applied;
+        }
+        // Producers may still be resolving on the first frames of a load: wait
+        // up to 4 s for them before settling for what was found.
+        if (applied != present && now - g_RallyRestoreSince < 4000)
+            return;
+        {
+            std::lock_guard<std::mutex> lock(g_RallySidecarLock);
+            g_RallyRestorePath.clear();
+            g_RallyRestoreSince = 0;
+        }
+        Log(L"[RALLY] restored %d of %d rally point(s) from %hs\n", applied, static_cast<int>(rows.size()),
+            sidecarPath.c_str());
     }
 
     bool ProducerWindowSubclassed()

@@ -278,6 +278,7 @@ namespace BZROpenShim
                 {
                     auto* queuedPath = reinterpret_cast<char*>(QueuedLoadPathBufferAddr());
                     Log(L"[AUTOSAVE] %hs queued for stock save-load state path=%hs\n", tag, queuedPath);
+                    Hooks::NoteRallySidecarLoad(savePath);
                     g_BzrFn_SetShellState(kLoadSaveState);
                     queuedLoad = true;
                 }
@@ -410,6 +411,7 @@ namespace BZROpenShim
             auto* queuedPath = reinterpret_cast<char*>(QueuedLoadPathBufferAddr());
             Log(L"[AUTOSAVE] %hs queued for stock save-load state path=%hs\n",
                 slot.logName, queuedPath);
+            Hooks::NoteRallySidecarLoad(savePath);
             g_BzrFn_SetShellState(kLoadSaveState);
         }
         __except (EXCEPTION_EXECUTE_HANDLER)

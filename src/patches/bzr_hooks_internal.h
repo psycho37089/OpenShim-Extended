@@ -1513,6 +1513,11 @@ namespace BZROpenShim
         // edit the rally table (the marker is drawn, not a game object).
         bool SetProducerRally(void* producer, const float pos[3]);
         bool ClearProducerRally(void* producer);
+        // Rally sidecar across save/load (1.1.0.226): written after a successful
+        // save, restored when that save is loaded again.
+        void WriteRallySidecar(const char* savePath);
+        void WriteRallySidecarForSlot(int slot);
+        void NoteRallySidecarLoad(const char* savePath);
         // The 3D rally beacon (an Ogre-only node + entity, never a game
         // object). Tick: ChunkEffect::Simulate, after the shell casings.
         // Forget: clearScene / destroyAllMovableObjects (Ogre frees them).

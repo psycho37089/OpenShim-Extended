@@ -861,6 +861,7 @@ namespace BZROpenShim
                     else
                     {
                         WriteSaveLabel(labelPath, labelSuffix);
+                        Hooks::WriteRallySidecar(filename.c_str());
                         AutoSaveNotice::Show(noticeText);
                         success = true;
                         g_saveFaultCount = 0;

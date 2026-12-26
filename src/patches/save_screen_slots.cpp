@@ -296,7 +296,12 @@ namespace BZROpenShim
                 const void* const returnAddress = _ReturnAddress();
                 if (!g_SaveGameNext)
                     return 0;
-                return g_SaveGameNext(TranslateSlotFromSaveScreen(slot, returnAddress), title);
+                const int mapped = TranslateSlotFromSaveScreen(slot, returnAddress);
+                const int saved = g_SaveGameNext(mapped, title);
+                // 1.1.0.226: rally points follow the save file (sidecar).
+                if (saved != 0)
+                    Hooks::WriteRallySidecarForSlot(mapped);
+                return saved;
             }
 
             int __cdecl DeleteSaveSlotHook(int slot)

@@ -288,6 +288,7 @@ namespace BZROpenShim::QuickSave
                 LogShimA(LogLevel::Error, "quicksave", "QuickLoad raised an exception");
                 return;
             }
+            Hooks::NoteRallySidecarLoad(pathText.c_str());
             LogShimA(LogLevel::Info, "quicksave", "QuickLoad queued for stock save-load state path=%s",
                      pathText.c_str());
         }
