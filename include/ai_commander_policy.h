@@ -360,6 +360,25 @@ namespace BZROpenShim
         // (factory 10, armory 6, silo 4) and the income-emergency check still
         // holds expansion off when poor.
         inline constexpr int kExpansionSurplusScrap = 30;
+        // 1.1.0.192 (user: "make the AI consider surplus 60% to build"): a team
+        // is RICH once its scrap has reached 60% of its scrap cap. The cap
+        // counts every silo of the team (and, with sharing, the summed shared
+        // cap), so the rule grows with the economy instead of a fixed number.
+        // SurplusScrap is the part of the scrap above that 60% line.
+        inline constexpr int kSurplusBuildPct = 60;
+        inline int SurplusScrap(int scrap, int scrapMax)
+        {
+            if (scrap <= 0)
+                return 0;
+            const int keep = scrapMax > 0 ? (scrapMax * kSurplusBuildPct) / 100 : 0;
+            return scrap > keep ? scrap - keep : 0;
+        }
+        inline bool RichForBuild(int scrap, int scrapMax)
+        {
+            if (scrapMax > 0)
+                return static_cast<long long>(scrap) * 100 >= static_cast<long long>(scrapMax) * kSurplusBuildPct;
+            return scrap >= kExpansionSurplusScrap;
+        }
         // Growth rules (user ask 2026-12-24): factories are the priority growth
         // (one per free geyser, up to 6); armories stop at 2; silos come only
         // when scrap keeps hitting the scrap cap (up to 6); barracks only when
@@ -405,9 +424,9 @@ namespace BZROpenShim
         // calm, outside an income emergency, with scrap past the reserve, and
         // never past the cap or the free geysers that can host it.
         inline int ExpansionProducerWant(int planTarget, int owned, int cap, int freeGeysers, bool calm, int scrap,
-                                         bool emergency)
+                                         int scrapMax, bool emergency)
         {
-            if (!calm || emergency || scrap < kExpansionSurplusScrap || freeGeysers <= 0)
+            if (!calm || emergency || !RichForBuild(scrap, scrapMax) || freeGeysers <= 0)
                 return planTarget;
             int desired = owned + freeGeysers;
             if (desired > cap)

@@ -239,8 +239,23 @@ policy + tests + a guarded row + an `OPENSHIM_DISABLE_*` switch and logs.
   saved order (CaptureOrderForResume / savedWhat) then resumes. Logs
   `[RTS] service stay`, `[RTS] service filled`, `[RTS] service stay gave up`.
 
+### F3 build-when-rich - surplus 60% rule (1.1.0.192, user)
+- `include/ai_commander_policy.h`: `kSurplusBuildPct` 60, `RichForBuild(scrap,
+  scrapMax)` (scrap >= 60% of the scrap cap; cap includes every silo and, with
+  sharing, the summed shared cap), `SurplusScrap(scrap, scrapMax)` (part above
+  the line). `ExpansionProducerWant` now takes scrapMax and opens at the 60%
+  line (was a fixed 30 scrap); silo and barracks expansion open when rich too
+  (`scrapAtCeiling || rich`, `pilotsAtCeiling || rich`). `[AICOMM]` log gained
+  `rich %d`.
+- Scope: these are the shim commander's plan-want writes, so they act on
+  native-plan AI modes (Basic aip / Dynamic units). For Advanced (mode full)
+  teams the brain is CR's aiCore, which reads the team's scrap directly and
+  already spends what it can afford; 1.1.0.191's shared pool + summed caps
+  is what lets it see and hold the surplus. A direct shim-side build order
+  for full-mode teams is the remaining piece.
+
 ### Still to do in wishlist order
-- F3 build-when-rich: must also reach aiCore (mode full) teams, because the
-  commander's want factors only write the native .aip plan (none in full mode).
+- F3: direct shim build order for aiCore (full mode) teams (rig BUILD param =
+  class/prereq id hypothesis; needs a live probe).
 - F4 gun towers at choke points (threat bearings from the ledger).
 - F5 silo placement near scrap fields.

@@ -522,19 +522,23 @@ namespace BZROpenShim
                             const int owned = producerClass == 1 ? ctx->state->factories : ctx->state->armories;
                             target = ExpansionProducerWant(target, owned, cap, ctx->state->freeGeysers,
                                                            !ctx->bank->threatened, ctx->state->scrap,
-                                                           EconomyEmergency(*ctx->state));
+                                                           ctx->state->scrapMax, EconomyEmergency(*ctx->state));
                         }
                         else if (std::strstr(pname, "silo") != nullptr)
                         {
+                            // 1.1.0.192 (user): 60% of the cap is "surplus": rich
+                            // opens the silo want too, not only a hit ceiling.
+                            const bool rich = RichForBuild(ctx->state->scrap, ctx->state->scrapMax);
                             target = ExpansionSiloWant(target, ctx->state->silos,
-                                                       ctx->state->scrapAtCeiling != 0, !ctx->bank->threatened,
-                                                       EconomyEmergency(*ctx->state));
+                                                       ctx->state->scrapAtCeiling != 0 || rich,
+                                                       !ctx->bank->threatened, EconomyEmergency(*ctx->state));
                         }
                         else if (std::strstr(pname, "barr") != nullptr)
                         {
+                            const bool rich = RichForBuild(ctx->state->scrap, ctx->state->scrapMax);
                             target = ExpansionBarracksWant(target, ctx->state->barracks,
-                                                           ctx->state->pilotsAtCeiling != 0, !ctx->bank->threatened,
-                                                           EconomyEmergency(*ctx->state));
+                                                           ctx->state->pilotsAtCeiling != 0 || rich,
+                                                           !ctx->bank->threatened, EconomyEmergency(*ctx->state));
                         }
                     }
                 }
@@ -675,7 +679,7 @@ namespace BZROpenShim
 
                 if (logThisScan)
                 {
-                    Log(L"[AICOMM] team %u (%hs): scrap %d pilots %d/%d scav %d/%d turr %d/%d army %d/%d contacts %d age %us -> econ %.2f def %.2f off %.2f (bank %d thr %d bldg %d cnst %d geys %d fac %d arm %d silo %d barr %d smax %d ceil %d%d)%hs\n",
+                    Log(L"[AICOMM] team %u (%hs): scrap %d pilots %d/%d scav %d/%d turr %d/%d army %d/%d contacts %d age %us -> econ %.2f def %.2f off %.2f (bank %d thr %d bldg %d cnst %d geys %d fac %d arm %d silo %d barr %d smax %d ceil %d%d rich %d)%hs\n",
                         team,
                         DifficultyLabel(difficulty),
                         st.scrap,
@@ -704,6 +708,7 @@ namespace BZROpenShim
                         st.scrapMax,
                         st.scrapAtCeiling,
                         st.pilotsAtCeiling,
+                        RichForBuild(st.scrap, st.scrapMax) ? 1 : 0,
                         EconomyEmergency(st) ? " INCOME-EMERGENCY" : "");
                 }
             }

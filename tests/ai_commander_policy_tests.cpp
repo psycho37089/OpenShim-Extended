@@ -333,23 +333,43 @@ namespace
         CHECK(ProducerClassOfName("svrecy") == 0);
         CHECK(ProducerClassOfName("svscav") == 0);
 
-        // No expansion while not calm, in an emergency, without surplus or without a free geyser.
-        CHECK(ExpansionProducerWant(1, 1, 4, 5, false, 400, false) == 1);
-        CHECK(ExpansionProducerWant(1, 1, 4, 5, true, 400, true) == 1);
-        CHECK(ExpansionProducerWant(1, 1, 4, 5, true, kExpansionSurplusScrap - 1, false) == 1);
-        CHECK(ExpansionProducerWant(1, 1, 4, 0, true, 400, false) == 1);
+        // 60% surplus rule (1.1.0.192, user): rich at 60% of the scrap cap.
+        CHECK(!RichForBuild(0, 100));
+        CHECK(!RichForBuild(59, 100));
+        CHECK(RichForBuild(60, 100));
+        CHECK(RichForBuild(150, 100));
+        CHECK(RichForBuild(120, 200));
+        CHECK(!RichForBuild(119, 200));
+        CHECK(SurplusScrap(150, 100) == 90);
+        CHECK(SurplusScrap(60, 100) == 0);
+        CHECK(SurplusScrap(59, 100) == 0);
+        CHECK(SurplusScrap(55, 55) == 22);         // cap 55: 60% keep 33
+        CHECK(SurplusScrap(0, 100) == 0);
+        CHECK(RichForBuild(30, 0));                // no cap known: fixed reserve applies
+        CHECK(!RichForBuild(29, 0));
 
-        // Calm + surplus + free geysers: the want rises with the free geysers, capped.
-        CHECK(ExpansionProducerWant(1, 1, 4, 2, true, 400, false) == 3);
-        CHECK(ExpansionProducerWant(1, 1, 4, 5, true, 400, false) == 4);   // cap holds
-        CHECK(ExpansionProducerWant(1, 4, 4, 2, true, 400, false) == 4);   // at cap, never below plan
+        // No expansion while not calm, in an emergency, without surplus or without a free geyser.
+        CHECK(ExpansionProducerWant(1, 1, 4, 5, false, 400, 100, false) == 1);
+        CHECK(ExpansionProducerWant(1, 1, 4, 5, true, 400, 100, true) == 1);
+        CHECK(ExpansionProducerWant(1, 1, 4, 5, true, 59, 100, false) == 1);     // 59%: below the surplus line
+        CHECK(ExpansionProducerWant(1, 1, 4, 0, true, 400, 100, false) == 1);
+
+        // Calm + surplus (60% of cap) + free geysers: the want rises with the free geysers, capped.
+        CHECK(ExpansionProducerWant(1, 1, 4, 2, true, 400, 100, false) == 3);
+        CHECK(ExpansionProducerWant(1, 1, 4, 5, true, 400, 100, false) == 4);   // cap holds
+        CHECK(ExpansionProducerWant(1, 4, 4, 2, true, 400, 100, false) == 4);   // at cap, never below plan
         // Never below the plan target.
-        CHECK(ExpansionProducerWant(2, 0, 4, 1, true, 400, false) == 2);
+        CHECK(ExpansionProducerWant(2, 0, 4, 1, true, 400, 100, false) == 2);
         // Rebuild after a loss: the destroyed producer counts back (3 of a cap of 4 -> wants 4).
-        CHECK(ExpansionProducerWant(1, 3, 4, 1, true, 400, false) == 4);
-        // The surplus threshold counts (>=).
-        CHECK(ExpansionProducerWant(1, 1, 4, 1, true, kExpansionSurplusScrap, false) == 2);
-        CHECK(ExpansionProducerWant(1, 1, 4, 1, true, kExpansionSurplusScrap - 1, false) == 1);
+        CHECK(ExpansionProducerWant(1, 3, 4, 1, true, 400, 100, false) == 4);
+        // The 60% line counts (>=): cap 200 opens at 120.
+        CHECK(ExpansionProducerWant(1, 1, 4, 1, true, 120, 200, false) == 2);
+        CHECK(ExpansionProducerWant(1, 1, 4, 1, true, 119, 200, false) == 1);
+        CHECK(ExpansionProducerWant(1, 1, 4, 1, true, 32, 55, false) == 1);   // 58%
+        CHECK(ExpansionProducerWant(1, 1, 4, 1, true, 33, 55, false) == 2);   // 60% exactly
+        // Unknown cap (0): the old fixed surplus still applies.
+        CHECK(ExpansionProducerWant(1, 1, 4, 1, true, kExpansionSurplusScrap, 0, false) == 2);
+        CHECK(ExpansionProducerWant(1, 1, 4, 1, true, kExpansionSurplusScrap - 1, 0, false) == 1);
 
         // Silos (2026-12-24): only while scrap keeps hitting the cap, calm, no
         // emergency: one more per scan, capped at 6.
