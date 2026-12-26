@@ -4793,6 +4793,21 @@ namespace BZROpenShim::Hooks
                     for (int k = 0; k < geyserCount && !placed; ++k)
                     {
                         const AiPlacementPolicy::Point g = geysers[order[k]];
+                        if (k == 0 && InterlockedDecrement(&g_ExpandLogBudget) >= 0)
+                        {
+                            // 1.1.0.212 diagnostic: why does the first geyser site fail?
+                            float tp[3] = { g.x + 24.0f, cy, g.z };
+                            int rr = 0;
+                            SuppressRtsGhostRecord(true);
+                            const bool q = SafeRigGetCommand(rig, tp, rr);
+                            SuppressRtsGhostRecord(false);
+                            const int strict = FilterRtsPowerPlacement(rig, rr);
+                            float plen = 0.0f;
+                            const bool probe = ProbeCraftPlan(rig, tp[0], tp[2], plen);
+                            Log(L"[RTS] ai expand team %d: geyser probe geys=%d at (%.0f, %.0f) q=%d stock=%d strict=%d probe=%d\n",
+                                team, geyserCount, static_cast<double>(g.x), static_cast<double>(g.z), q ? 1 : 0, rr, strict,
+                                probe ? 1 : 0);
+                        }
                         for (int ri = 0; ri < 3 && !placed; ++ri)
                         {
                             const float rr = 24.0f + 10.0f * static_cast<float>(ri);
@@ -4857,8 +4872,8 @@ namespace BZROpenShim::Hooks
                 {
                     tr.lastFailMs = now;
                     if (InterlockedDecrement(&g_ExpandLogBudget) >= 0)
-                        Log(L"[RTS] ai expand team %d: no site for %hs around (%.0f, %.0f) scrap %d/%d\n", team, odf,
-                            static_cast<double>(cx), static_cast<double>(cz), scrap, scrapMax);
+                        Log(L"[RTS] ai expand team %d: no site for %hs around (%.0f, %.0f) scrap %d/%d geys=%d\n", team,
+                            odf, static_cast<double>(cx), static_cast<double>(cz), scrap, scrapMax, geyserCount);
                     continue;
                 }
                 if (!SafeSetCommandWhere(rig, Policy::kCmdBuild, pos, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(cls))))
