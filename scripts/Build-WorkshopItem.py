@@ -173,6 +173,17 @@ DESCRIPTION_TEXT = r"""[b]OpenShim — extended caps, regeneration, and an AI th
 
 The OpenShim engine patch suite (build 1.1.0.233, upstream v1.0.0.90 base); every switch lives on the [b]Options → OpenShim Features[/b] page.
 
+[b]New in 1.1.0.233[/b]
+[list]
+[*][b]Big battles run faster[/b] — scene-graph shave (S1–S4, blind S3 default): ~1,000 objects at 40–58 fps instead of ~10.
+[*][b]Rally points persist[/b] — set a rally, save, load: the rally is back on its producer (a sidecar file beside the save).
+[*][b]The AI expands[/b] — constructors place factories, armories, silos, barracks and gun towers around the base, 34 m apart and on power.
+[*][b]Smarter AI[/b] — remembers enemy structures, sieges unreachable targets with howitzers, keeps building from 40% of its cap, sends surplus units out (10 stay), claims free geysers.
+[*][b]Units stay in the fight[/b] — auto resupply and retreat, path detours around wrecks, service stay until full, scrap-pile release, APC Hunt keeps hunting after a kill.
+[*][b]Crash guards[/b] — AI tasks aimed at dead targets and faulting save loads are skipped instead of crashing the game.
+[*][b]Includes 1.1.0.174–1.1.0.233[/b] — CR under Vulkan audit, terrain paint cache, resupply/pathing/retreat layers, the Ogre scene shave, AI memory/siege/sorties, AI expansion and rally persistence.
+[/list]
+
 [b]New in 1.1.0.173[/b]
 [list]
 [*][b]Save list[/b] — Load Saved Game lists every save in Save\: AutoSave pinned to the first slot, QuickSave, any gameN (even above 10).
@@ -180,20 +191,6 @@ The OpenShim engine patch suite (build 1.1.0.233, upstream v1.0.0.90 base); ever
 [*][b]Save into empty slots[/b] — the Save Game screen's 10 slots scroll too: empty slots past slot 10 save as game11.sav and up (up to 127).
 [*][b]Crash-proof loading[/b] — a save that faults mid-load is skipped instead of crashing the game.
 [*][b]Includes 1.1.0.168–1.1.0.172[/b] — scene-graph shave counters and the save-screen fixes.
-[/list]
-
-[b]New in 1.1.0.167[/b]
-[list]
-[*][b]More AIs in skirmish[/b] — Second, Third and Fourth AI rows follow the map's spawn count; each AI has its own mode, difficulty and faction.
-[*][b]Teams and allies[/b] — Your team row; any AI on your team number is your ally, other teams fight you; Share resources pools scrap and pilots across the team.
-[*][b]AI build delay[/b] — new SKIRMISH row: AIs wait 10-120 s between builds (Off by default) — your team is never delayed.
-[*][b]Spawn fixes[/b] — a slow map load no longer skips the Recyclers; you start beside your own Recycler; a mission with only allies never auto-completes.
-[*][b]Scrap reserved[/b] — picking a structure reserves its cost from the pool and returns it when you cancel.
-[*][b]Scavengers go around[/b] — a wedged scavenger steers a waypoint around a gap its hull does not fit.
-[*][b]AI fixes[/b] — allies are no longer counted as enemy contacts; free geysers counted at 60 m so expansion runs; scavengers survive by default.
-[*][b]SKIRMISH screen text fixed[/b] — the 1.1.0.130 scene-graph gate that hid the words is off again.
-[*][b]Map and ship info in skirmish[/b] — WORLD, SIZE, POWERUPS, GEYSERS, SCRAP and SPAWNS under the map; HULL, AMMO and weapons beside the ship.
-[*][b]Mod materials at boot[/b] — pressing SKIRMISH no longer hangs re-parsing Campaign Reimagined's materials.
 [/list]
 
 [b]What this adds[/b]
