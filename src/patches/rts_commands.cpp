@@ -287,6 +287,9 @@ namespace BZROpenShim::Hooks
         // Hunt keeper: re-issue the Hunt order while a remembered unit idles
         // (per-unit throttle).
         constexpr ULONGLONG kHuntResumeCooldownMs = 4000;
+        // 1.1.0.199: a stuck Hunter with a hostile structure this close takes
+        // an explicit attack order on it (stock Hunt only looks for craft).
+        constexpr float kHuntHoverBuildingRange = 150.0f;
         constexpr ULONGLONG kIdleScanIntervalMs = 250;
 
         // Shared rows.
@@ -4804,6 +4807,68 @@ namespace BZROpenShim::Hooks
             g_HuntMarks[g_HuntMarkCount++] = { handle, hunting };
         }
 
+        bool HuntHoverAttackDisabled()
+        {
+            static int s_state = 0; // 0 unknown, 1 disabled, 2 enabled
+            if (s_state == 0)
+                s_state = GetEnvironmentVariableA("OPENSHIM_DISABLE_HUNT_HOVER_ATTACK", nullptr, 0) != 0 ? 1 : 2;
+            return s_state == 1;
+        }
+
+        // 1.1.0.199 (user 2026-12-26: "my units are not attacking hangars, a
+        // group just floating around one"): the stock Hunt order (what 20)
+        // drives the unit to enemy positions and relies on auto-engage, which
+        // only fires at hostile CRAFT - with just buildings left the hunters
+        // hover around the hangar. Nearest hostile structure within range.
+        void* NearestEnemyHoverBuilding(void* self, float sx, float sz, size_t n)
+        {
+            if (g_FnIsAlly == nullptr)
+                return nullptr;
+            int ownTeam = 0;
+            if (!ReadInt(reinterpret_cast<uintptr_t>(self) + kGameObjectActualTeamOffset, ownTeam))
+                return nullptr;
+            const float rangeSq = kHuntHoverBuildingRange * kHuntHoverBuildingRange;
+            void* best = nullptr;
+            float bestSq = rangeSq;
+            for (size_t i = 0; i < n; ++i)
+            {
+                void* const other = g_ObjectScratch[i];
+                if (!other || other == self)
+                    continue;
+                int team = 0;
+                if (!ReadInt(reinterpret_cast<uintptr_t>(other) + kGameObjectActualTeamOffset, team) || team < 1 ||
+                    team == ownTeam)
+                    continue;
+                bool ally = true;
+                __try
+                {
+                    ally = g_FnIsAlly(self, other) != 0;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    continue;
+                }
+                if (ally)
+                    continue;
+                const uintptr_t vt = reinterpret_cast<uintptr_t>(ReadPtr(reinterpret_cast<uintptr_t>(other)));
+                if (!vt)
+                    continue;
+                RttiNameBuffer nm;
+                if (!Policy::IsHuntTarget(VtableDerivesFrom(vt, ".?AVBuilding@@"), false, RttiName(other, nm)))
+                    continue;
+                float ox = 0.0f, oy = 0.0f, oz = 0.0f;
+                if (!SafeReadObjectPosition(other, ox, oy, oz))
+                    continue;
+                const float dx = ox - sx, dz = oz - sz;
+                const float d2 = dx * dx + dz * dz;
+                if (best != nullptr && d2 >= bestSq)
+                    continue;
+                best = other;
+                bestSq = d2;
+            }
+            return best;
+        }
+
         void ScanHuntKeeper(size_t n, void* user, ULONGLONG now)
         {
             // Scrap field for the scrap-pile release rule (user 2026-12-25):
@@ -4938,7 +5003,22 @@ namespace BZROpenShim::Hooks
                             Policy::HuntStuckEligible(track.lastMoveMs, track.lastFireMs, now) &&
                             g_HuntResumeCooldown.Ready(handle, now, kHuntResumeCooldownMs))
                         {
-                            if (SafeSetCommand(obj, Policy::kWhatHunt))
+                            // 1.1.0.199: a hostile structure next to the stuck
+                            // hunter gets an explicit attack order first; the
+                            // plain Hunt re-send stays the fallback.
+                            void* hoverTarget = nullptr;
+                            float hx = 0.0f, hy = 0.0f, hz = 0.0f;
+                            if (!HuntHoverAttackDisabled() && SafeReadObjectPosition(obj, hx, hy, hz))
+                                hoverTarget = NearestEnemyHoverBuilding(obj, hx, hz, n);
+                            if (hoverTarget != nullptr && SafeSetCommandObj(obj, Policy::kCmdAttack, hoverTarget))
+                            {
+                                g_HuntResumeCooldown.Note(handle, now);
+                                UnitTrackFor(handle).lastMoveMs = now; // next window starts here
+                                if (InterlockedDecrement(&g_HuntResumeLogBudget) >= 0)
+                                    Log(L"[RTS] hunt hover attack handle=0x%08X -> building 0x%08X\n", handle,
+                                        SafeGetHandle(hoverTarget));
+                            }
+                            else if (SafeSetCommand(obj, Policy::kWhatHunt))
                             {
                                 g_HuntResumeCooldown.Note(handle, now);
                                 UnitTrackFor(handle).lastMoveMs = now; // next window starts here
