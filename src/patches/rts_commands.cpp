@@ -4822,8 +4822,9 @@ namespace BZROpenShim::Hooks
         RichUnitTrack g_RichUnitTrack[16];
         constexpr ULONGLONG kRichUnitOrderMs = 6000;
         constexpr ULONGLONG kRichUnitFailMs = 20000;
-        constexpr ULONGLONG kRichSortieMs = 45000;
-        constexpr int kRichSortieReserveMin = 6;
+        constexpr ULONGLONG kRichSortieMs = 30000;
+        constexpr ULONGLONG kRichSortieReactiveMs = 10000; // enemy craft seen out: answer fast
+        constexpr int kRichSortieReserveMin = 1;
         constexpr int kRichMaxFactories = 8;
         constexpr int kRichMaxUnits = 160;
         bool g_RichUnitsOff = false;
@@ -4831,8 +4832,12 @@ namespace BZROpenShim::Hooks
         volatile long g_RichUnitLogBudget = 96;
 
         // Combat-unit ODF stems after the faction letter: the menu's offensive
-        // and defensive lines (a missing stem simply does not resolve).
-        const char* const kRichUnitStems[] = { "vtank", "vturr", "vwalk", "vltnk", "vrckt", "vfigh", "vapc" };
+        // and defensive lines interleaved (user 2026-12-26: defense belongs to
+        // turrets, howitzers and gun towers; the build list mixes them in so
+        // the team keeps a static defense while the rest goes out). A missing
+        // stem simply does not resolve and the pick moves on.
+        const char* const kRichUnitStems[] = { "vtank", "vturr", "vwalk", "vartl", "vtank", "vltnk",
+                                               "vrckt", "vturr", "vfigh", "vartl", "vapc", "vwalk" };
         constexpr int kRichUnitStemCount = static_cast<int>(sizeof(kRichUnitStems) / sizeof(kRichUnitStems[0]));
 
         bool RichFactoryIdle(void* factory, int& curWhat, int& pendWhat)
@@ -4870,14 +4875,20 @@ namespace BZROpenShim::Hooks
                 int scrap = 0, scrapMax = 0;
                 if (!ReadExpandTeamScrap(team, scrap, scrapMax))
                     continue;
-                if (scrapMax <= 0 || static_cast<long long>(scrap) * 100 < static_cast<long long>(scrapMax) * 60)
-                    continue; // only while over the threshold (rich)
+                // 1.1.0.206 (user 2026-12-26): "anything that can hunt should be
+                // hunting, everything else should be deployed and spread out" -
+                // production stays rich-gated, the sortie and the spread run for
+                // every aiCore team regardless of scrap.
+                const bool rich = scrapMax > 0 &&
+                                  static_cast<long long>(scrap) * 100 >= static_cast<long long>(scrapMax) * 60;
                 RichUnitTrack& tr = g_RichUnitTrack[team];
 
                 void* factories[kRichMaxFactories] = {};
                 int factoryCount = 0;
                 void* units[kRichMaxUnits] = {};
                 int unitCount = 0;
+                void* deployers[64] = {};
+                int deployerCount = 0;
                 float bx = 0.0f, by = 0.0f, bz = 0.0f;
                 int bcount = 0;
                 char prefix = 0;
@@ -4912,9 +4923,9 @@ namespace BZROpenShim::Hooks
                         }
                         continue;
                     }
-                    if (AiCommander::ClassifyName(odf) != AiCommander::Role::Army)
-                        continue;
-                    if (unitCount >= kRichMaxUnits)
+                    const AiCommander::Role role = AiCommander::ClassifyName(odf);
+                    const bool howitzer = std::strstr(odf, "artl") != nullptr;
+                    if (role != AiCommander::Role::Army && role != AiCommander::Role::Turret && !howitzer)
                         continue;
                     int curWhat = 0, pendWhat = 0;
                     if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + RtsPlacement::kCurrentRecordOffset +
@@ -4927,14 +4938,22 @@ namespace BZROpenShim::Hooks
                     if (!Policy::IsIdle(curWhat, pendWhat))
                         continue; // busy: fighting, moving, servicing
                     int32_t deployState = 0;
-                    if (ReadInt(reinterpret_cast<uintptr_t>(obj) + kCraftDeployState, deployState) &&
-                        deployState == kDeployed)
-                        continue; // deployed turret-tanks and the like are the static defense
+                    const bool deployed = ReadInt(reinterpret_cast<uintptr_t>(obj) + kCraftDeployState, deployState) &&
+                                          deployState == kDeployed;
+                    if (role == AiCommander::Role::Turret || howitzer)
+                    {
+                        // Static-defense units: deployed and spread out (never hunt).
+                        if (!deployed && deployerCount < 64)
+                            deployers[deployerCount++] = obj;
+                        continue;
+                    }
+                    if (deployed || unitCount >= kRichMaxUnits)
+                        continue; // deployed turret-tanks are static defense
                     units[unitCount++] = obj;
                 }
 
                 // ---- production: one idle factory at a time, round robin ----------
-                if (factoryCount > 0 && bcount > 0 && prefix != 0 &&
+                if (rich && factoryCount > 0 && bcount > 0 && prefix != 0 &&
                     (tr.lastOrderMs == 0 || now - tr.lastOrderMs >= kRichUnitOrderMs) &&
                     (tr.lastFailMs == 0 || now - tr.lastFailMs >= kRichUnitFailMs))
                 {
@@ -4990,8 +5009,25 @@ namespace BZROpenShim::Hooks
                 }
 
                 // ---- sortie: send the surplus idle combat units out ---------------
+                // Also reactive (1.1.0.205): fresh enemy CRAFT in this team's
+                // memory ledger = the enemy has units out; answer within 10 s
+                // instead of waiting for the next 30 s beat.
+                bool enemyOut = false;
+                {
+                    const unsigned long long memNow = static_cast<unsigned long long>(static_cast<DWORD>(now));
+                    AiMemoryPolicy::Entry ents[AiMemoryPolicy::kMaxEntries];
+                    const int memCount =
+                        AiMemory::Snapshot(team, ents, AiMemoryPolicy::kMaxEntries, memNow, 60000ull);
+                    for (int e = 0; e < memCount; ++e)
+                        if (!ents[e].isStructure)
+                        {
+                            enemyOut = true;
+                            break;
+                        }
+                }
+                const ULONGLONG sinceSortie = tr.lastSortieMs == 0 ? ~0ull : now - tr.lastSortieMs;
                 if (unitCount > 0 && bcount > 0 &&
-                    (tr.lastSortieMs == 0 || now - tr.lastSortieMs >= kRichSortieMs))
+                    (sinceSortie >= kRichSortieMs || (enemyOut && sinceSortie >= kRichSortieReactiveMs)))
                 {
                     const float cx = bx / static_cast<float>(bcount);
                     const float cz = bz / static_cast<float>(bcount);
@@ -5023,7 +5059,8 @@ namespace BZROpenShim::Hooks
                         }
                         order[j + 1] = key;
                     }
-                    int reserve = unitCount / 3;
+                    (void)rich;
+                    int reserve = unitCount / 8;
                     if (reserve < kRichSortieReserveMin)
                         reserve = kRichSortieReserveMin;
                     if (reserve > unitCount)
@@ -5038,8 +5075,41 @@ namespace BZROpenShim::Hooks
                     if (sent > 0 || reserve == unitCount)
                         tr.lastSortieMs = now;
                     if (sent > 0 && InterlockedDecrement(&g_RichUnitLogBudget) >= 0)
-                        Log(L"[RTS] ai unit team %d: sortie sent %d of %d idle combat units (reserve %d near base) scrap %d/%d\n",
-                            team, sent, unitCount, reserve, scrap, scrapMax);
+                        Log(L"[RTS] ai unit team %d: sortie sent %d of %d idle combat units (reserve %d near base%s) scrap %d/%d\n",
+                            team, sent, unitCount, reserve, enemyOut ? ", enemy out" : "", scrap, scrapMax);
+                }
+
+                // ---- spread: undeployed turrets / howitzers move to a ring -------
+                // Golden-angle ring around the base so they spread instead of
+                // stacking on the Recycler (user 2026-12-26: "everything else
+                // should be deployed and spread out"). One order per unit every
+                // time it is seen idle and undeployed.
+                if (deployerCount > 0 && bcount > 0 && EnsureSetCommandWhereBound())
+                {
+                    const float cx = bx / static_cast<float>(bcount);
+                    const float cz = bz / static_cast<float>(bcount);
+                    int moved = 0;
+                    for (int d = 0; d < deployerCount; ++d)
+                    {
+                        void* const u = deployers[d];
+                        float px = 0.0f, py = 0.0f, pz = 0.0f;
+                        if (!SafeReadObjectPosition(u, px, py, pz))
+                            continue;
+                        const float dx = px - cx, dz = pz - cz;
+                        const float dist = std::sqrt(dx * dx + dz * dz);
+                        float want = 70.0f + static_cast<float>(d % 3) * 18.0f;
+                        if (dist >= want - 10.0f)
+                            continue; // already out on the ring
+                        const float ang = 2.39996323f * static_cast<float>(d + team * 7);
+                        const float tx = cx + std::cos(ang) * want;
+                        const float tz = cz + std::sin(ang) * want;
+                        const float target[3] = { tx, py, tz };
+                        if (SafeSetCommandWhere(u, kCmdGoToPosition, target, 1u))
+                            ++moved;
+                    }
+                    if (moved > 0 && InterlockedDecrement(&g_RichUnitLogBudget) >= 0)
+                        Log(L"[RTS] ai unit team %d: spread moved %d of %d undeployed defensive units\n", team, moved,
+                            deployerCount);
                 }
             }
         }
