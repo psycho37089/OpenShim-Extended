@@ -4645,49 +4645,78 @@ namespace BZROpenShim::Hooks
                         }
                     }
                 }
-                if ((!Policy::IsIdle(curWhat, pendWhat) && !parkedGo) || rigBusy != 0 || !SafeCanCommand(rig))
+                // 1.1.0.208: the CanCommand vtable test answers 0 for AI-owned
+                // rigs on a loaded save (live 1.1.0.207: every skip canCmd=0),
+                // which blocked the builder outright; the BUILD order itself is
+                // still validated by SafeSetCommandWhere below.
+                if ((!Policy::IsIdle(curWhat, pendWhat) && !parkedGo) || rigBusy != 0)
                 {
                     if (tr.lastSkipLogMs == 0 || now - tr.lastSkipLogMs >= 30000)
                     {
                         tr.lastSkipLogMs = now;
                         if (InterlockedDecrement(&g_ExpandLogBudget) >= 0)
-                            Log(L"[RTS] ai expand team %d: rig busy what=%d pend=%d busy=%d canCmd=%d\n", team,
-                                curWhat, pendWhat, rigBusy, SafeCanCommand(rig) ? 1 : 0);
+                            Log(L"[RTS] ai expand team %d: rig busy what=%d pend=%d busy=%d\n", team, curWhat,
+                                pendWhat, rigBusy);
                     }
                     continue;
                 }
 
+                // 1.1.0.208: the shipped building stems are not one pattern
+                // (NSDF avmuf / abbarr / abtowe / avslf, CCA cvmuf ...; live
+                // 1.1.0.207: "class cmuf not found"). Try the candidates per kind.
                 char odf[16] = {};
-                odf[0] = prefix;
                 bool wantTurret = false;
                 int wantSilo = 0; // 0 none, 1 silo (site near scrap when possible)
+                const char* cands[4] = {};
+                int candN = 0;
+                const auto addCand = [&](const char* s) {
+                    if (candN < 4)
+                        cands[candN++] = s;
+                };
+                static char buf0[16], buf1[16], buf2[16];
                 if (factories < 6)
-                    std::strcpy(odf + 1, "muf");
+                {
+                    buf0[0] = prefix; strcpy(buf0 + 1, "vmuf"); addCand(buf0);
+                    buf1[0] = prefix; strcpy(buf1 + 1, "muf"); addCand(buf1);
+                }
                 else if (armories < 2)
-                    std::strcpy(odf + 1, "slf");
+                {
+                    buf0[0] = prefix; strcpy(buf0 + 1, "vslf"); addCand(buf0);
+                    buf1[0] = prefix; strcpy(buf1 + 1, "slf"); addCand(buf1);
+                }
                 else if (silos < 6)
                 {
-                    std::strcpy(odf + 1, "bsilo");
+                    buf0[0] = prefix; strcpy(buf0 + 1, "bsilo"); addCand(buf0);
+                    buf1[0] = prefix; strcpy(buf1 + 1, "vsilo"); addCand(buf1);
+                    buf2[0] = prefix; strcpy(buf2 + 1, "silo"); addCand(buf2);
                     wantSilo = 1;
                 }
                 else if (barracks < 6)
-                    std::strcpy(odf + 1, "barr");
+                {
+                    buf0[0] = prefix; strcpy(buf0 + 1, "bbarr"); addCand(buf0);
+                    buf1[0] = prefix; strcpy(buf1 + 1, "barr"); addCand(buf1);
+                }
                 else if (turrets < kExpandMaxTurrets)
                 {
                     // 1.1.0.198 F4: gun towers on the threat corridor.
-                    std::strcpy(odf + 1, "btowe");
+                    buf0[0] = prefix; strcpy(buf0 + 1, "btowe"); addCand(buf0);
+                    buf1[0] = prefix; strcpy(buf1 + 1, "towe"); addCand(buf1);
                     wantTurret = true;
                 }
                 else
                     continue; // everything capped: nothing more to build
                 void* cls = nullptr;
-                __try
+                for (int ci = 0; ci < candN && cls == nullptr; ++ci)
                 {
-                    cls = findClass(odf);
-                }
-                __except (EXCEPTION_EXECUTE_HANDLER)
-                {
-                    cls = nullptr;
+                    strncpy_s(odf, sizeof(odf), cands[ci], _TRUNCATE);
+                    __try
+                    {
+                        cls = findClass(odf);
+                    }
+                    __except (EXCEPTION_EXECUTE_HANDLER)
+                    {
+                        cls = nullptr;
+                    }
                 }
                 if (cls == nullptr)
                 {
@@ -4940,7 +4969,12 @@ namespace BZROpenShim::Hooks
                                      RtsPlacement::kRecordWhatOffset,
                                  pendWhat))
                         continue;
-                    if (!Policy::IsIdle(curWhat, pendWhat))
+                    // 1.1.0.208: a unit standing on Defend (15) at the base is
+                    // part of the keep-10 reserve; beyond that it can be sent
+                    // out like an idle one (live 1.1.0.207 old save: 17
+                    // contacts held the whole army on non-idle orders and no
+                    // sortie ever fired).
+                    if (!Policy::IsIdle(curWhat, pendWhat) && curWhat != Policy::kCmdDefend)
                         continue; // busy: fighting, moving, servicing
                     int32_t deployState = 0;
                     const bool deployed = ReadInt(reinterpret_cast<uintptr_t>(obj) + kCraftDeployState, deployState) &&
