@@ -2855,4 +2855,26 @@ namespace BZROpenShim
             Step();
         }
     }
+
+    namespace Hooks
+    {
+        bool SkirmishTeamUsesAiCore(int team)
+        {
+            if (Skirmish::g_Phase != Skirmish::Phase::Spawned)
+                return false;
+            if (!AreSkirmishScriptsServed())
+                return false;
+            if (team == Skirmish::kPlayerTeam)
+                return false;
+            if (team == Skirmish::g_Config.aiTeam)
+                return Skirmish::g_Config.aiMode == Skirmish::Config::AiMode::Full;
+            for (int s = 0; s < Skirmish::Config::kExtraAiSlots; ++s)
+            {
+                if (!Skirmish::g_ExtraActive[s] || team != Skirmish::g_Config.extra[s].team)
+                    continue;
+                return Skirmish::g_Config.extra[s].aiMode == Skirmish::Config::AiMode::Full;
+            }
+            return false;
+        }
+    }
 }

@@ -4422,7 +4422,6 @@ namespace BZROpenShim::Hooks
         constexpr ULONGLONG kExpandFailCooldownMs = 30000;
         constexpr int kExpandMinScrap = 12;
         uintptr_t g_FnGameObjectClassFindByName = 0;
-        uint32_t g_AiExpandTableVar = 0;
         bool g_AiExpandBound = false;
         bool g_AiExpandOff = false;
         bool g_AiExpandOffRead = false;
@@ -4433,19 +4432,16 @@ namespace BZROpenShim::Hooks
             if (g_AiExpandBound)
                 return true;
             uint32_t findClass = 0;
-            uint32_t aiTable = 0;
             const HookEngine::EngineRow rows[] = {
                 { "GameObjectClassFindByName", &findClass },
-                { "AiTeamTable", &aiTable },
             };
-            if (!HookEngine::BindEngineRows("RTS AI expansion", rows) || findClass == 0 || aiTable == 0)
+            if (!HookEngine::BindEngineRows("RTS AI expansion", rows) || findClass == 0)
             {
                 Log(L"[RTS] ai expand: engine rows did not bind; off\n");
                 g_AiExpandOff = true;
                 return false;
             }
             g_FnGameObjectClassFindByName = findClass;
-            g_AiExpandTableVar = aiTable;
             g_AiExpandBound = true;
             return true;
         }
@@ -4498,16 +4494,16 @@ namespace BZROpenShim::Hooks
             }
             if (g_AiExpandOff || !BindAiExpandOnce())
                 return;
-            const uint32_t table = *reinterpret_cast<const uint32_t*>(g_AiExpandTableVar);
-            if (table == 0)
-                return;
             typedef void* (__cdecl* FnFindClassByName)(const char*);
             FnFindClassByName findClass = reinterpret_cast<FnFindClassByName>(g_FnGameObjectClassFindByName);
             for (int team = 2; team < 16; ++team)
             {
-                const uint32_t ai = *reinterpret_cast<const uint32_t*>(table + static_cast<uintptr_t>(team) * 4);
-                if (ai != 0)
-                    continue; // native-plan team: the AI commander's wants already drive it
+                // 1.1.0.197: the old gate skipped every team with a native
+                // AI-table slot - but an Advanced (full) AI team has one with
+                // an EMPTY plan (aiCore does its building), so the ally never
+                // got orders. The skirmish config says which teams are aiCore.
+                if (!Hooks::SkirmishTeamUsesAiCore(team))
+                    continue;
                 int scrap = 0, scrapMax = 0;
                 if (!ReadExpandTeamScrap(team, scrap, scrapMax))
                     continue;

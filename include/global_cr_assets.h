@@ -25,6 +25,10 @@ namespace BZROpenShim
         // per-faction build plans skirm_<av|sv|cv|bv>.aip, embedded in this
         // DLL, are served on single-player loads.
         bool AreSkirmishAipsServed();
+        // 1.1.0.197: true when the running skirmish mission spawned `team` as
+        // an Advanced (full) AI team that CR's aiCore drives (no native .aip
+        // plan). rts_commands' expansion builder only orders those teams.
+        bool SkirmishTeamUsesAiCore(int team);
         // The folder those plans are served from (empty when not served). It
         // also holds the skirmish debriefs skirmw.des / skirml.des, which
         // exist from the first rebuild so the index has them; Skirmish

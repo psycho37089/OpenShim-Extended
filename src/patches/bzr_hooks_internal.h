@@ -327,6 +327,10 @@ namespace BZROpenShim
 
     namespace Hooks
     {
+        // 1.1.0.197: true when the running skirmish mission spawned `team` as
+        // an Advanced (full) AI team that CR's aiCore drives (no native .aip
+        // plan). rts_commands' expansion builder only orders those teams.
+        bool SkirmishTeamUsesAiCore(int team);
         // --- Ogre ABI value types -----------------------------------------
         struct OgreColourValue
         {
