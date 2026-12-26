@@ -4737,6 +4737,7 @@ namespace BZROpenShim::Hooks
                     float length = 0.0f;
                     return ProbeCraftPlan(rig, pos[0], pos[2], length);
                 };
+                bool modePicked = false;
                 for (int ki = 0; ki < kindN && !placed; ++ki)
                 {
                     const ExpandKind kind = kinds[ki];
@@ -4805,15 +4806,39 @@ namespace BZROpenShim::Hooks
                     // (0x49D0E0, vtable slot 11) is the one that stores the picked
                     // building class at rig+0x370 (live 1.1.0.223: still stock=3
                     // and rig+0x370 == 0 after the Producer call).
-                    if (g_BzrFn_ConstructionRigSetActiveMode != nullptr)
+                    // 1.1.0.225: SetActiveMode issues CMD_BUILD on the rig, which
+                    // leaves it BUSY ([rig+0x228] != 0) for a while, and
+                    // ConstructionRig::GetCommand answers 0 while busy (live
+                    // 1.1.0.224: geyser probe stock=0 right after the call; a
+                    // minute later the ModeList at rig+0x1A4 has selected index 4
+                    // -> the class and +0x228 is 0 again). So pick the class as the
+                    // rig mode on this pass, and let the NEXT pass (rig settled,
+                    // mode already the class) do the GetCommand probe. Never call
+                    // SetActiveMode again while the mode already is the class.
                     {
-                        __try
+                        int modeSel = 0;
+                        int modeNow = 0;
+                        const uintptr_t listBase = reinterpret_cast<uintptr_t>(rig) + 0x1A4;
+                        if (ReadInt(listBase + 0x30, modeSel) && modeSel >= 0 && modeSel < 11)
+                            ReadInt(listBase + static_cast<uintptr_t>(modeSel) * 4, modeNow);
+                        if (modeNow != static_cast<int>(reinterpret_cast<uintptr_t>(cls)))
                         {
-                            g_BzrFn_ConstructionRigSetActiveMode(rig,
-                                                                 static_cast<int>(reinterpret_cast<uintptr_t>(cls)));
-                        }
-                        __except (EXCEPTION_EXECUTE_HANDLER)
-                        {
+                            if (g_BzrFn_ConstructionRigSetActiveMode != nullptr)
+                            {
+                                __try
+                                {
+                                    g_BzrFn_ConstructionRigSetActiveMode(
+                                        rig, static_cast<int>(reinterpret_cast<uintptr_t>(cls)));
+                                }
+                                __except (EXCEPTION_EXECUTE_HANDLER)
+                                {
+                                }
+                            }
+                            if (InterlockedDecrement(&g_ExpandLogBudget) >= 0)
+                                Log(L"[RTS] ai expand team %d: picked %hs as the rig mode (was 0x%X), probing next pass\n",
+                                    team, odf, static_cast<unsigned>(modeNow));
+                            modePicked = true;
+                            break; // wait for the rig to settle, then probe this kind
                         }
                     }
                     // 1.1.0.211 (live 1.1.0.210: "no site for avmuf/cvmuf around base"):
@@ -4947,7 +4972,7 @@ namespace BZROpenShim::Hooks
                             static_cast<double>(pos[0]), static_cast<double>(pos[2]), siteTag, scrap, scrapMax, factories,
                             armories, silos, barracks, turrets);
                 }
-                if (!placed)
+                if (!placed && !modePicked)
                     tr.lastFailMs = now;
             }
         }
