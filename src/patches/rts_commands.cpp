@@ -5307,6 +5307,31 @@ namespace BZROpenShim::Hooks
                 if (SafeReadObjectPosition(other, sx, sy, sz))
                     scrapSpots[scrapCount++] = ScrapSpot{ sx, sz };
             }
+            // 1.1.0.210 (user 2026-12-26: "units that are hunting getting
+            // together and hovering around mines"): the stock Hunt picks the
+            // nearest enemy object position, mines included, and the hunters
+            // then cluster on the mine field without firing. Enemy mines are
+            // collected here so a hovering hunter can be nudged off the field.
+            struct MineSpot { void* obj; float x, z; };
+            static MineSpot mineSpots[256];
+            int mineCount = 0;
+            for (size_t i = 0; i < n && mineCount < 256; ++i)
+            {
+                void* const other = g_ObjectScratch[i];
+                if (!other)
+                    continue;
+                char mineLabel[24] = {};
+                if (!WorldLabel(other, mineLabel, sizeof(mineLabel)))
+                    continue;
+                if (std::strstr(mineLabel, "mine") == nullptr && std::strstr(mineLabel, "proximity") == nullptr)
+                    continue;
+                int mineTeam = 0;
+                if (!ReadInt(reinterpret_cast<uintptr_t>(other) + kGameObjectActualTeamOffset, mineTeam) || mineTeam < 1)
+                    continue;
+                float mx = 0.0f, my = 0.0f, mz = 0.0f;
+                if (SafeReadObjectPosition(other, mx, my, mz))
+                    mineSpots[mineCount++] = MineSpot{ other, mx, mz };
+            }
             const bool scrapReleaseOn = g_AutoResupplyActive.load(std::memory_order_acquire);
             for (size_t i = 0; i < n; ++i)
             {
@@ -5558,6 +5583,66 @@ namespace BZROpenShim::Hooks
                                     UnitTrackFor(handle).lastMoveMs = now;
                                     if (InterlockedDecrement(&g_HuntResumeLogBudget) >= 0)
                                         Log(L"[RTS] scrap-pile hunter nudged out (idle) handle=0x%08X\n", handle);
+                                    continue;
+                                }
+                            }
+                        }
+                        // 1.1.0.210: hovering on an enemy mine field? nudge 60 m
+                        // off it instead of re-hunting onto the mines.
+                        if (mineCount > 0 && g_FnIsAlly != nullptr)
+                        {
+                            int mBest = -1;
+                            float mBestD2 = 0.0f;
+                            for (int q = 0; q < mineCount; ++q)
+                            {
+                                bool ally = true;
+                                __try
+                                {
+                                    ally = g_FnIsAlly(obj, mineSpots[q].obj) != 0;
+                                }
+                                __except (EXCEPTION_EXECUTE_HANDLER)
+                                {
+                                    ally = true;
+                                }
+                                if (ally)
+                                    continue;
+                                const float dx = mineSpots[q].x - ux;
+                                const float dz = mineSpots[q].z - uz;
+                                const float d2 = dx * dx + dz * dz;
+                                if (d2 > 45.0f * 45.0f)
+                                    continue;
+                                if (mBest < 0 || d2 < mBestD2)
+                                {
+                                    mBest = q;
+                                    mBestD2 = d2;
+                                }
+                            }
+                            if (mBest >= 0 && g_ScrapReleaseCooldown.Ready(handle, now, kScrapReleaseCooldownMs))
+                            {
+                                float dx = ux - mineSpots[mBest].x;
+                                float dz = uz - mineSpots[mBest].z;
+                                float len = std::sqrt(dx * dx + dz * dz);
+                                if (!(len > 1.0f))
+                                {
+                                    dx = 0.0f;
+                                    dz = 1.0f;
+                                    len = 1.0f;
+                                }
+                                PathObstacles set;
+                                BuildPathObstacles(obj, nullptr, set);
+                                float awayX = ux + dx / len * 60.0f;
+                                float awayZ = uz + dz / len * 60.0f;
+                                bool adjusted = false;
+                                ChooseOrderTarget(obj, ux, uz, awayX, awayZ, 6.0f, set, awayX, awayZ, adjusted);
+                                const float target[3] = { awayX, uy, awayZ };
+                                if (EnsureSetCommandWhereBound() &&
+                                    SafeSetCommandWhere(obj, kCmdGoToPosition, target, 1u))
+                                {
+                                    g_ScrapReleaseCooldown.Note(handle, now);
+                                    g_HuntResumeCooldown.Note(handle, now);
+                                    UnitTrackFor(handle).lastMoveMs = now;
+                                    if (InterlockedDecrement(&g_HuntResumeLogBudget) >= 0)
+                                        Log(L"[RTS] hunt mine hover nudged out handle=0x%08X\n", handle);
                                     continue;
                                 }
                             }
