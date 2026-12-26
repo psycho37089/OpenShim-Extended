@@ -17,12 +17,12 @@ namespace BZROpenShim
 {
     namespace AiSiegePolicy
     {
-        // Howitzer shell reach: odf_stats rangeScan is 400 m (the deployed
-        // auto-fire scan uses it) and aiCore falls back to 250 m when it
-        // cannot read a weapon range; attack inside 240 m, deploy the gun
-        // 200 m out so a small overshoot still lands in reach.
-        constexpr float kAttackRange = 240.0f;
-        constexpr float kStandoffRange = 200.0f;
+        // Howitzer shell reach: the weapon's rangeScan is 400 m and the live
+        // 1.1.0.189 session had deployed howitzers engaging at 371-374 m, so
+        // attack inside 380 m; the firing position is 320 m from the target
+        // (rings 272..368 m), well inside that reach.
+        constexpr float kAttackRange = 380.0f;
+        constexpr float kStandoffRange = 320.0f;
         constexpr float kMaxSearchRange = 650.0f;   // memory search radius from the howitzer
         constexpr float kArriveRadius = 12.0f;      // at the firing position
         constexpr int kMaxCandidates = 15;

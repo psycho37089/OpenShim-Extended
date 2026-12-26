@@ -3298,10 +3298,21 @@ namespace BZROpenShim::Hooks
                     }
                     else
                     {
-                        if (health > track.stayHealth + 0.5f || ammo > track.stayAmmo)
+                        // Watermarks, not last samples: a unit taking fire
+                        // while the hangar repairs it still shows progress
+                        // (1.1.0.189 live: an attacked recycler's hull fell
+                        // from 2286 to 1526 at the depot and the hold gave
+                        // up as "no gain").
+                        if (health > track.stayHealth + 0.5f)
+                        {
+                            track.stayHealth = health;
                             track.stayGainMs = now;
-                        track.stayHealth = health;
-                        track.stayAmmo = ammo;
+                        }
+                        if (ammo > track.stayAmmo)
+                        {
+                            track.stayAmmo = ammo;
+                            track.stayGainMs = now;
+                        }
                     }
                     if (ServiceStayPolicy::StayGaveUp(now, track.staySinceMs, track.stayGainMs))
                     {
@@ -4230,6 +4241,8 @@ namespace BZROpenShim::Hooks
             if (g_AiSiegeKillSwitch || g_FnIsAlly == nullptr)
                 return;
             const unsigned long long memNow = static_cast<unsigned long long>(static_cast<DWORD>(now));
+            int scanSeen = 0, scanIdle = 0, scanNoMem = 0, scanReach = 0, scanEmpty = 0, scanMoved = 0,
+                scanAttacked = 0, scanNoPos = 0;
             for (size_t i = 0; i < n; ++i)
             {
                 void* const obj = g_ObjectScratch[i];
@@ -4242,6 +4255,7 @@ namespace BZROpenShim::Hooks
                 int team = 0;
                 if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + kObjectTeamOffset, team) || team < 2 || team >= 16)
                     continue; // AI teams only (team 1 is the local player)
+                ++scanSeen;
                 if (!g_SiegeCooldown.Ready(handle, now, kSiegeCooldownMs))
                     continue;
                 int currentWhat = 0;
@@ -4255,6 +4269,7 @@ namespace BZROpenShim::Hooks
                     continue;
                 if (!Policy::IsIdle(currentWhat, pendingWhat))
                     continue; // busy: leave aiCore's / the engine's orders alone
+                ++scanIdle;
                 float ux = 0.0f, uy = 0.0f, uz = 0.0f;
                 if (!SafeReadObjectPosition(obj, ux, uy, uz))
                     continue;
@@ -4267,7 +4282,10 @@ namespace BZROpenShim::Hooks
                 char label[12] = {};
                 if (!AiMemory::NearestStructure(team, ux, uz, memNow, kSiegeMemoryFreshMs, searchRadius, tx, tz, label,
                                                 sizeof(label)))
+                {
+                    ++scanNoMem;
                     continue;
+                }
                 const float tdx = tx - ux;
                 const float tdz = tz - uz;
                 const float dist = std::sqrt(tdx * tdx + tdz * tdz);
@@ -4277,6 +4295,7 @@ namespace BZROpenShim::Hooks
                     if (!SafeSetCommandObj(obj, Policy::kCmdAttack, target))
                         continue;
                     g_SiegeCooldown.Note(handle, now);
+                    ++scanAttacked;
                     if (InterlockedDecrement(&g_SiegeLogBudget) >= 0)
                         Log(L"[RTS] ai siege attack handle=0x%08X team=%d target=0x%08X (%hs) dist=%.0f deployed=%d\n",
                             handle, team, SafeGetHandle(target), label, dist, deployed ? 1 : 0);
@@ -4285,7 +4304,11 @@ namespace BZROpenShim::Hooks
                 if (deployed)
                     continue; // cannot move: only the attack order above applies
                 if (AiSiegePolicy::CanAttackFrom(dist))
+                {
+                    ++scanReach;
                     continue; // in reach but nothing live stands at the remembered place
+                }
+                ++scanEmpty;
                 PathObstacles set;
                 BuildPathObstacles(obj, nullptr, set);
                 AiSiegePolicy::Candidate cands[AiSiegePolicy::kMaxCandidates];
@@ -4312,6 +4335,7 @@ namespace BZROpenShim::Hooks
                 if (!found)
                 {
                     g_SiegeCooldown.Note(handle, now);
+                    ++scanNoPos;
                     if (InterlockedDecrement(&g_SiegeLogBudget) >= 0)
                         Log(L"[RTS] ai siege no firing position handle=0x%08X team=%d target=(%.0f, %.0f) %hs dist=%.0f\n",
                             handle, team, tx, tz, label, dist);
@@ -4321,9 +4345,17 @@ namespace BZROpenShim::Hooks
                 if (!SafeSetCommandWhere(obj, kCmdGoToPosition, where, 1u))
                     continue;
                 g_SiegeCooldown.Note(handle, now);
+                ++scanMoved;
                 if (InterlockedDecrement(&g_SiegeLogBudget) >= 0)
                     Log(L"[RTS] ai siege move handle=0x%08X team=%d target=(%.0f, %.0f) %hs wp=(%.0f, %.0f) dist=%.0f\n",
                         handle, team, tx, tz, label, wx, wz, dist);
+            }
+            static ULONGLONG s_lastScanLogMs = 0;
+            if (scanSeen > 0 && now - s_lastScanLogMs >= 30000)
+            {
+                s_lastScanLogMs = now;
+                Log(L"[RTS] ai siege scan: howitzers=%d idle=%d nomem=%d moved=%d attacked=%d inreach_empty=%d nopos=%d\n",
+                    scanSeen, scanIdle, scanNoMem, scanMoved, scanAttacked, scanReach, scanNoPos);
             }
         }
 

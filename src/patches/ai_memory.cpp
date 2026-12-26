@@ -41,9 +41,6 @@ namespace BZROpenShim
             constexpr size_t kSlotVtableOffset = 0x0;
             constexpr size_t kSlotSequenceOffset = 0x15C;
             constexpr size_t kSlotTeamOffset = 0x174;
-            constexpr size_t kSlotObj76Offset = 0xF4;
-            constexpr size_t kObj76PositionSlot = 0x20;
-            constexpr size_t kPositionOffset = 0x28;
             constexpr size_t kTeamAlliesOffset = 0x17C;
 
             struct Ledger
@@ -84,7 +81,7 @@ namespace BZROpenShim
                 static const char* const kStatic[] = {
                     "recycler", "factory", "armory", "barracks", "supplydepot", "servicedepot",
                     "repairdepot", "comm", "powerplant", "turret", "hangar", "bunk", "silo",
-                    "turrettank", "geyser", "solar", "nav",
+                    "scrapsilo", "turrettank", "geyser", "solar", "nav",
                 };
                 if (!label)
                     return false;
@@ -151,30 +148,18 @@ namespace BZROpenShim
                     }
                     if (!live || slotTeam < 1 || slotTeam >= 32)
                         continue;
-                    float x = 0.0f, z = 0.0f;
-                    bool hasPos = false;
-                    __try
-                    {
-                        const uint32_t obj76 = *reinterpret_cast<const uint32_t*>(slot + kSlotObj76Offset);
-                        if (obj76 != 0 && (obj76 & 3u) == 0)
-                        {
-                            const uint32_t root = *reinterpret_cast<const uint32_t*>(obj76 + kObj76PositionSlot);
-                            if (root != 0 && (root & 3u) == 0)
-                            {
-                                const float* p = reinterpret_cast<const float*>(root + kPositionOffset);
-                                x = p[0];
-                                z = p[2];
-                                hasPos = (x > -1.0e6f && x < 1.0e6f && z > -1.0e6f && z < 1.0e6f);
-                            }
-                        }
-                    }
-                    __except (EXCEPTION_EXECUTE_HANDLER)
-                    {
-                        hasPos = false;
-                    }
-                    if (!hasPos)
-                        continue;
+                    // World position: the same GameObject position reader the
+                    // hooks use (GameObject +0x108/+0x10C/+0x110). The earlier
+                    // obj76 -> +0x20 -> +0x28 read returned (0,0)/(1,0) live
+                    // (1.1.0.189 session), so the ledger held junk places.
                     void* const object = reinterpret_cast<void*>(slot);
+                    float wpos[3] = { 0.0f, 0.0f, 0.0f };
+                    if (!Hooks::TryGetGameObjectWorldPosition(object, wpos))
+                        continue;
+                    const float x = wpos[0];
+                    const float z = wpos[2];
+                    if (!(x > -1.0e6f && x < 1.0e6f && z > -1.0e6f && z < 1.0e6f))
+                        continue;
                     char label[kLabelSize] = {};
                     if (!Hooks::TryGetCraftClassLabel(object, label, sizeof(label)) || label[0] == '\0')
                     {
@@ -183,6 +168,11 @@ namespace BZROpenShim
                             continue;
                         CopyLabel(label, odf);
                     }
+                    // Pods, mines and loose scrap are not targets for the
+                    // siege/tower features and used to fill the ledger.
+                    if (std::strcmp(label, "repairkit") == 0 || std::strcmp(label, "ammopack") == 0 ||
+                        std::strcmp(label, "proximity") == 0 || std::strcmp(label, "mine") == 0)
+                        continue;
                     const bool structure = IsStructureLabel(label);
                     SeenObject& o = g_Objects[count++];
                     o.x = x;
