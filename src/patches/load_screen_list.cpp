@@ -13,7 +13,12 @@
 // This module takes the screen over through ShellScreens::ObserveStockScreen:
 // after the ctor returns it re-labels the ten stock row buttons and adds two
 // more row buttons (visible rows 10 and 11), one Delete button beside every
-// row, and up/down scroll buttons. The list model is LoadListPolicy: the
+// row, and up/down scroll buttons. The AutoSave (auto.sav / auto2.sav) sits
+// in its own taller slot above the list: stock row 0 is masked off and a
+// bigger button (1100x88 at y 160, text scale 1.25 vs the rows' 0.75) takes
+// its place at the head of the list, while the rows below it (stock rows
+// 1..9 plus the two added ones) stay in their stock positions and scroll
+// over the other saves and the empty rows. The list model is LoadListPolicy: the
 // Save\*.sav files at the top (gameN by slot number, then any other *.sav,
 // then auto/auto2, quick last), then empty rows - so scrolling down walks
 // past the last save into empty space. Every row loads its file through the
@@ -72,6 +77,15 @@ namespace BZROpenShim
             constexpr float kRowTextScale = 0.75f;  // the scale stock gives a filled slot row
             constexpr uint32_t kRowFlags = 0x22;    // stock load-row flags
             constexpr size_t kButtonBytes = 0x1EC;  // cUI_Button object size (ctor allocation)
+
+            // The AutoSave's own slot: stock row 0 (y 180..238) is masked off and
+            // replaced by this taller button, which ends 8 px above row 1 (y 248).
+            // Its Delete button (row 0's, at y 180, h 58) stays beside it.
+            constexpr float kPinnedX = 135.0f;
+            constexpr float kPinnedY = 160.0f;
+            constexpr float kPinnedW = 1100.0f;
+            constexpr float kPinnedH = 88.0f;
+            constexpr float kPinnedTextScale = 1.25f;  // bigger than the row text
 
             // Right of the rows: the stock rows end at x 1235 of the 1440-wide
             // design space; the right frame art starts beyond ~1400.
@@ -421,6 +435,11 @@ namespace BZROpenShim
                     SetButtonEnabled(rowButton, true);
                     if (g_BzrFn_SetButtonLabel)
                         g_BzrFn_SetButtonLabel(rowButton, label.c_str());
+                    // The AutoSave band keeps its own bigger text scale; called
+                    // after the label like the stock ctor does (label first, then
+                    // scale), so a label refresh never drops it back to the row size.
+                    if (row == Policy::kPinnedRow && g_BzrFn_SetButtonTextScale)
+                        g_BzrFn_SetButtonTextScale(rowButton, kPinnedTextScale);
                     if (g_BzrFn_SetOnClick)
                         g_BzrFn_SetOnClick(rowButton, reinterpret_cast<void*>(kRowClicks[row]));
                     if (g_BzrFn_SetOnHover)
@@ -444,6 +463,8 @@ namespace BZROpenShim
                     SetButtonEnabled(rowButton, false);
                     if (g_BzrFn_SetButtonLabel)
                         g_BzrFn_SetButtonLabel(rowButton, EmptySlotText().c_str());
+                    if (row == Policy::kPinnedRow && g_BzrFn_SetButtonTextScale)
+                        g_BzrFn_SetButtonTextScale(rowButton, kPinnedTextScale);
                     if (g_BzrFn_SetOnClick)
                         g_BzrFn_SetOnClick(rowButton, reinterpret_cast<void*>(&ListHoverNoop));
                     if (g_BzrFn_SetOnHover)
@@ -551,18 +572,15 @@ namespace BZROpenShim
 
             // ---- widgets --------------------------------------------------
 
-            void* CreateExtraRowButton(void* middle, int row)
+            void* CreateExtraRowButton(void* middle, const char* name, const Shell::Rect& rect, float textScale)
             {
                 if (!middle || !g_BzrFn_ButtonCtor || !g_BzrFn_AddChild)
                     return nullptr;
-                char name[40] = {};
-                _snprintf_s(name, _TRUNCATE, "OpenShimLoadRow%d", row);
                 void* memory = ::operator new(kButtonBytes, std::nothrow);
                 if (!memory)
                     return nullptr;
                 std::memset(memory, 0, kButtonBytes);
-                void* button = g_BzrFn_ButtonCtor(memory, name, kRowX, kRowY0 + kRowPitch * static_cast<float>(row),
-                                                  kRowW, kRowH, kRowFlags, middle, 0, 0);
+                void* button = g_BzrFn_ButtonCtor(memory, name, rect.x, rect.y, rect.w, rect.h, kRowFlags, middle, 0, 0);
                 if (!button)
                     return nullptr;
                 if (g_BzrFn_SetTextureOff)
@@ -574,7 +592,7 @@ namespace BZROpenShim
                 if (g_BzrFn_SetButtonLabel)
                     g_BzrFn_SetButtonLabel(button, "");
                 if (g_BzrFn_SetButtonTextScale)
-                    g_BzrFn_SetButtonTextScale(button, kRowTextScale);
+                    g_BzrFn_SetButtonTextScale(button, textScale);
                 if (g_BzrFn_SetOnClick)
                     g_BzrFn_SetOnClick(button, reinterpret_cast<void*>(&ListHoverNoop));
                 if (g_BzrFn_SetOnHover)
@@ -618,6 +636,7 @@ namespace BZROpenShim
                 g_State.middle = middle;
 
                 // The ten stock row buttons the ctor stored on the screen.
+                void* stockRows[kStockRows] = {};
                 for (int i = 0; i < kStockRows; ++i)
                 {
                     void* button = nullptr;
@@ -628,12 +647,30 @@ namespace BZROpenShim
                         g_State = State{};
                         return;
                     }
-                    g_State.rows[i] = button;
+                    stockRows[i] = button;
                 }
+                // Stock row 0 is masked off: the AutoSave gets its own taller slot
+                // there (the stock button is inactive, so it neither draws nor takes
+                // clicks, and its caption is blanked because the shell can re-show a
+                // hidden child's text). Rows 1..9 keep their stock positions.
+                if (g_BzrFn_UiSetActive)
+                    g_BzrFn_UiSetActive(stockRows[0], 0);
+                if (g_BzrFn_SetButtonLabel)
+                    g_BzrFn_SetButtonLabel(stockRows[0], "");
+                for (int i = 1; i < kStockRows; ++i)
+                    g_State.rows[i] = stockRows[i];
+                g_State.rows[Policy::kPinnedRow] = CreateExtraRowButton(
+                    middle, "OpenShimLoadAutoSave", { kPinnedX, kPinnedY, kPinnedW, kPinnedH }, kPinnedTextScale);
+                if (!g_State.rows[Policy::kPinnedRow])
+                    Log(L"[LOADLIST] AutoSave band button not built\n");
                 // Visible rows 10 and 11: ours, same shape as the stock rows.
                 for (int i = kStockRows; i < kVisible; ++i)
                 {
-                    g_State.rows[i] = CreateExtraRowButton(middle, i);
+                    char name[40] = {};
+                    _snprintf_s(name, _TRUNCATE, "OpenShimLoadRow%d", i);
+                    g_State.rows[i] = CreateExtraRowButton(
+                        middle, name, { kRowX, kRowY0 + kRowPitch * static_cast<float>(i), kRowW, kRowH },
+                        kRowTextScale);
                     if (!g_State.rows[i])
                         Log(L"[LOADLIST] row %d button not built\n", i);
                 }
@@ -659,12 +696,13 @@ namespace BZROpenShim
                 const Policy::Layout builtLayout = CurrentLayout();
                 const int firstSave = Policy::SaveIndexAtRow(Policy::kPinnedRow, 0, builtLayout);
                 Log(L"[LOADLIST] build: screen=0x%08X middle=0x%08X saves=%u rows=%d visible=%d deletes=%d scroll=%p/%p "
-                    L"pinned=%d scrollRows=%d first='%hs'\n",
+                    L"pinned=%d scrollRows=%d band=%gx%g@%g,%g scale=%g first='%hs'\n",
                     static_cast<uint32_t>(reinterpret_cast<uintptr_t>(screen)),
                     static_cast<uint32_t>(reinterpret_cast<uintptr_t>(middle)),
                     static_cast<unsigned>(g_State.saves.size()), builtLayout.totalRows, kVisible,
                     static_cast<int>(g_State.deletes[0] != nullptr) + static_cast<int>(g_State.deletes[11] != nullptr),
                     g_State.scrollUp, g_State.scrollDown, builtLayout.pinnedIndex, builtLayout.visibleScrollRows,
+                    kPinnedW, kPinnedH, kPinnedX, kPinnedY, kPinnedTextScale,
                     firstSave >= 0 ? g_State.saves[static_cast<size_t>(firstSave)].label.c_str() : "");
             }
         }

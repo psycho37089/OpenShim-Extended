@@ -7,11 +7,12 @@
 // (game1.sav .. game10.sav) at x=135, y=180+68*i, 1100x58 in the shell's
 // 1440x1080 design space; OpenShim used to append AutoSave/QuickSave as two
 // more rows. The list here drives twelve visible rows from Save\*.sav:
-// the AutoSave (auto.sav / auto2.sav) is pinned at the first row and does not
-// scroll; the other saves fill the rows below it and the rows after them are
-// empty, so scrolling down walks past the last save into empty space. The
-// scrolling window spans kMinTotalRows rows or the save count, whichever is
-// larger.
+// the AutoSave (auto.sav / auto2.sav) is pinned at the first row - drawn by
+// the screen as its own taller, larger-text slot above the scrolling rows,
+// and it does not scroll; the other saves fill the rows below it and the
+// rows after them are empty, so scrolling down walks past the last save into
+// empty space. The scrolling window spans kMinTotalRows rows or the save
+// count, whichever is larger.
 //
 // Everything the screen shows is decided here so it can be tested without
 // the game: ordering, the row grid, scroll clamping and the two-click delete
