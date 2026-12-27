@@ -173,14 +173,15 @@ DESCRIPTION_TEXT = r"""[b]OpenShim — extended caps, regeneration, and an AI th
 
 The OpenShim engine patch suite (build 1.1.0.252, upstream v1.0.0.90 base); every switch lives on the [b]Options → OpenShim Features[/b] page.
 
+[b]Lag in big battles?[/b] The one real win: turn [b]GLOW[/b] off (Options → Graphics) — it redraws the whole scene 4 extra times per frame, the biggest cost at 1,000+ units. [b]SkipNonEmissiveGlow=1[/b] in openshim.ini is lighter.
+
 [b]New in 1.1.0.252[/b]
 [list]
-[*][b]Build queue[/b] — Shift+Q turns queue mode on for a deployed Recycler or Factory: every pick adds to the queue (up to 40), mixes units freely, and turns off by itself when the last one is built.
-[*][b]Queue counter[/b] — the build-menu price shows how many are queued ("07 P X5") and counts down as each one launches.
-[*][b]Cancel the queue[/b] — Shift+Space clears it; the [Shift] [Space] Cancel row sits above Shift V Clear, on a geyser-powered producer.
-[*][b]Rally points survive loading[/b] — a save's rally is matched back to the same producer by class and position when handles change.
+[*][b]Build queue[/b] — Shift+Q turns queue mode on for a deployed Recycler or Factory: picks add to the queue (up to 40), mixed units fine; it ends by itself when the last one is built.
+[*][b]Queue counter[/b] — the build-menu price shows the count ("07 P X5") and counts down as each launches.
+[*][b]Cancel the queue[/b] — Shift+Space clears it; the [Shift] [Space] Cancel row sits above Shift V Clear on a geyser-powered producer.
+[*][b]Rally points survive loading[/b] — matched back to the producer by class and position when handles change.
 [*][b]Howitzers reach further[/b] — deployed howitzers engage at their real 575 m shell reach.
-[*][b]Includes 1.1.0.234–1.1.0.252[/b] — queue mode, counter and cancel row, howitzer range, rally handle re-match.
 [/list]
 
 [b]New in 1.1.0.233[/b]
