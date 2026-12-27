@@ -1382,13 +1382,9 @@ namespace BZROpenShim::Hooks
         {
             if (Policy::SpaceRowLabelOverride(ArmedAndMatching(), key))
                 return Policy::kSpaceRowArmedLabel;
-            // 1.1.0.247: the SPACE row stays stock ('No Action' / 'Go To' / 'Rally')
-            // - the 'Activate Queue' label override is gone; the queue mode is Shift+Q.
-            // 1.1.0.248: while the queue mode is ON the SPACE row (the row above the
-            // SHIFT V CLEAR row) shows the cancel hint 'Shift+Space Cancel'.
-            if (key && (std::strcmp(key, "Go To") == 0 || std::strcmp(key, "No Action") == 0) &&
-                RtsBuildQueueSpaceLabelState() == 2)
-                return "Shift+Space Cancel";
+            // 1.1.0.247: the SPACE row stays stock ('No Action' / 'Go To' / 'Rally').
+            // 1.1.0.249: the queue cancel hint is drawn as its own cap row on the
+            // SPACE line (DrawQueueCancelRow below), not as this label.
             // Queued-orders label chains here (RtsOrderQueue: "Queue <label>"
             // while Shift is held).
             return RtsOrderQueueSpaceLabel(g_OrigSpaceLocalize(section, key));
@@ -1455,6 +1451,7 @@ namespace BZROpenShim::Hooks
         // CommandMenuRowAnchors rows: 11 ALT, 12 TAB ({x, y} ints).
         constexpr size_t kAltAnchorOffset = 11 * 8;
         constexpr size_t kTabAnchorOffset = 12 * 8;
+        constexpr size_t kSpaceAnchorOffset = 10 * 8; // 1.1.0.249: SPACE row (above ALT)
         // CommandMenuRowRects row 12 .right ({left, top, right, bottom}).
         constexpr size_t kTabRectRightOffset = 12 * 16 + 8;
         // CommandUI bounds {left, top, right, bottom} (FUN_0049f9e0.c line 101).
@@ -1536,6 +1533,8 @@ namespace BZROpenShim::Hooks
             int tabX = 0;
             int tabY = 0;
             int altY = 0;
+            int spaceX = 0;
+            int spaceY = 0;
             int inset = 0;
             int rowRight = 0;
             int boundsTop = 0;
@@ -1558,6 +1557,8 @@ namespace BZROpenShim::Hooks
                 in.tabX = *reinterpret_cast<const int*>(g_PanelAnchorsAddr + kTabAnchorOffset);
                 in.tabY = *reinterpret_cast<const int*>(g_PanelAnchorsAddr + kTabAnchorOffset + 4);
                 in.altY = *reinterpret_cast<const int*>(g_PanelAnchorsAddr + kAltAnchorOffset + 4);
+                in.spaceX = *reinterpret_cast<const int*>(g_PanelAnchorsAddr + kSpaceAnchorOffset);
+                in.spaceY = *reinterpret_cast<const int*>(g_PanelAnchorsAddr + kSpaceAnchorOffset + 4);
                 in.inset = *reinterpret_cast<const int*>(g_PanelKeyInsetAddr);
                 in.rowRight = *reinterpret_cast<const int*>(g_PanelRowRectsAddr + kTabRectRightOffset);
                 in.boundsTop = *reinterpret_cast<const int*>(g_PanelBoundsAddr + kBoundsTopOffset);
@@ -2007,6 +2008,56 @@ namespace BZROpenShim::Hooks
             if (!DrawPanelRowSeh(in, capSpec, capWidthPx, placed.labelX, placed.rowY, sx, sy,
                                  Policy::PanelRowLabel(armed)))
                 PanelRowFault();
+
+            // 1.1.0.249: queue cancel row on the SPACE line - the row above the
+            // SHIFT V CLEAR row: [Shift] [Space] Cancel, right-aligned to the
+            // Rally column. Shown whenever a deployed own producer is selected
+            // (the queue module's SpaceLabelState is 1 or 2 then).
+            if (RtsBuildQueueSpaceLabelState() != 0)
+            {
+                KeyCapSpec qSpace, qShift;
+                qSpace.valid = true;
+                std::memcpy(qSpace.name, "Space", 6);
+                qSpace.nameLen = 5;
+                qSpace.atlasW = g_KeyZeroW > 0 ? g_KeyZeroW : capSpec.atlasW;
+                qSpace.atlasH = g_KeyZeroW > 0 ? g_KeyZeroH : capSpec.atlasH;
+                qShift = qSpace;
+                std::memcpy(qShift.name, "Shift", 6);
+                qShift.nameLen = 5;
+                float spaceTW = 0.0f, shiftTW = 0.0f, cancelW = 0.0f, th = 0.0f;
+                bool okMeas = false;
+                __try
+                {
+                    const auto meas = reinterpret_cast<FnTextMeasure>(g_PanelTextMeasureAddr);
+                    th = 0.0f;
+                    meas(in.font, qSpace.name, &spaceTW, &th);
+                    th = 0.0f;
+                    meas(in.font, qShift.name, &shiftTW, &th);
+                    th = 0.0f;
+                    meas(in.font, "Cancel", &cancelW, &th);
+                    okMeas = true;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    PanelRowFault();
+                    okMeas = false;
+                }
+                if (okMeas && spaceTW > 0.0f && shiftTW > 0.0f && cancelW > 0.0f)
+                {
+                    const int qSpaceW = Policy::KeyCapWidthPx(qSpace.atlasW, sx, qSpace.nameLen, spaceTW);
+                    const int qShiftW = Policy::KeyCapWidthPx(qShift.atlasW, sx, qShift.nameLen, shiftTW);
+                    const int columnRight = placed.labelX + static_cast<int>(layout.labelW);
+                    const int qLabelX = columnRight - static_cast<int>(cancelW);
+                    const int qGroupLeft = qLabelX - in.inset - qSpaceW - in.inset - qShiftW;
+                    if (qSpaceW > 0 && qShiftW > 0 && qGroupLeft > in.spaceX - in.inset &&
+                        (in.viewportW <= 0 || qLabelX + static_cast<int>(cancelW) <= in.viewportW))
+                    {
+                        if (!DrawPanelRowSeh(in, qSpace, qSpaceW, qLabelX, in.spaceY, sx, sy, "Cancel", &qShift,
+                                             qShiftW, qSpaceW))
+                            PanelRowFault();
+                    }
+                }
+            }
             if (armed || !SelectedProducerHasRally())
                 return;
 
