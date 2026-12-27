@@ -1382,30 +1382,9 @@ namespace BZROpenShim::Hooks
         {
             if (Policy::SpaceRowLabelOverride(ArmedAndMatching(), key))
                 return Policy::kSpaceRowArmedLabel;
-            // 1.1.0.242: queue mode label, on the SPACE row of the command panel
-            // (the row above the "SHIFT V CLEAR" row; the user: "put it above shift
-            // V clear"). With a deployed Recycler/Factory of ours selected that row
-            // reads "No Action" in stock grey (or "Go To"): it becomes "Activate
-            // Queue", and while the queue mode is on (Shift+Q) the row turns white.
-            if (key && (std::strcmp(key, "Go To") == 0 || std::strcmp(key, "No Action") == 0))
-            {
-                const int q = RtsBuildQueueSpaceLabelState();
-                if (q != 0)
-                {
-                    if (q == 2 && g_ControlPanelAddr != 0 && g_PanelColourAddr != 0)
-                    {
-                        __try
-                        {
-                            *reinterpret_cast<uint32_t*>(g_ControlPanelAddr + 0x1128) =
-                                *reinterpret_cast<const uint32_t*>(g_PanelColourAddr);
-                        }
-                        __except (EXCEPTION_EXECUTE_HANDLER)
-                        {
-                        }
-                    }
-                    return "Activate Queue";
-                }
-            }
+            // 1.1.0.247: the SPACE row stays stock ('No Action' / 'Go To' / 'Rally')
+            // - the 'Activate Queue' label override is gone (user: change the text back
+            // to 'No Action' like it was originally); the queue mode is Shift+Q only.
             // Queued-orders label chains here (RtsOrderQueue: "Queue <label>"
             // while Shift is held).
             return RtsOrderQueueSpaceLabel(g_OrigSpaceLocalize(section, key));
