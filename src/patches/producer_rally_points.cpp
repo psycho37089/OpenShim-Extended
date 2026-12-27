@@ -2046,9 +2046,11 @@ namespace BZROpenShim::Hooks
                 {
                     const int qSpaceW = Policy::KeyCapWidthPx(qSpace.atlasW, sx, qSpace.nameLen, spaceTW);
                     const int qShiftW = Policy::KeyCapWidthPx(qShift.atlasW, sx, qShift.nameLen, shiftTW);
-                    const int columnRight = placed.labelX + static_cast<int>(layout.labelW);
-                    // 1.1.0.250: nudged right by one inset (user: move it a bit to the right).
-                    const int qLabelX = columnRight - static_cast<int>(cancelW) + in.inset;
+                    // 1.1.0.251: right-aligned to the panel's row right edge instead of
+                    // the Rally column - the group overlapped the stock 'No Action'
+                    // text on the SPACE row (screenshot 18:59).
+                    const int rightEdge = in.rowRight - 3 * in.inset;
+                    const int qLabelX = rightEdge - static_cast<int>(cancelW);
                     const int qGroupLeft = qLabelX - in.inset - qSpaceW - in.inset - qShiftW;
                     if (qSpaceW > 0 && qShiftW > 0 && qGroupLeft > in.spaceX - in.inset &&
                         (in.viewportW <= 0 || qLabelX + static_cast<int>(cancelW) <= in.viewportW))
