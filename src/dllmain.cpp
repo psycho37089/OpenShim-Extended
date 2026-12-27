@@ -82,6 +82,14 @@ namespace BZROpenShim
     static unsigned __stdcall LoaderThreadProc(void*)
     {
         LogShimA(LogLevel::Info, "dllmain", "Loader thread started");
+        // 1.1.0.259: rename the DXVK pair into place before anything in the
+        // process can load dxgi.dll (Renderer = Vulkan). The plugin's
+        // borderless install loads dxgi.dll itself; if the DXVK pair is still
+        // parked as *.dxvk-off at that moment Windows binds system32's
+        // dxgi.dll and the DXVK d3d11.dll then fails CreateSwapChain with
+        // E_NOINTERFACE (0x80004002) - the first launch after picking Vulkan
+        // in the menu died that way (live 1.1.0.258).
+        BZROpenShim::RenderProfiles::PrimeDxvkFilesFromUserConfig();
         if (!InitializeBZLoader())
         {
             LogShimA(LogLevel::Warn, "dllmain",

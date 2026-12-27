@@ -1073,6 +1073,25 @@ namespace BZROpenShim::RenderProfiles
         ReleaseSRWLockShared(&s_stateLock);
     }
 
+    // 1.1.0.259: the DXVK pair must already be in place before the borderless
+    // / flip-model installers load dxgi.dll themselves. Live 1.1.0.258: with
+    // the pair parked (*.dxvk-off) and [Graphics] Renderer = Vulkan, the
+    // borderless install did LoadLibrary("dxgi.dll") at .234 s - 300 ms
+    // before the ConfigFile::load seam renamed the DXVK pair in at .549 s -
+    // so system32's dxgi.dll was bound for the whole process. DXVK's d3d11
+    // created its device (its log exists) but the swap chain went through the
+    // system dxgi factory: "windowed swap chain refused (0x80004002)" and
+    // Ogre "Unable to create swap chain" (E_NOINTERFACE). No DXVK dxgi.log
+    // was written that boot at all. Reconciling the files here, before any
+    // dxgi load, makes the first launch after picking Vulkan in the menu
+    // work like an already-active (hand installed) pair always did.
+    void PrimeDxvkFilesFromUserConfig()
+    {
+        AcquireSRWLockExclusive(&s_stateLock);
+        LoadConfigLocked();
+        ReleaseSRWLockExclusive(&s_stateLock);
+    }
+
     void ClearPendingMarkerFromRuntime()
     {
         ClearPendingMarker();

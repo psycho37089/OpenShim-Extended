@@ -36,6 +36,13 @@ namespace BZROpenShim::RenderProfiles
     // nothing is hooked and backend selection is pure stock behavior.
     bool InstallStartupBackendSeam();
 
+    // 1.1.0.259: read [Graphics] Renderer and reconcile the DXVK pair
+    // (*.dxvk-off <-> active) right now. Call before any stage that can load
+    // dxgi.dll: if system32's dxgi binds first (DXVK pair still parked at
+    // that moment) the DXVK d3d11.dll pairs with the system dxgi and
+    // CreateSwapChain fails with E_NOINTERFACE (0x80004002).
+    void PrimeDxvkFilesFromUserConfig();
+
     // Loads [Graphics] Renderer/RenderProfile from openshim.ini, starts backend
     // observation, evaluates the resolver, installs the viewport scheme-policy
     // takeover when the supported build is present, and validates the deployed
