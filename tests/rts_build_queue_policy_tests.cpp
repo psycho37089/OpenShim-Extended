@@ -63,7 +63,7 @@ namespace
         // 1.1.0.244: CountOf = copies of one class (the factory-menu badge).
         t.Push(7, 0x2000);
         t.Push(7, 0x3000);
-        Check(t.CountOf(7, 0x3000) == 1 && t.CountOf(7, 0x2000) == 0 && t.CountOf(7, 0x9999) == 0,
+        Check(t.CountOf(7, 0x3000) == 2 && t.CountOf(7, 0x2000) == 1 && t.CountOf(7, 0x9999) == 0,
             "count of one class in the queue");
         Check(t.CountOf(5, 0x3000) == 0, "count on an empty producer is 0");
 

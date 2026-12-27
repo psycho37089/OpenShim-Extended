@@ -32,6 +32,7 @@
 #include "shim_log.h"
 #include "file_io_hooks.h"
 #include "autosave.h"
+#include "cpu_affinity.h"
 #include "dx11_colorspace_diagnostic.h"
 #include "d3d11_device_loss_recovery.h"
 #include "d3d11_fullscreen_toggle.h"
@@ -706,6 +707,10 @@ extern "C" BZLOADER_API int32_t BZLOADER_CALL BZPlugin_Load(const BZHostApi* hos
                               BZROpenShim::GetOpenShimBuildVersionTag(),
                               modulePath[0] ? modulePath : "<unknown>");
     }
+
+    // [Performance] CpuAffinity (default auto): pin this process to one
+    // physical CPU core before the game creates its threads (1.1.0.253).
+    BZROpenShim::ApplyCpuAffinityAtStartup();
 
     // Create the worker before anything is installed into winmm.dll, but do
     // not let it run yet. The provider tables below hand winmm.dll function

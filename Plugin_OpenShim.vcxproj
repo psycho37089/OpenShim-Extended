@@ -213,6 +213,7 @@
     <ClCompile Include="src\patches\rts_range_labels.cpp" />
     <ClCompile Include="src\patches\rts_placement.cpp" />
     <ClCompile Include="src\patches\rts_build_queue.cpp" />
+    <ClCompile Include="src\patches\cpu_affinity.cpp" />
     <ClCompile Include="src\patches\unit_loadouts.cpp" />
     <ClCompile Include="src\patches\rts_order_queue.cpp" />
     <ClCompile Include="src\patches\modern_rts_ai.cpp" />
