@@ -14,7 +14,7 @@ namespace BZROpenShim
     namespace RtsBuildQueuePolicy
     {
         // ---- Caps and timing ---------------------------------------------------
-        constexpr int kMaxEntries = 10;            // queued items per producer
+        constexpr int kMaxEntries = 40;            // queued items per producer (1.1.0.248: was 10)
         constexpr int kMaxProducers = 16;          // producers with a queue at once
         constexpr uint64_t kDrainIntervalMs = 250; // 4 Hz drain
         constexpr uint64_t kIssueGapMs = 500;      // between two issues for one producer

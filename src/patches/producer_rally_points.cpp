@@ -1383,8 +1383,12 @@ namespace BZROpenShim::Hooks
             if (Policy::SpaceRowLabelOverride(ArmedAndMatching(), key))
                 return Policy::kSpaceRowArmedLabel;
             // 1.1.0.247: the SPACE row stays stock ('No Action' / 'Go To' / 'Rally')
-            // - the 'Activate Queue' label override is gone (user: change the text back
-            // to 'No Action' like it was originally); the queue mode is Shift+Q only.
+            // - the 'Activate Queue' label override is gone; the queue mode is Shift+Q.
+            // 1.1.0.248: while the queue mode is ON the SPACE row (the row above the
+            // SHIFT V CLEAR row) shows the cancel hint 'Shift+Space Cancel'.
+            if (key && (std::strcmp(key, "Go To") == 0 || std::strcmp(key, "No Action") == 0) &&
+                RtsBuildQueueSpaceLabelState() == 2)
+                return "Shift+Space Cancel";
             // Queued-orders label chains here (RtsOrderQueue: "Queue <label>"
             // while Shift is held).
             return RtsOrderQueueSpaceLabel(g_OrigSpaceLocalize(section, key));
