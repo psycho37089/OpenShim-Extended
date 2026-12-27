@@ -44,12 +44,18 @@ namespace BZROpenShim
                     reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(buffer), &bytes))
                 return 0;
             size_t count = 0;
+            // 1.1.0.254: the walk bounds by the two DWORD header (Relationship +
+            // Size), not sizeof(SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX) - that
+            // struct's union is larger than a RelationProcessorCore record (48 B
+            // on x86), so the old bound dropped the last physical core (live
+            // 1.1.0.253 logged '15 physical cores' on a 16-core CPU and picked
+            // CPU 28 instead of 30).
             DWORD offset = 0;
-            while (offset + sizeof(SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX) <= bytes)
+            while (offset + 8 <= bytes)
             {
                 auto* entry =
                     reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(buffer + offset);
-                if (entry->Size == 0)
+                if (entry->Size < 8 || offset + entry->Size > bytes)
                     break;
                 if (entry->Relationship == RelationProcessorCore && count < cap)
                 {
