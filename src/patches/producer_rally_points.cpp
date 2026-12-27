@@ -58,6 +58,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -2294,7 +2295,102 @@ namespace BZROpenShim::Hooks
     {
         uint32_t handle;
         float pos[3];
+        // 1.1.0.235: v2 rows also carry the producer's odf and its own world
+        // position. The object handle is NOT stable across a load: live
+        // 1.1.0.234 session - sidecar rows F1A000FE / F1D00109 (recycler and
+        // factory of the 15:51 save) vs the loaded game1.sav world
+        // F6E000FE / F6500109: same low 16 bits, new high bits, so
+        // SafeGetObj(handle) found nothing ('restored 0 of 2', waited 20 s).
+        char odf[16];
+        float producerPos[3];
+        bool hasProducer;
     };
+
+    uintptr_t g_RallyObjectListGlobal = 0;
+
+    size_t RallySnapshotObjects(void** out, size_t capacity)
+    {
+        if (!g_RallyObjectListGlobal)
+            g_RallyObjectListGlobal = HookEngine::ResolveNamedAddress("GameObject::objectList");
+        if (!g_RallyObjectListGlobal || !out || capacity == 0)
+            return 0;
+        size_t count = 0;
+        __try
+        {
+            const uint8_t* vec = *reinterpret_cast<uint8_t* const*>(g_RallyObjectListGlobal);
+            if (!vec)
+                return 0;
+            void* const* first = *reinterpret_cast<void* const* const*>(vec);
+            void* const* last = *reinterpret_cast<void* const* const*>(vec + 4);
+            if (!first || last < first)
+                return 0;
+            const size_t available = static_cast<size_t>(last - first);
+            if (available > capacity)
+                return 0;
+            for (size_t i = 0; i < available; ++i)
+                if (first[i])
+                    out[count++] = first[i];
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            return 0;
+        }
+        return count;
+    }
+
+    // 1.1.0.235: the sidecar's handle may not resolve after a load (the
+    // handle's high bits change). Find the producer the row was saved from by
+    // odf + saved world position (buildings do not move), then by the low 16
+    // handle bits ("slot") + odf.
+    void* FindProducerForSidecarRow(const RallySidecarRow& r)
+    {
+        constexpr size_t kMaxObjects = 8192;
+        static void* objects[kMaxObjects];
+        const size_t n = RallySnapshotObjects(objects, kMaxObjects);
+        if (n == 0)
+            return nullptr;
+        constexpr float kNear = 8.0f;
+        void* bestNear = nullptr;
+        float bestNearD2 = kNear * kNear;
+        void* bestSlot = nullptr;
+        int slotMatches = 0;
+        for (size_t i = 0; i < n; ++i)
+        {
+            void* const obj = objects[i];
+            if (!obj || !IsHookedProducer(obj))
+                continue;
+            char odf[16] = {};
+            const bool haveOdf = TryGetCraftOdfName(obj, odf, sizeof(odf)) && odf[0];
+            if (r.hasProducer)
+            {
+                if (!haveOdf || _stricmp(odf, r.odf) != 0)
+                    continue;
+                float p[3] = {};
+                if (ReadVector(reinterpret_cast<uintptr_t>(obj) + 0x108, p))
+                {
+                    const float dx = p[0] - r.producerPos[0];
+                    const float dz = p[2] - r.producerPos[2];
+                    const float d2 = dx * dx + dz * dz;
+                    if (d2 < bestNearD2)
+                    {
+                        bestNear = obj;
+                        bestNearD2 = d2;
+                    }
+                }
+            }
+            if ((SafeGetHandle(obj) & 0xFFFFu) == (r.handle & 0xFFFFu))
+            {
+                ++slotMatches;
+                if (bestSlot == nullptr)
+                    bestSlot = obj;
+            }
+        }
+        if (bestNear != nullptr)
+            return bestNear;
+        // v1 rows carry no odf/position: accept the slot match only when it is
+        // unambiguous among the hooked producers.
+        return slotMatches == 1 ? bestSlot : nullptr;
+    }
 
     std::mutex g_RallySidecarLock;
     std::string g_RallyRestorePath;
@@ -2351,6 +2447,20 @@ namespace BZROpenShim::Hooks
                 row.pos[0] = e.pos[0];
                 row.pos[1] = e.pos[1];
                 row.pos[2] = e.pos[2];
+                if (e.producer != 0)
+                {
+                    char odf[16] = {};
+                    float p[3] = {};
+                    if (TryGetCraftOdfName(reinterpret_cast<void*>(e.producer), odf, sizeof(odf)) && odf[0] &&
+                        ReadVector(e.producer + 0x108, p))
+                    {
+                        std::strncpy(row.odf, odf, sizeof(row.odf) - 1);
+                        row.producerPos[0] = p[0];
+                        row.producerPos[1] = p[1];
+                        row.producerPos[2] = p[2];
+                        row.hasProducer = true;
+                    }
+                }
                 rows.push_back(row);
             }
         }
@@ -2369,13 +2479,19 @@ namespace BZROpenShim::Hooks
             Log(L"[RALLY] could not write sidecar %hs; this save keeps no rally points\n", sidecarPath.c_str());
             return;
         }
-        out << "OPENSHIM-RALLY v1\n";
-        char line[160];
+        out << "OPENSHIM-RALLY v2\n";
+        char line[224];
         for (const RallySidecarRow& r : rows)
         {
-            _snprintf_s(line, _TRUNCATE, "%08lX %g %g %g\n", static_cast<unsigned long>(r.handle),
-                        static_cast<double>(r.pos[0]), static_cast<double>(r.pos[1]),
-                        static_cast<double>(r.pos[2]));
+            if (r.hasProducer)
+                _snprintf_s(line, _TRUNCATE, "%08lX %g %g %g %s %g %g %g\n", static_cast<unsigned long>(r.handle),
+                            static_cast<double>(r.pos[0]), static_cast<double>(r.pos[1]),
+                            static_cast<double>(r.pos[2]), r.odf, static_cast<double>(r.producerPos[0]),
+                            static_cast<double>(r.producerPos[1]), static_cast<double>(r.producerPos[2]));
+            else
+                _snprintf_s(line, _TRUNCATE, "%08lX %g %g %g\n", static_cast<unsigned long>(r.handle),
+                            static_cast<double>(r.pos[0]), static_cast<double>(r.pos[1]),
+                            static_cast<double>(r.pos[2]));
             out << line;
         }
         out.close();
@@ -2464,16 +2580,47 @@ namespace BZROpenShim::Hooks
                             break; // not our file
                         continue;
                     }
-                    unsigned handle = 0;
-                    double x = 0.0, y = 0.0, z = 0.0;
-                    if (sscanf_s(line.c_str(), "%x %lf %lf %lf", &handle, &x, &y, &z) == 4 &&
-                        handle != 0)
+                    const char* s = line.c_str();
+                    char* end = nullptr;
+                    const unsigned long handle = std::strtoul(s, &end, 16);
+                    if (handle != 0 && end != s)
                     {
                         RallySidecarRow row = {};
                         row.handle = static_cast<uint32_t>(handle);
-                        row.pos[0] = static_cast<float>(x);
-                        row.pos[1] = static_cast<float>(y);
-                        row.pos[2] = static_cast<float>(z);
+                        row.pos[0] = static_cast<float>(std::strtod(end, &end));
+                        row.pos[1] = static_cast<float>(std::strtod(end, &end));
+                        row.pos[2] = static_cast<float>(std::strtod(end, &end));
+                        // 1.1.0.235: v2 tail: "<odf> <producer x> <producer y> <producer z>"
+                        while (*end == ' ' || *end == '\t')
+                            ++end;
+                        if (*end != '\0')
+                        {
+                            char odf[16] = {};
+                            size_t k = 0;
+                            while (*end != '\0' && *end != ' ' && *end != '\t' && *end != '\r' && k + 1 < sizeof(odf))
+                                odf[k++] = *end++;
+                            char* after = nullptr;
+                            const double px = std::strtod(end, &after);
+                            double py = 0.0, pz = 0.0;
+                            if (after != end)
+                            {
+                                end = after;
+                                py = std::strtod(end, &after);
+                                if (after != end)
+                                {
+                                    end = after;
+                                    pz = std::strtod(end, &after);
+                                }
+                            }
+                            if (odf[0] != '\0' && after != nullptr && after != end)
+                            {
+                                std::strncpy(row.odf, odf, sizeof(row.odf) - 1);
+                                row.producerPos[0] = static_cast<float>(px);
+                                row.producerPos[1] = static_cast<float>(py);
+                                row.producerPos[2] = static_cast<float>(pz);
+                                row.hasProducer = true;
+                            }
+                        }
                         rows.push_back(row);
                     }
                 }
@@ -2496,7 +2643,15 @@ namespace BZROpenShim::Hooks
         int present = 0;
         for (const RallySidecarRow& r : rows)
         {
-            void* const obj = SafeGetObj(r.handle);
+            void* obj = SafeGetObj(r.handle);
+            if (!obj || !IsHookedProducer(obj))
+            {
+                // 1.1.0.235: the handle's high bits change across a load.
+                obj = FindProducerForSidecarRow(r);
+                if (obj != nullptr)
+                    Log(L"[RALLY] sidecar handle 0x%08X not in the loaded world; re-matched %hs by odf+position as 0x%08X\n",
+                        r.handle, r.odf, SafeGetHandle(obj));
+            }
             if (!obj || !IsHookedProducer(obj))
                 continue;
             ++present;
