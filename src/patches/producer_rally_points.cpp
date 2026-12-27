@@ -673,11 +673,10 @@ namespace BZROpenShim::Hooks
             // 1.1.0.236: SPACE with an own Recycler / Factory selected toggles the
             // queue mode (RtsBuildQueue); handled keys are swallowed so the
             // stock SPACE reticle command does not run for that selection.
-            // 1.1.0.239: never while rally set mode is armed - there SPACE is the
-            // rally confirm (live 1.1.0.237: V armed, SPACE toggled the queue mode
-            // instead of placing the rally).
-            if (msg == Policy::kWmKeyDown && w == VK_SPACE && (static_cast<uint32_t>(l) & 0x40000000u) == 0 &&
-                (GetKeyState(VK_SHIFT) & 0x8000) == 0 && (GetKeyState(VK_CONTROL) & 0x8000) == 0 &&
+            // 1.1.0.241: Shift+Q toggles the build-queue mode (SPACE was the key
+            // in 1.1.0.236-240, but SPACE is the stock Go To / the rally confirm).
+            if (msg == Policy::kWmKeyDown && w == 'Q' && (static_cast<uint32_t>(l) & 0x40000000u) == 0 &&
+                (GetKeyState(VK_SHIFT) & 0x8000) != 0 && (GetKeyState(VK_CONTROL) & 0x8000) == 0 &&
                 (GetKeyState(VK_MENU) & 0x8000) == 0 && !g_Armed.load(std::memory_order_acquire) &&
                 RtsBuildQueueToggleModeSelection())
                 return 0;
@@ -1370,18 +1369,38 @@ namespace BZROpenShim::Hooks
 
         using FnLocalize = const char*(__cdecl*)(const char* section, const char* key);
         FnLocalize g_OrigSpaceLocalize = nullptr;
+        extern uint32_t g_PanelColourAddr; // HudColorWhite, bound below with the panel rows
 
         const char* __cdecl SpaceRowLocalize(const char* section, const char* key)
         {
             if (Policy::SpaceRowLabelOverride(ArmedAndMatching(), key))
                 return Policy::kSpaceRowArmedLabel;
-            // 1.1.0.236: queue mode (SPACE) - while an own Recycler / Factory is
-            // selected the SPACE row reads "Activate Queue" (RtsBuildQueue
-            // option); SPACE toggles it. Rally keeps priority.
-            if (key && std::strcmp(key, "Go To") == 0 && RtsBuildQueueSpaceLabelState() != 0)
-                return "Activate Queue";
-            // Otherwise the queued-orders label chains here (RtsOrderQueue:
-            // "Queue <label>" while Shift is held).
+            // 1.1.0.242: queue mode label, on the SPACE row of the command panel
+            // (the row above the "SHIFT V CLEAR" row; the user: "put it above shift
+            // V clear"). With a deployed Recycler/Factory of ours selected that row
+            // reads "No Action" in stock grey (or "Go To"): it becomes "Activate
+            // Queue", and while the queue mode is on (Shift+Q) the row turns white.
+            if (key && (std::strcmp(key, "Go To") == 0 || std::strcmp(key, "No Action") == 0))
+            {
+                const int q = RtsBuildQueueSpaceLabelState();
+                if (q != 0)
+                {
+                    if (q == 2 && g_ControlPanelAddr != 0 && g_PanelColourAddr != 0)
+                    {
+                        __try
+                        {
+                            *reinterpret_cast<uint32_t*>(g_ControlPanelAddr + 0x1128) =
+                                *reinterpret_cast<const uint32_t*>(g_PanelColourAddr);
+                        }
+                        __except (EXCEPTION_EXECUTE_HANDLER)
+                        {
+                        }
+                    }
+                    return "Activate Queue";
+                }
+            }
+            // Queued-orders label chains here (RtsOrderQueue: "Queue <label>"
+            // while Shift is held).
             return RtsOrderQueueSpaceLabel(g_OrigSpaceLocalize(section, key));
         }
 
@@ -2670,6 +2689,8 @@ namespace BZROpenShim::Hooks
             }
             if (std::filesystem::exists(sidecarPath))
                 Log(L"[RALLY] sidecar %hs has no rallies; nothing to restore\n", sidecarPath.c_str());
+            else
+                Log(L"[RALLY] no rally sidecar beside %hs; this save holds no rallies\n", path.c_str());
             return;
         }
         int applied = 0;
