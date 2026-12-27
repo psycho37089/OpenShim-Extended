@@ -673,9 +673,13 @@ namespace BZROpenShim::Hooks
             // 1.1.0.236: SPACE with an own Recycler / Factory selected toggles the
             // queue mode (RtsBuildQueue); handled keys are swallowed so the
             // stock SPACE reticle command does not run for that selection.
+            // 1.1.0.239: never while rally set mode is armed - there SPACE is the
+            // rally confirm (live 1.1.0.237: V armed, SPACE toggled the queue mode
+            // instead of placing the rally).
             if (msg == Policy::kWmKeyDown && w == VK_SPACE && (static_cast<uint32_t>(l) & 0x40000000u) == 0 &&
                 (GetKeyState(VK_SHIFT) & 0x8000) == 0 && (GetKeyState(VK_CONTROL) & 0x8000) == 0 &&
-                (GetKeyState(VK_MENU) & 0x8000) == 0 && RtsBuildQueueToggleModeSelection())
+                (GetKeyState(VK_MENU) & 0x8000) == 0 && !g_Armed.load(std::memory_order_acquire) &&
+                RtsBuildQueueToggleModeSelection())
                 return 0;
             const Policy::RallyKey bound = CurrentRallyKey();
             if ((msg == Policy::kWmKeyDown || msg == Policy::kWmKeyUp) && w == bound.vk &&
@@ -2419,6 +2423,13 @@ namespace BZROpenShim::Hooks
     ULONGLONG g_RallyRestoredAtMs = 0;
     bool g_RallyRestoreKeep = false;
     int g_RallyReapplyCount = 0;
+    // 1.1.0.238: the world's user object at the moment the load was noted; a
+    // load done from inside a mission can finish between two ticks, so the
+    // non-interactive gap is not always seen (live 1.1.0.237: 'load noted
+    // game1.sav' at 00:55:25.56, mission up 1.4 s later, no 'restored' line at
+    // all - WorldInteractive() never read false). A changed user object (or
+    // 3 s of live world) counts as the gap.
+    uintptr_t g_RallyRestoreWorldAtNote = 0;
 
     bool RallySidecarEnabled()
     {
@@ -2535,6 +2546,8 @@ namespace BZROpenShim::Hooks
         g_RallyRestoreWaitStart = 0;
         g_RallyRestoreKeep = false;
         g_RallyReapplyCount = 0;
+        g_RallyRestoreWorldAtNote =
+            WorldInteractive() ? reinterpret_cast<uintptr_t>(UserObject()) : 0;
         Log(L"[RALLY] load noted (%hs); rally sidecar will be restored\n", savePath);
     }
 
@@ -2543,15 +2556,23 @@ namespace BZROpenShim::Hooks
         std::string path;
         bool sawGap = false;
         ULONGLONG notedMs = 0;
+        const bool live = g_Active.load(std::memory_order_acquire) && WorldInteractive();
         {
             std::lock_guard<std::mutex> lock(g_RallySidecarLock);
             if (g_RallyRestorePath.empty())
                 return;
+            if (live && !g_RallyRestoreSawGap && GetTickCount64() - g_RallyRestoreSince > 300)
+            {
+                const uintptr_t worldNow = reinterpret_cast<uintptr_t>(UserObject());
+                const bool worldChanged = g_RallyRestoreWorldAtNote != 0 && worldNow != 0 &&
+                                          worldNow != g_RallyRestoreWorldAtNote;
+                if (worldChanged || GetTickCount64() - g_RallyRestoreSince > 3000)
+                    g_RallyRestoreSawGap = true;
+            }
             path = g_RallyRestorePath;
             sawGap = g_RallyRestoreSawGap;
             notedMs = g_RallyRestoreSince;
         }
-        const bool live = g_Active.load(std::memory_order_acquire) && WorldInteractive();
         if (!live)
         {
             // The old world going away (mission left / loading screen).
