@@ -12,9 +12,10 @@ namespace
     void ParseTests()
     {
         unsigned cpu = 99;
-        Check(ParseMode(nullptr, 16, cpu) == Mode::Auto && cpu == 0, "absent text: auto");
-        Check(ParseMode("", 16, cpu) == Mode::Auto, "empty text: auto");
+        Check(ParseMode(nullptr, 16, cpu) == Mode::Off && cpu == 0, "absent text: off (opt-in)");
+        Check(ParseMode("", 16, cpu) == Mode::Off, "empty text: off");
         Check(ParseMode("auto", 16, cpu) == Mode::Auto, "auto word");
+        Check(ParseMode("on", 16, cpu) == Mode::Auto, "on word");
         Check(ParseMode("  AUTO  ", 16, cpu) == Mode::Auto, "auto word, padded, case-insensitive");
         Check(ParseMode("off", 16, cpu) == Mode::Off, "off");
         Check(ParseMode("none", 16, cpu) == Mode::Off, "none");
@@ -67,7 +68,9 @@ namespace
     {
         const Core cores[] = {{0x03, 1}, {0x0C, 1}, {0x30, 0}};
         Plan p = BuildPlan(nullptr, cores, 3, 8);
-        Check(p.ok && p.mode == Mode::Auto && p.mask == 0x0C, "absent option: auto plan");
+        Check(!p.ok && p.mode == Mode::Off && p.mask == 0, "absent option: off, nothing pinned");
+        p = BuildPlan("auto", cores, 3, 8);
+        Check(p.ok && p.mode == Mode::Auto && p.mask == 0x0C, "auto option: auto plan");
 
         p = BuildPlan("off", cores, 3, 8);
         Check(!p.ok && p.mode == Mode::Off && p.mask == 0, "off: no mask");

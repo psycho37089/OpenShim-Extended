@@ -42,6 +42,9 @@ static const char* const kShimSettingsBuildValues[] = { "Build", "Building..." }
 // Non-destructive action that leaves the screen: index 1 is never shown.
 static const char* const kShimSettingsRunValues[] = { "Run", "Starting..." };
 static const char* const kShimSettingsOnOffLabels[] = { "On", "Off" };
+// 1.1.0.258: opt-in CPU core pin ([Performance] CpuAffinity, cpu_affinity.cpp).
+static const char* const kShimSettingsCpuAffinityValues[] = { "off", "auto" };
+static const char* const kShimSettingsCpuAffinityLabels[] = { "Off", "On (one core)" };
 // For keys that DISABLE a feature when 1: On writes 0.
 static const char* const kShimSettingsInvertedOnOffValues[] = { "0", "1" };
 static const char* const kShimSettingsLegacyTankAiValues[] = { "0", "1", "2" };
@@ -1553,6 +1556,12 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "Pack the logs, settings and newest crash dump into one zip in the logs folder. They "
       "can hold player names and addresses, so send it privately. Built in the background; "
       "named here when ready." },
+    { "CPU Affinity", "Performance", "CpuAffinity", nullptr, 0,
+      kShimSettingsCpuAffinityValues, kShimSettingsCpuAffinityLabels, 2, 0,
+      ShimSettingApplyGroup::RestartRequired,
+      "Pin the game process to one physical CPU core at launch (the fastest core class, not CPU 0). "
+      "Can steady frame pacing in huge battles on some systems; on others it makes menus lag. "
+      "Off leaves Windows to schedule the game. Restart required." },
     // Action row: launches the benchmark map. Same null section/key contract.
     { "Run Benchmark", nullptr, nullptr, nullptr, 0,
       kShimSettingsRunValues, kShimSettingsRunValues, 2, 0,
@@ -1632,6 +1641,7 @@ static const ShimSettingStockValue kShimSettingsStockValues[] =
     { "LobbyReadouts", "0" }, { "BlockFreeCamInMultiplayer", "0" }, { "PreLobby", "0" },
     { "SkipRebellionLauncher", "0" }, { "FogDistanceCull", "0" }, { "AnimationRateLod", "0" },
     { "HalfRateFarShadows", "0" }, { "SkipDebrisShadows", "0" }, { "SkipNonEmissiveGlow", "0" },
+    { "CpuAffinity", "off" },
 };
 
 // Rows Reset to Stock leaves alone:

@@ -8,8 +8,9 @@
 // between cores / SMT siblings, and away from logical CPU 0 (interrupts).
 // Auto picks the highest-efficiency-class core that does not hold CPU 0, so a
 // hybrid Intel part lands on a P-core and an all-same AMD part on the last
-// core. Kill switches: [Performance] CpuAffinity = off, or the environment
-// flag OPENSHIM_DISABLE_CPU_AFFINITY.
+// core. 1.1.0.258: opt-in - absent key = off (Options > OpenShim > Experimental
+// & Diagnostics > CPU Affinity); kill switches: [Performance] CpuAffinity = off,
+// or the environment flag OPENSHIM_DISABLE_CPU_AFFINITY.
 
 #include "cpu_affinity.h"
 

@@ -11,9 +11,11 @@
 // performance and less efficiency", i.e. P-cores.
 //
 // Text values ([Performance] CpuAffinity in openshim.ini):
-//   (absent) / "auto"  -> Auto: one fastest-class physical core; the last such
+//   (absent) / "off" / "none" -> Off: DEFAULT, leave the process affinity
+//                         alone (1.1.0.258: opt-in - the pin made shell/menu
+//                         transitions lag on the 16-core Ryzen dev box)
+//   "auto" / "on"       -> Auto: one fastest-class physical core; the last such
 //                         core not holding logical CPU 0 when one exists
-//   "off" / "none"     -> Off: leave the process affinity alone
 //   "N" (N >= 1)       -> Explicit: single logical CPU N (< logicalCount)
 // Anything else (including "0") reads as Off: unrecognised text never pins.
 
@@ -57,7 +59,7 @@ namespace BZROpenShim
         {
             cpuOut = 0;
             if (!text)
-                return Mode::Auto;
+                return Mode::Off; // 1.1.0.258: absent key = off (opt-in row)
             while (*text == ' ' || *text == '\t')
                 ++text;
             char buf[32] = {};
@@ -68,9 +70,10 @@ namespace BZROpenShim
                 ++n;
             }
             buf[n] = '\0';
-            if (buf[0] == '\0' || std::strcmp(buf, "auto") == 0)
+            if (std::strcmp(buf, "auto") == 0 || std::strcmp(buf, "on") == 0)
                 return Mode::Auto;
-            if (std::strcmp(buf, "off") == 0 || std::strcmp(buf, "none") == 0 || std::strcmp(buf, "false") == 0)
+            if (buf[0] == '\0' || std::strcmp(buf, "off") == 0 || std::strcmp(buf, "none") == 0 ||
+                std::strcmp(buf, "false") == 0)
                 return Mode::Off;
             unsigned long value = 0;
             bool digits = buf[0] != '\0';
