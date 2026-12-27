@@ -173,6 +173,16 @@ DESCRIPTION_TEXT = r"""[b]OpenShim — extended caps, regeneration, and an AI th
 
 The OpenShim engine patch suite (build 1.1.0.252, upstream v1.0.0.90 base); every switch lives on the [b]Options → OpenShim Features[/b] page.
 
+[b]New in 1.1.0.252[/b]
+[list]
+[*][b]Build queue[/b] — Shift+Q turns queue mode on for a deployed Recycler or Factory: every pick adds to the queue (up to 40), mixes units freely, and turns off by itself when the last one is built.
+[*][b]Queue counter[/b] — the build-menu price shows how many are queued ("07 P X5") and counts down as each one launches.
+[*][b]Cancel the queue[/b] — Shift+Space clears it; the [Shift] [Space] Cancel row sits above Shift V Clear, on a geyser-powered producer.
+[*][b]Rally points survive loading[/b] — a save's rally is matched back to the same producer by class and position when handles change.
+[*][b]Howitzers reach further[/b] — deployed howitzers engage at their real 575 m shell reach.
+[*][b]Includes 1.1.0.234–1.1.0.252[/b] — queue mode, counter and cancel row, howitzer range, rally handle re-match.
+[/list]
+
 [b]New in 1.1.0.233[/b]
 [list]
 [*][b]Big battles run faster[/b] — scene-graph shave (S1–S4, blind S3 default): ~1,000 objects at 40–58 fps instead of ~10.
@@ -182,15 +192,6 @@ The OpenShim engine patch suite (build 1.1.0.252, upstream v1.0.0.90 base); ever
 [*][b]Units stay in the fight[/b] — auto resupply and retreat, path detours around wrecks, service stay until full, scrap-pile release, APC Hunt keeps hunting after a kill.
 [*][b]Crash guards[/b] — AI tasks aimed at dead targets and faulting save loads are skipped instead of crashing the game.
 [*][b]Includes 1.1.0.174–1.1.0.233[/b] — CR under Vulkan audit, terrain paint cache, resupply/pathing/retreat layers, the Ogre scene shave, AI memory/siege/sorties, AI expansion and rally persistence.
-[/list]
-
-[b]New in 1.1.0.173[/b]
-[list]
-[*][b]Save list[/b] — Load Saved Game lists every save in Save\: AutoSave pinned to the first slot, QuickSave, any gameN (even above 10).
-[*][b]Scroll and delete[/b] — scroll down past the last save into empty rows; DELETE beside each save (click twice to confirm).
-[*][b]Save into empty slots[/b] — the Save Game screen's 10 slots scroll too: empty slots past slot 10 save as game11.sav and up (up to 127).
-[*][b]Crash-proof loading[/b] — a save that faults mid-load is skipped instead of crashing the game.
-[*][b]Includes 1.1.0.168–1.1.0.172[/b] — scene-graph shave counters and the save-screen fixes.
 [/list]
 
 [b]What this adds[/b]
