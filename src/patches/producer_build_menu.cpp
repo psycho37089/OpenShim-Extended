@@ -748,6 +748,10 @@ namespace BZROpenShim
                 return;
             char suffix[16];
             int l = 0;
+            // 1.1.0.246: two spaces before the X - the stock draws the 'P' of
+            // '07 P' at the fixed cost column where one space put the X (row read
+            // '07 PX5', live screenshot 18:02).
+            suffix[l++] = ' ';
             suffix[l++] = ' ';
             suffix[l++] = 'X';
             char digits[8];
