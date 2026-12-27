@@ -849,6 +849,11 @@ namespace BZROpenShim
 
         void __cdecl LuaBuildAtHook(uint32_t handle, const char* odf, uint32_t target, int priority)
         {
+            // 1.1.0.261: AI-only placement gate (rules in rts_commands.cpp,
+            // RtsAiBuildSiteAllowed): an AI ConstructionRig's BuildAt spot
+            // must pass the engine's own red/green placement check.
+            if (!Hooks::RtsAiBuildSiteAllowed(handle, odf, target))
+                return;
             g_OriginalLuaBuildAt(handle, odf, target, priority);
             NoteScriptOrder(handle, odf);
         }

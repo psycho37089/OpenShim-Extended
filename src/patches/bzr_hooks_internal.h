@@ -1633,6 +1633,12 @@ namespace BZROpenShim
         bool RtsCommandsUnitIdle(void* obj);
         // True while the world is live, not paused, not in the editor.
         bool RtsCommandsWorldActive();
+
+        // 1.1.0.261: AI-only placement gate for Lua BuildAt (aiCore's
+        // ConstructorManager calls it). True = the spot passes the engine's
+        // own placement check (the player's red/green ghost: GetCommand ->
+        // CanBuildHere + power) or the call is not an AI rig build.
+        bool RtsAiBuildSiteAllowed(uint32_t handle, const char* odf, uint32_t targetPtr);
         // The shared rows of rts_commands.cpp are bound (the idle read works).
         bool RtsCommandsHelpersReady();
         // Frame thread, beside TickOffenseOverflow: key filters (and the

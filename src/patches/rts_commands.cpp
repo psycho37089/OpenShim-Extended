@@ -4428,10 +4428,32 @@ namespace BZROpenShim::Hooks
             float rigZ;
             ULONGLONG rigStillMs;
             ULONGLONG lastSkipLogMs;
+            // 1.1.0.260: the spot and class of the BUILD order issued at
+            // lastOrderMs, the stuck-retry counter and the spots that failed
+            // to produce a building (trySite skips them, so a retry lands
+            // somewhere else).
+            float orderX;
+            float orderZ;
+            uint32_t orderClass;
+            int stuckRetries;
+            AiPlacementPolicy::Point badSpots[12];
+            int badSpotCount;
         };
         ExpandTeamTrack g_ExpandTrack[16];
         constexpr ULONGLONG kExpandCooldownMs = 15000;
         constexpr ULONGLONG kExpandFailCooldownMs = 30000;
+        // 1.1.0.260 (user 2026-12-27: "constructor is not taking into account
+        // where it can build and its building inside a wall and not able to
+        // leave that loop. can it retry in a different spot automatically?"):
+        // a BUILD order whose spot produced no building of this team within
+        // kExpandStuckMs (45 s is well over the 16-30 s a build takes here)
+        // is treated as stuck: the spot is blacklisted (kExpandBadSpotRadius
+        // around it is skipped by trySite), a fresh BUILD order replaces the
+        // stuck one, and after kExpandMaxStuckRetries the team pauses for the
+        // fail cooldown instead of looping the rig.
+        constexpr ULONGLONG kExpandStuckMs = 45000;
+        constexpr int kExpandMaxStuckRetries = 4;
+        constexpr float kExpandBadSpotRadius = 26.0f;
         constexpr int kExpandMinScrap = 12;
         // 1.1.0.198 F4/F5: gun tower cap for the rich builder and how fresh a
         // remembered enemy sighting may be to steer a tower site.
@@ -4442,6 +4464,7 @@ namespace BZROpenShim::Hooks
         bool g_AiExpandOff = false;
         bool g_AiExpandOffRead = false;
         volatile long g_ExpandLogBudget = 64;
+        ULONGLONG g_ExpandLogWindowMs = 0;
 
         bool BindAiExpandOnce()
         {
@@ -4511,6 +4534,14 @@ namespace BZROpenShim::Hooks
             }
             if (g_AiExpandOff || !BindAiExpandOnce())
                 return;
+            // 1.1.0.260: the log budget used to be one 64-line allowance for
+            // the whole session (it ran out in play and hid every later line);
+            // refill it once a minute instead.
+            if (now < g_ExpandLogWindowMs || now - g_ExpandLogWindowMs >= 60000)
+            {
+                g_ExpandLogWindowMs = now;
+                g_ExpandLogBudget = 48;
+            }
             typedef void* (__cdecl* FnFindClassByName)(const char*);
             FnFindClassByName findClass = reinterpret_cast<FnFindClassByName>(g_FnGameObjectClassFindByName);
             for (int team = 2; team < 16; ++team)
@@ -4555,6 +4586,22 @@ namespace BZROpenShim::Hooks
                 // kept picking the identical spot for every building.
                 AiPlacementPolicy::Point blocks[160];
                 int blockCount = 0;
+                // 1.1.0.260: this team's own buildings; the stuck-order watchdog
+                // needs them to tell "the build landed" from "nothing ever came".
+                AiPlacementPolicy::Point ownBld[96];
+                int ownBldCount = 0;
+                // 1.1.0.262 (user 2026-12-27: "was a good amount of buildings
+                // but the ai did not know where it was placing things. what
+                // can we make it aware"): anchor the ring search on the
+                // RECYCLER, not the mean of every building - live 1.1.0.260 a
+                // factory 630 m and the armory 1.3 km out dragged the centroid
+                // ~330 m away from the base. Also keep the first scavenger
+                // object: a silo spot must have a valid ground plan for it
+                // (scavengers have to reach the silo to deliver).
+                float recyX = 0.0f;
+                float recyZ = 0.0f;
+                bool haveRecycler = false;
+                void* scavObj = nullptr;
                 for (size_t i = 0; i < n; ++i)
                 {
                     void* const obj = g_ObjectScratch[i];
@@ -4586,6 +4633,8 @@ namespace BZROpenShim::Hooks
                     if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + kGameObjectActualTeamOffset, objTeam) ||
                         objTeam != team)
                         continue;
+                    if (scavObj == nullptr && std::strcmp(label, "scavenger") == 0)
+                        scavObj = obj;
                     if (std::strcmp(label, "factory") == 0)
                         ++factories;
                     else if (std::strcmp(label, "armory") == 0)
@@ -4628,6 +4677,14 @@ namespace BZROpenShim::Hooks
                             by += py;
                             bz += pz;
                             ++bcount;
+                            if (ownBldCount < 96)
+                                ownBld[ownBldCount++] = AiPlacementPolicy::Point{ px, pz };
+                            if (haveRecycler == false && std::strcmp(label, "recycler") == 0)
+                            {
+                                recyX = px;
+                                recyZ = pz;
+                                haveRecycler = true;
+                            }
                         }
                         if (prefix == 0)
                         {
@@ -4688,7 +4745,62 @@ namespace BZROpenShim::Hooks
                 // rigs on a loaded save (live 1.1.0.207: every skip canCmd=0),
                 // which blocked the builder outright; the BUILD order itself is
                 // still validated by SafeSetCommandWhere below.
-                if ((!Policy::IsIdle(curWhat, pendWhat) && !parkedGo) || rigBusy != 0)
+                // 1.1.0.260: stuck-order watchdog (see kExpandStuckMs). The
+                // engine promotes a new pending command on its next GetWhat, so
+                // a fresh BUILD order below is also what cancels the stuck one.
+                bool stuckRetry = false;
+                if (tr.lastOrderMs != 0 && tr.orderClass != 0)
+                {
+                    bool produced = false;
+                    for (int o = 0; o < ownBldCount; ++o)
+                    {
+                        const float dx = ownBld[o].x - tr.orderX;
+                        const float dz = ownBld[o].z - tr.orderZ;
+                        if (dx * dx + dz * dz <= kExpandBadSpotRadius * kExpandBadSpotRadius)
+                        {
+                            produced = true;
+                            break;
+                        }
+                    }
+                    if (produced)
+                    {
+                        tr.stuckRetries = 0;
+                        tr.orderClass = 0;
+                    }
+                    else if (now - tr.lastOrderMs >= kExpandStuckMs)
+                    {
+                        if (tr.badSpotCount >= 12)
+                        {
+                            for (int bs = 1; bs < 12; ++bs)
+                                tr.badSpots[bs - 1] = tr.badSpots[bs];
+                            tr.badSpotCount = 11;
+                        }
+                        tr.badSpots[tr.badSpotCount++] = AiPlacementPolicy::Point{ tr.orderX, tr.orderZ };
+                        const uint32_t missedClass = tr.orderClass;
+                        const float missedX = tr.orderX;
+                        const float missedZ = tr.orderZ;
+                        tr.orderClass = 0;
+                        tr.lastOrderMs = 0;
+                        tr.lastFailMs = 0;
+                        if (++tr.stuckRetries > kExpandMaxStuckRetries)
+                        {
+                            tr.stuckRetries = 0;
+                            tr.lastFailMs = now;
+                            if (InterlockedDecrement(&g_ExpandLogBudget) >= 0)
+                                Log(L"[RTS] ai expand team %d: build class=0x%08X stuck %d times; expansion paused %d s (bad spots %d)\n",
+                                    team, missedClass, kExpandMaxStuckRetries,
+                                    static_cast<int>(kExpandFailCooldownMs / 1000), tr.badSpotCount);
+                            continue;
+                        }
+                        stuckRetry = true;
+                        if (InterlockedDecrement(&g_ExpandLogBudget) >= 0)
+                            Log(L"[RTS] ai expand team %d: build at (%.0f, %.0f) produced no building in %d s - spot blacklisted, retrying elsewhere (bad %d, retry %d/%d)\n",
+                                team, static_cast<double>(missedX), static_cast<double>(missedZ),
+                                static_cast<int>(kExpandStuckMs / 1000), tr.badSpotCount,
+                                tr.stuckRetries, kExpandMaxStuckRetries);
+                    }
+                }
+                if (((!Policy::IsIdle(curWhat, pendWhat) && !parkedGo) || rigBusy != 0) && !stuckRetry)
                 {
                     if (tr.lastSkipLogMs == 0 || now - tr.lastSkipLogMs >= 30000)
                     {
@@ -4754,19 +4866,52 @@ namespace BZROpenShim::Hooks
                 // Site: rings around the base centroid; the rig's own GetCommand
                 // validates the spot (CMD_DROPOFF 8), the strict power filter and
                 // the engine plan probe narrow it down.
-                const float cx = bx / static_cast<float>(bcount);
+                const float cx = haveRecycler ? recyX : bx / static_cast<float>(bcount);
                 const float cy = by / static_cast<float>(bcount);
-                const float cz = bz / static_cast<float>(bcount);
+                const float cz = haveRecycler ? recyZ : bz / static_cast<float>(bcount);
                 bool placed = false;
                 float pos[3] = { 0.0f, 0.0f, 0.0f };
                 int siteTries = 0; // per-pass budget: the fall-through runs several kinds
                 constexpr float kExpandClearance = 34.0f;       // metres from any standing building
                 constexpr float kExpandTurretClearance = 14.0f; // 1.1.0.233: gun towers are small - live 1.1.0.231/232 'no site for cbtowe'
                 float siteClearance = kExpandClearance;
+                int siteKindNow = -1;
                 const auto trySite = [&](float sx, float sz) -> bool {
                     if (siteTries >= 320)
                         return false;
                     ++siteTries;
+                    // 1.1.0.262: resource awareness. The AI used to place
+                    // blind: a building could land on a scrap pile (scavengers
+                    // lose the pile), on a free geyser (no room left for the
+                    // Recycler's factory/armory) or on ground a scavenger
+                    // cannot path to.
+                    // - keep every geyser 22 m clear;
+                    // - never on a scrap pile: silos 12 m off it (delivery range
+                    //   is wider), every other building 18 m off it;
+                    // - a silo spot must pass the same engine plan probe for
+                    //   the team's scavenger (ground) when one exists.
+                    for (int g = 0; g < geyserCount; ++g)
+                    {
+                        const float dx = geysers[g].x - sx;
+                        const float dz = geysers[g].z - sz;
+                        if (dx * dx + dz * dz < 22.0f * 22.0f)
+                            return false;
+                    }
+                    for (int sp = 0; sp < scrapPileCount; ++sp)
+                    {
+                        const float dx = scrapPiles[sp].x - sx;
+                        const float dz = scrapPiles[sp].z - sz;
+                        const float lim = (siteKindNow == static_cast<int>(kKindSilo)) ? 12.0f : 18.0f;
+                        if (dx * dx + dz * dz < lim * lim)
+                            return false;
+                    }
+                    for (int bs = 0; bs < tr.badSpotCount; ++bs)
+                    {
+                        const float dx = tr.badSpots[bs].x - sx;
+                        const float dz = tr.badSpots[bs].z - sz;
+                        if (dx * dx + dz * dz < kExpandBadSpotRadius * kExpandBadSpotRadius)
+                            return false;
+                    }
                     for (int b = 0; b < blockCount; ++b)
                     {
                         const float dx = blocks[b].x - sx;
@@ -4787,7 +4932,15 @@ namespace BZROpenShim::Hooks
                     if (result != Policy::kCmdDropoff)
                         return false;
                     float length = 0.0f;
-                    return ProbeCraftPlan(rig, pos[0], pos[2], length);
+                    if (!ProbeCraftPlan(rig, pos[0], pos[2], length))
+                        return false;
+                    if (siteKindNow == static_cast<int>(kKindSilo) && scavObj != nullptr)
+                    {
+                        float scavLen = 0.0f;
+                        if (!ProbeCraftPlan(scavObj, pos[0], pos[2], scavLen))
+                            return false;
+                    }
+                    return true;
                 };
                 const uintptr_t rigModeList = reinterpret_cast<uintptr_t>(rig) + 0x1A4;
                 int modeSelSaved = -1;
@@ -4795,6 +4948,7 @@ namespace BZROpenShim::Hooks
                 for (int ki = 0; ki < kindN && !placed; ++ki)
                 {
                     const ExpandKind kind = kinds[ki];
+                    siteKindNow = static_cast<int>(kind);
                     char odf[16] = {};
                     const bool wantTurret = kind == kKindTurret;
                     siteClearance = wantTurret ? kExpandTurretClearance : kExpandClearance;
@@ -4979,6 +5133,9 @@ namespace BZROpenShim::Hooks
                         break;
                     }
                     tr.lastOrderMs = now;
+                    tr.orderX = pos[0];
+                    tr.orderZ = pos[2];
+                    tr.orderClass = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(cls));
                     if (InterlockedDecrement(&g_ExpandLogBudget) >= 0)
                         Log(L"[RTS] ai expand team %d rig=0x%08X build %hs class=0x%08X at (%.0f, %.0f) site=%hs scrap %d/%d (rich, fac %d arm %d silo %d barr %d turr %d)\n",
                             team, SafeGetHandle(rig), odf, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(cls)),
@@ -8324,6 +8481,125 @@ namespace BZROpenShim::Hooks
     bool RtsCommandsWorldActive()
     {
         return g_SharedReady && WorldInteractive() && !EditorActive();
+    }
+
+    // 1.1.0.261 (user 2026-12-27: "the constructor is building on a plateau
+    // where nobody can reach ... add the old building restrictions where it
+    // turns red where they can build for AI only"): Lua BuildAt(handle, odf,
+    // pos) is what aiCore's ConstructorManager uses to place buildings. The
+    // engine path (0x005CC6E0) sets the drop matrix and issues CMD_BUILD
+    // straight away - it never runs the player's hover check, so an AI rig can
+    // be told to build anywhere (a mesa top, inside walls). For an AI team's
+    // ConstructionRig this gate runs that same check the player's ghost runs
+    // (ConstructionRig::GetCommand 0x49D230 -> CanBuildHere 0x466E50, blocked
+    // cells / slope variance / building overlap, plus our strict power test)
+    // and refuses the order when it answers anything but CMD_DROPOFF (8).
+    // Player-team rigs, non-rig producers (armory/factory BuildAt) and a busy
+    // rig (GetCommand answers 0 while [rig+0x228] != 0) pass through
+    // untouched. aiCore counts the BuildAt as attempted; its ConstructorManager
+    // then fails the job and picks another site.
+    bool RtsAiBuildSiteAllowed(uint32_t handle, const char* odf, uint32_t targetPtr)
+    {
+        if (!handle || !odf || !targetPtr)
+            return true;
+        void* const obj = SafeGetObj(handle);
+        if (!obj)
+            return true;
+        __try
+        {
+            if (IsPlayerTeam(obj))
+                return true;
+            char rigOdf[24] = {};
+            if (!TryGetCraftOdfName(obj, rigOdf, sizeof(rigOdf)) || std::strstr(rigOdf, "cnst") == nullptr)
+                return true;
+            float pos[3] = { 0.0f, 0.0f, 0.0f };
+            if (!ReadBytes(targetPtr, pos, sizeof(pos)))
+                return true;
+            static uintptr_t s_findClass = 0;
+            if (!s_findClass)
+            {
+                uint32_t findClass = 0;
+                const HookEngine::EngineRow guardRows[] = {
+                    { "GameObjectClassFindByName", &findClass },
+                };
+                if (HookEngine::BindEngineRows("RTS AI build guard", guardRows) && findClass != 0)
+                    s_findClass = findClass;
+            }
+            if (!s_findClass)
+                return true;
+            typedef void* (__cdecl* FnFindClassByName)(const char*);
+            void* cls = nullptr;
+            __try
+            {
+                cls = reinterpret_cast<FnFindClassByName>(s_findClass)(odf);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                cls = nullptr;
+            }
+            if (!cls)
+                return true;
+            const uintptr_t base = reinterpret_cast<uintptr_t>(obj);
+            int busy = 1;
+            if (!ReadInt(base + kRigBusyOffset, busy) || busy != 0)
+                return true;
+            const uintptr_t rigModeList = base + 0x1A4;
+            int selSaved = -1;
+            int slotOld = 0;
+            int dropOld = 0;
+            bool slotWritten = false;
+            bool selWritten = false;
+            bool dropWritten = false;
+            int slot = -1;
+            const int clsInt = static_cast<int>(reinterpret_cast<uintptr_t>(cls));
+            for (int i = 0; i < 11; ++i)
+            {
+                int v = 0;
+                if (ReadInt(rigModeList + static_cast<uintptr_t>(i) * 4, v) && v == clsInt)
+                {
+                    slot = i;
+                    break;
+                }
+            }
+            if (slot < 0)
+            {
+                slot = 10;
+                slotWritten = ReadInt(rigModeList + 40, slotOld) && WriteBytes(rigModeList + 40, &clsInt, sizeof(clsInt));
+            }
+            if (ReadInt(rigModeList + 0x30, selSaved))
+                selWritten = WriteBytes(rigModeList + 0x30, &slot, sizeof(slot));
+            dropWritten = ReadInt(base + kRigDropClassOffset, dropOld) &&
+                          WriteBytes(base + kRigDropClassOffset, &clsInt, sizeof(clsInt));
+            int result = 0;
+            SuppressRtsGhostRecord(true);
+            const bool queried = SafeRigGetCommand(obj, pos, result);
+            SuppressRtsGhostRecord(false);
+            if (queried)
+                result = FilterRtsPowerPlacement(obj, result);
+            if (selWritten && selSaved >= 0)
+                WriteBytes(rigModeList + 0x30, &selSaved, sizeof(selSaved));
+            if (slotWritten)
+                WriteBytes(rigModeList + 40, &slotOld, sizeof(slotOld));
+            if (dropWritten)
+                WriteBytes(base + kRigDropClassOffset, &dropOld, sizeof(dropOld));
+            if (!queried || result == Policy::kCmdDropoff)
+                return true;
+            int team = 0;
+            ReadInt(base + kGameObjectActualTeamOffset, team);
+            static ULONGLONG s_lastLogMs = 0;
+            const ULONGLONG nowMs = GetTickCount64();
+            if (s_lastLogMs == 0 || nowMs - s_lastLogMs >= 5000)
+            {
+                s_lastLogMs = nowMs;
+                Log(L"[RTS] ai build guard: refused %hs at (%.0f, %.0f) team %d (GetCommand %d) - the placement check answers red there\n",
+                    odf, static_cast<double>(pos[0]), static_cast<double>(pos[2]), team, result);
+            }
+            return false;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            return true;
+        }
     }
 
     // Game thread (the build ghost tick): the first selected commandable
