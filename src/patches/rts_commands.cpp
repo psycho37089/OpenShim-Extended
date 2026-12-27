@@ -4487,7 +4487,8 @@ namespace BZROpenShim::Hooks
         {
             static const char* const kBase[] = {
                 "recycler", "factory", "armory", "barracks", "supplydepot", "servicedepot",
-                "repairdepot", "comm", "powerplant", "turret", "hangar", "scrapsilo", "silo", "bunk",
+                "repairdepot", "comm", "commtower", "powerplant", "turret", "hangar", "scrapsilo", "silo",
+                "bunk",
             };
             if (label == nullptr)
                 return false;
@@ -4535,6 +4536,7 @@ namespace BZROpenShim::Hooks
                     continue;
 
                 int factories = 0, armories = 0, silos = 0, barracks = 0, turrets = 0;
+                int powers = 0, comms = 0, supplies = 0, hangars = 0;
                 float bx = 0.0f, by = 0.0f, bz = 0.0f;
                 int bcount = 0;
                 char prefix = 0;
@@ -4594,6 +4596,14 @@ namespace BZROpenShim::Hooks
                         ++barracks;
                     else if (std::strcmp(label, "turret") == 0)
                         ++turrets;
+                    else if (std::strcmp(label, "powerplant") == 0)
+                        ++powers;
+                    else if (std::strcmp(label, "commtower") == 0)
+                        ++comms;
+                    else if (std::strcmp(label, "supplydepot") == 0)
+                        ++supplies;
+                    else if (std::strcmp(label, "repairdepot") == 0)
+                        ++hangars;
                     else if (std::strcmp(label, "constructor") == 0)
                     {
                         if (rig == nullptr)
@@ -4701,26 +4711,43 @@ namespace BZROpenShim::Hooks
                 // avmuf/svmuf" every 30 s (factories < 6 for the whole match),
                 // so the turret branch below was never reached and no gun tower
                 // was ever ordered.
+                // 1.1.0.255 (user 2026-12-27: "why is the constructor unit
+                // building armories and factories? it should not be building
+                // those. those come from the recycler. compare the lists both
+                // of them can build"): the shipped ODF lists -
+                //   avcnst.odf [ProducerClass] buildItem1..7 = abspow, abtowe,
+                //     abcomm, abbarr, absilo, absupp, abhang  (sv/cv/bv use
+                //     sb..., cb..., bb...)
+                //   avrecy.odf buildItem6 = avmuf (Factory), buildItem7 = avslf
+                //     (Armory) - the Recycler's jobs, not the rig's.
+                // The factory and armory kinds moved to the Recycler (the
+                // rich-unit scan builds them there and sends them to a geyser).
                 enum ExpandKind
                 {
-                    kKindFactory,
-                    kKindArmory,
                     kKindSilo,
                     kKindBarracks,
-                    kKindTurret
+                    kKindTurret,
+                    kKindPower,
+                    kKindComm,
+                    kKindSupply,
+                    kKindHangar
                 };
-                ExpandKind kinds[5];
+                ExpandKind kinds[8];
                 int kindN = 0;
-                if (factories < 6)
-                    kinds[kindN++] = kKindFactory;
-                if (armories < 2)
-                    kinds[kindN++] = kKindArmory;
                 if (silos < 6)
                     kinds[kindN++] = kKindSilo;
                 if (barracks < 6)
                     kinds[kindN++] = kKindBarracks;
                 if (turrets < kExpandMaxTurrets)
                     kinds[kindN++] = kKindTurret;
+                if (powers < 1)
+                    kinds[kindN++] = kKindPower;
+                if (comms < 1)
+                    kinds[kindN++] = kKindComm;
+                if (supplies < 1)
+                    kinds[kindN++] = kKindSupply;
+                if (hangars < 1)
+                    kinds[kindN++] = kKindHangar;
                 if (kindN == 0)
                     continue; // everything capped: nothing more to build
 
@@ -4781,13 +4808,21 @@ namespace BZROpenShim::Hooks
                     static char buf0[16], buf1[16], buf2[16];
                     switch (kind)
                     {
-                    case kKindFactory:
-                        buf0[0] = prefix; strcpy(buf0 + 1, "vmuf"); addCand(buf0);
-                        buf1[0] = prefix; strcpy(buf1 + 1, "muf"); addCand(buf1);
+                    case kKindPower:
+                        buf0[0] = prefix; strcpy(buf0 + 1, "bspow"); addCand(buf0);
+                        buf1[0] = prefix; strcpy(buf1 + 1, "spow"); addCand(buf1);
                         break;
-                    case kKindArmory:
-                        buf0[0] = prefix; strcpy(buf0 + 1, "vslf"); addCand(buf0);
-                        buf1[0] = prefix; strcpy(buf1 + 1, "slf"); addCand(buf1);
+                    case kKindComm:
+                        buf0[0] = prefix; strcpy(buf0 + 1, "bcomm"); addCand(buf0);
+                        buf1[0] = prefix; strcpy(buf1 + 1, "comm"); addCand(buf1);
+                        break;
+                    case kKindSupply:
+                        buf0[0] = prefix; strcpy(buf0 + 1, "bsupp"); addCand(buf0);
+                        buf1[0] = prefix; strcpy(buf1 + 1, "supp"); addCand(buf1);
+                        break;
+                    case kKindHangar:
+                        buf0[0] = prefix; strcpy(buf0 + 1, "bhang"); addCand(buf0);
+                        buf1[0] = prefix; strcpy(buf1 + 1, "hang"); addCand(buf1);
                         break;
                     case kKindSilo:
                         buf0[0] = prefix; strcpy(buf0 + 1, "bsilo"); addCand(buf0);
@@ -4874,62 +4909,6 @@ namespace BZROpenShim::Hooks
                         }
                         WriteBytes(rigModeList + 0x30, &slot, sizeof(slot));
                         WriteBytes(reinterpret_cast<uintptr_t>(rig) + 0x370, &clsInt, sizeof(clsInt));
-                    }
-                    // 1.1.0.211 (live 1.1.0.210: "no site for avmuf/cvmuf around base"):
-                    // factories and armories need power - the strict power filter
-                    // refuses any spot away from a geyser, so the base rings never
-                    // pass. Try rings around the geysers nearest the base first.
-                    if (!wantSilo && wantTurret == false && geyserCount > 0 &&
-                        (std::strstr(odf, "muf") != nullptr || std::strstr(odf, "slf") != nullptr))
-                    {
-                        int order[32];
-                        float gd[32];
-                        for (int g = 0; g < geyserCount; ++g)
-                        {
-                            order[g] = g;
-                            const float dx = geysers[g].x - cx, dz = geysers[g].z - cz;
-                            gd[g] = dx * dx + dz * dz;
-                        }
-                        for (int gi = 1; gi < geyserCount; ++gi)
-                        {
-                            const int key = order[gi];
-                            int gj = gi - 1;
-                            while (gj >= 0 && gd[order[gj]] > gd[key])
-                            {
-                                order[gj + 1] = order[gj];
-                                --gj;
-                            }
-                            order[gj + 1] = key;
-                        }
-                        for (int k = 0; k < geyserCount && !placed; ++k)
-                        {
-                            const AiPlacementPolicy::Point g = geysers[order[k]];
-                            if (k == 0 && InterlockedDecrement(&g_ExpandLogBudget) >= 0)
-                            {
-                                // 1.1.0.212 diagnostic: why does the first geyser site fail?
-                                float tp[3] = { g.x + 24.0f, cy, g.z };
-                                int rr = 0;
-                                SuppressRtsGhostRecord(true);
-                                const bool q = SafeRigGetCommand(rig, tp, rr);
-                                SuppressRtsGhostRecord(false);
-                                const int strict = FilterRtsPowerPlacement(rig, rr);
-                                float plen = 0.0f;
-                                const bool probe = ProbeCraftPlan(rig, tp[0], tp[2], plen);
-                                Log(L"[RTS] ai expand team %d: geyser probe geys=%d at (%.0f, %.0f) q=%d stock=%d strict=%d probe=%d\n",
-                                    team, geyserCount, static_cast<double>(g.x), static_cast<double>(g.z), q ? 1 : 0, rr, strict,
-                                    probe ? 1 : 0);
-                            }
-                            for (int ri = 0; ri < 3 && !placed; ++ri)
-                            {
-                                const float rr = 24.0f + 10.0f * static_cast<float>(ri);
-                                for (int ai = 0; ai < 8 && !placed; ++ai)
-                                {
-                                    const float ang = (3.14159265f * 2.0f / 8.0f) * static_cast<float>((ai + team * 3) & 7);
-                                    if (trySite(g.x + rr * std::cos(ang), g.z + rr * std::sin(ang)))
-                                        placed = true;
-                                }
-                            }
-                        }
                     }
                     // 1.1.0.198 F4/F5: preferred sites first - silos toward the
                     // nearest scrap pile, towers on the threat corridor.
@@ -5056,6 +5035,9 @@ namespace BZROpenShim::Hooks
             int nextPick;
             RichSurplusUnit surplus[kRichSurplusMax];
             int surplusCount;
+            ULONGLONG lastRecyOrderMs; // 1.1.0.255: Recycler build-order spacing
+            ULONGLONG lastRecyFailMs;
+            ULONGLONG lastProdDeployMs; // 1.1.0.255: go-to-geyser order spacing
         };
         RichUnitTrack g_RichUnitTrack[16];
         constexpr ULONGLONG kRichUnitOrderMs = 6000;
@@ -5066,6 +5048,11 @@ namespace BZROpenShim::Hooks
         constexpr ULONGLONG kRichReclaimMs = 2000; // per-unit spacing of the DEFEND-override re-order
         constexpr int kRichMaxFactories = 8;
         constexpr int kRichMaxUnits = 160;
+        // 1.1.0.255: the Recycler builds the Factory and Armory (avrecy.odf
+        // buildItem6/7); the constructor no longer does.
+        constexpr int kRichMaxArmories = 2;
+        constexpr ULONGLONG kRichRecyclerOrderMs = 10000;
+        constexpr ULONGLONG kRichProcDeployMs = 8000;
         bool g_RichUnitsOff = false;
         bool g_RichUnitsOffRead = false;
         volatile long g_RichUnitLogBudget = 96;
@@ -5297,6 +5284,16 @@ namespace BZROpenShim::Hooks
 
                 void* factories[kRichMaxFactories] = {};
                 int factoryCount = 0;
+                int armoryCount = 0;
+                void* recycler = nullptr;
+                void* residentProducers[16] = {};
+                int residentProducerCount = 0;
+                AiPlacementPolicy::Point geyserPts[64];
+                uint32_t geyserHandles[64] = {};
+                void* geyserObjs[64] = {};
+                int geyserCount = 0;
+                AiPlacementPolicy::Point allBlocks[192];
+                int allBlockCount = 0;
                 void* units[kRichMaxUnits] = {};
                 int unitCount = 0;
                 void* deployers[64] = {};
@@ -5309,19 +5306,67 @@ namespace BZROpenShim::Hooks
                     void* const obj = g_ObjectScratch[i];
                     if (!obj)
                         continue;
+                    char odf[24] = {};
+                    if (!TryGetCraftOdfName(obj, odf, sizeof(odf)) || odf[0] == '\0')
+                        continue;
+                    char label[24] = {};
+                    const bool labelled = TryGetCraftClassLabel(obj, label, sizeof(label)) && label[0] != '\0';
+                    // 1.1.0.255: geysers and standing structures of EVERY team -
+                    // the Recycler's free-geyser gate and a geyser's occupancy.
+                    if (labelled && std::strcmp(label, "geyser") == 0)
+                    {
+                        float gx = 0.0f, gy = 0.0f, gz = 0.0f;
+                        if (geyserCount < 64 && SafeReadObjectPosition(obj, gx, gy, gz))
+                        {
+                            geyserPts[geyserCount] = AiPlacementPolicy::Point{ gx, gz };
+                            geyserObjs[geyserCount] = obj;
+                            geyserHandles[geyserCount] = SafeGetHandle(obj);
+                            ++geyserCount;
+                        }
+                        continue;
+                    }
+                    if (labelled && ExpandIsBuildingLabel(label) && allBlockCount < 192)
+                    {
+                        float ox = 0.0f, oy = 0.0f, oz = 0.0f;
+                        if (SafeReadObjectPosition(obj, ox, oy, oz))
+                            allBlocks[allBlockCount++] = AiPlacementPolicy::Point{ ox, oz };
+                    }
                     int objTeam = 0;
                     if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + kGameObjectActualTeamOffset, objTeam) ||
                         objTeam != team)
                         continue;
-                    char odf[24] = {};
-                    if (!TryGetCraftOdfName(obj, odf, sizeof(odf)) || odf[0] == '\0')
-                        continue;
                     if (prefix == 0 && (odf[0] == 'a' || odf[0] == 's' || odf[0] == 'c' || odf[0] == 'b'))
                         prefix = odf[0];
-                    if (std::strstr(odf, "muf") != nullptr)
+                    int32_t objDeployState = 0;
+                    const bool objDeployed =
+                        ReadInt(reinterpret_cast<uintptr_t>(obj) + kCraftDeployState, objDeployState) &&
+                        objDeployState == kDeployed;
+                    if (std::strstr(odf, "recy") != nullptr)
                     {
-                        if (factoryCount < kRichMaxFactories)
-                            factories[factoryCount++] = obj;
+                        if (objDeployed && recycler == nullptr)
+                            recycler = obj;
+                    }
+                    else if (std::strstr(odf, "muf") != nullptr || std::strstr(odf, "slf") != nullptr)
+                    {
+                        // 1.1.0.255: a deployed Factory/Armory is a building; an
+                        // undeployed one is the craft the Recycler just built
+                        // (or one that packed up) - it must go onto a geyser.
+                        if (objDeployed)
+                        {
+                            if (std::strstr(odf, "muf") != nullptr)
+                            {
+                                if (factoryCount < kRichMaxFactories)
+                                    factories[factoryCount++] = obj;
+                            }
+                            else
+                            {
+                                ++armoryCount;
+                            }
+                        }
+                        else if (residentProducerCount < 16)
+                        {
+                            residentProducers[residentProducerCount++] = obj;
+                        }
                     }
                     if (AiCommander::ClassifyName(odf) == AiCommander::Role::Building)
                     {
@@ -5354,9 +5399,7 @@ namespace BZROpenShim::Hooks
                     // sortie ever fired).
                     if (!Policy::IsIdle(curWhat, pendWhat) && curWhat != Policy::kCmdDefend)
                         continue; // busy: fighting, moving, servicing
-                    int32_t deployState = 0;
-                    const bool deployed = ReadInt(reinterpret_cast<uintptr_t>(obj) + kCraftDeployState, deployState) &&
-                                          deployState == kDeployed;
+                    const bool deployed = objDeployed;
                     if (role == AiCommander::Role::Turret || howitzer)
                     {
                         // Static-defense units: deployed and spread out (never hunt).
@@ -5367,6 +5410,22 @@ namespace BZROpenShim::Hooks
                     if (deployed || unitCount >= kRichMaxUnits)
                         continue; // deployed turret-tanks are static defense
                     units[unitCount++] = obj;
+                }
+                // 1.1.0.255: free geysers - no standing structure within 16 m.
+                int freeGeyserIdx[64];
+                int freeGeyserCount = 0;
+                for (int g = 0; g < geyserCount; ++g)
+                {
+                    bool occupied = false;
+                    for (int b = 0; b < allBlockCount && !occupied; ++b)
+                    {
+                        const float dx = allBlocks[b].x - geyserPts[g].x;
+                        const float dz = allBlocks[b].z - geyserPts[g].z;
+                        if (dx * dx + dz * dz < 16.0f * 16.0f)
+                            occupied = true;
+                    }
+                    if (!occupied && freeGeyserCount < 64)
+                        freeGeyserIdx[freeGeyserCount++] = g;
                 }
 
                 // ---- production: one idle factory at a time, round robin ----------
@@ -5423,6 +5482,132 @@ namespace BZROpenShim::Hooks
                                     scrapMax);
                         }
                     }
+                }
+
+                // ---- recycler expansion: Factory / Armory (1.1.0.255) -------------
+                // User 2026-12-27: "those come from the recycler ... any factory
+                // and armory should be going to a geyser if available". avrecy.odf
+                // [ProducerClass] buildItem6 = avmuf, buildItem7 = avslf: the
+                // deployed, idle Recycler gets the stock build pick
+                // (Producer::SetActiveMode with the building class, the call the
+                // build menu makes) while a free geyser exists - both buildings
+                // deploy on one (avmuf.odf blockedGeyserMsg).
+                if (canProduce && recycler != nullptr && prefix != 0 && freeGeyserCount > 0 &&
+                    (tr.lastRecyOrderMs == 0 || now - tr.lastRecyOrderMs >= kRichRecyclerOrderMs) &&
+                    (tr.lastRecyFailMs == 0 || now - tr.lastRecyFailMs >= kRichUnitFailMs))
+                {
+                    int rcw = 0, rpw = 0;
+                    if (RichFactoryIdle(recycler, rcw, rpw))
+                    {
+                        const bool wantFactory = factoryCount < kRichMaxFactories;
+                        const bool wantArmory = !wantFactory && armoryCount < kRichMaxArmories;
+                        if (wantFactory || wantArmory)
+                        {
+                            const char* stems[2] = { wantFactory ? "vmuf" : "vslf", wantFactory ? "muf" : "slf" };
+                            void* cls = nullptr;
+                            char odf[16] = {};
+                            for (int k = 0; k < 2 && cls == nullptr; ++k)
+                            {
+                                odf[0] = prefix;
+                                strncpy_s(odf + 1, sizeof(odf) - 1, stems[k], _TRUNCATE);
+                                __try
+                                {
+                                    cls = findClass(odf);
+                                }
+                                __except (EXCEPTION_EXECUTE_HANDLER)
+                                {
+                                    cls = nullptr;
+                                }
+                            }
+                            if (cls != nullptr && g_BzrFn_ProducerSetActiveMode != nullptr)
+                            {
+                                bool ok = false;
+                                __try
+                                {
+                                    ok = g_BzrFn_ProducerSetActiveMode(
+                                        recycler, static_cast<int>(reinterpret_cast<uintptr_t>(cls)));
+                                }
+                                __except (EXCEPTION_EXECUTE_HANDLER)
+                                {
+                                    ok = false;
+                                }
+                                tr.lastRecyOrderMs = now;
+                                if (!ok)
+                                    tr.lastRecyFailMs = now;
+                                if (InterlockedDecrement(&g_RichUnitLogBudget) >= 0)
+                                    Log(L"[RTS] ai unit team %d: recycler 0x%08X build %hs class=0x%08X ok=%d "
+                                        L"(fac %d arm %d geys %d free %d) scrap %d/%d\n",
+                                        team, SafeGetHandle(recycler), odf,
+                                        static_cast<uint32_t>(reinterpret_cast<uintptr_t>(cls)), ok ? 1 : 0,
+                                        factoryCount, armoryCount, geyserCount, freeGeyserCount, scrap, scrapMax);
+                            }
+                        }
+                    }
+                }
+
+                // ---- resident (un-deployed) Factory/Armory craft -> geyser --------
+                // The Recycler-built building is a craft: GO_TO_GEYSER (16) with
+                // the free geyser as target; with none free, DEPLOY (29) where
+                // it stands. Commands 16/29/30/3/15 mean aiCore (or this step)
+                // already moves/deploys it - left alone.
+                if (residentProducerCount > 0 &&
+                    (tr.lastProdDeployMs == 0 || now - tr.lastProdDeployMs >= kRichProcDeployMs))
+                {
+                    const auto movingOrDeploying = [](int w) {
+                        return w == 16 || w == 29 || w == 30 || w == 3 || w == RtsPlacement::kCmdDefend;
+                    };
+                    int ordered = 0;
+                    for (int r = 0; r < residentProducerCount; ++r)
+                    {
+                        void* const prod = residentProducers[r];
+                        int curWhat = 0, pendWhat = 0;
+                        if (!ReadInt(reinterpret_cast<uintptr_t>(prod) + RtsPlacement::kCurrentRecordOffset +
+                                         RtsPlacement::kRecordWhatOffset,
+                                     curWhat) ||
+                            !ReadInt(reinterpret_cast<uintptr_t>(prod) + RtsPlacement::kPendingRecordOffset +
+                                         RtsPlacement::kRecordWhatOffset,
+                                     pendWhat))
+                            continue;
+                        if (movingOrDeploying(curWhat) || movingOrDeploying(pendWhat))
+                            continue;
+                        float px = 0.0f, py = 0.0f, pz = 0.0f;
+                        if (!SafeReadObjectPosition(prod, px, py, pz))
+                            continue;
+                        int best = -1;
+                        float bestSq = 0.0f;
+                        for (int f = 0; f < freeGeyserCount; ++f)
+                        {
+                            const int g = freeGeyserIdx[f];
+                            const float dx = geyserPts[g].x - px, dz = geyserPts[g].z - pz;
+                            const float dSq = dx * dx + dz * dz;
+                            if (best < 0 || dSq < bestSq)
+                            {
+                                best = g;
+                                bestSq = dSq;
+                            }
+                        }
+                        bool ok = false;
+                        if (best >= 0)
+                            ok = SafeSetCommandObj(prod, 16, geyserObjs[best]);
+                        else
+                            ok = SafeSetCommand(prod, 29);
+                        if (!ok)
+                            continue;
+                        ++ordered;
+                        if (InterlockedDecrement(&g_RichUnitLogBudget) >= 0)
+                        {
+                            char podf[24] = {};
+                            TryGetCraftOdfName(prod, podf, sizeof(podf));
+                            if (best >= 0)
+                                Log(L"[RTS] ai unit team %d: producer 0x%08X %hs -> GO_TO_GEYSER 0x%08X\n", team,
+                                    SafeGetHandle(prod), podf, geyserHandles[best]);
+                            else
+                                Log(L"[RTS] ai unit team %d: producer 0x%08X %hs -> DEPLOY in place (no free geyser)\n",
+                                    team, SafeGetHandle(prod), podf);
+                        }
+                    }
+                    if (ordered > 0)
+                        tr.lastProdDeployMs = now;
                 }
 
                 // ---- sortie: send the surplus idle combat units out ---------------
