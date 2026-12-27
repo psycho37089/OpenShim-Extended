@@ -92,46 +92,61 @@ namespace BZROpenShim
         }
 
         // Per-producer queue-mode handles (fixed storage; the owner locks).
+        // used: a pick was queued while the mode was on - the mode turns off
+        // by itself only after that (live 1.1.0.236: SPACE on switched off in
+        // the same millisecond because an idle, empty queue already counts as
+        // "finished").
         class ModeTable
         {
         public:
-            bool On(uint32_t handle) const
+            bool On(uint32_t handle) const { return Index(handle) >= 0; }
+            bool Used(uint32_t handle) const
             {
-                for (int i = 0; i < m_count; ++i)
-                    if (m_handles[i] == handle)
-                        return true;
-                return false;
+                const int i = Index(handle);
+                return i >= 0 && m_used[i];
             }
             int Count() const { return m_count; }
             bool Set(uint32_t handle, bool on)
             {
                 if (handle == 0)
                     return false;
+                const int i = Index(handle);
                 if (on)
                 {
-                    if (On(handle))
+                    if (i >= 0)
                         return true;
                     if (m_count >= kMaxProducers)
                         return false;
-                    m_handles[m_count++] = handle;
+                    m_handles[m_count] = handle;
+                    m_used[m_count] = false;
+                    ++m_count;
                     return true;
                 }
-                for (int i = 0; i < m_count; ++i)
+                if (i >= 0)
                 {
-                    if (m_handles[i] == handle)
-                    {
-                        m_handles[i] = m_handles[m_count - 1];
-                        m_handles[--m_count] = 0;
-                        return true;
-                    }
+                    const int last = m_count - 1;
+                    m_handles[i] = m_handles[last];
+                    m_used[i] = m_used[last];
+                    m_handles[last] = 0;
+                    m_used[last] = false;
+                    --m_count;
                 }
                 return true;
+            }
+            void MarkUsed(uint32_t handle)
+            {
+                const int i = Index(handle);
+                if (i >= 0)
+                    m_used[i] = true;
             }
             void Clear(uint32_t handle) { Set(handle, false); }
             void ClearAll()
             {
                 for (int i = 0; i < m_count; ++i)
+                {
                     m_handles[i] = 0;
+                    m_used[i] = false;
+                }
                 m_count = 0;
             }
             int Collect(uint32_t* out, int cap) const
@@ -143,7 +158,15 @@ namespace BZROpenShim
             }
 
         private:
+            int Index(uint32_t handle) const
+            {
+                for (int i = 0; i < m_count; ++i)
+                    if (m_handles[i] == handle)
+                        return i;
+                return -1;
+            }
             uint32_t m_handles[kMaxProducers] = {};
+            bool m_used[kMaxProducers] = {};
             int m_count = 0;
         };
 

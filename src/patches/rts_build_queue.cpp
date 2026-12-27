@@ -471,7 +471,9 @@ namespace BZROpenShim::Hooks
                 if (obj && IsLiveOwnProducer(obj, playerTeam))
                 {
                     std::lock_guard<std::mutex> lock(g_TableMutex);
-                    finished = Q::ModeFinished(g_Table.Depth(handle), BuildClassOf(obj), g_Table.RecentlyIssued(handle, now));
+                    // 1.1.0.237: only a mode that has queued something finishes by itself.
+                    finished = g_Mode.Used(handle) &&
+                               Q::ModeFinished(g_Table.Depth(handle), BuildClassOf(obj), g_Table.RecentlyIssued(handle, now));
                 }
                 if (!finished)
                     continue;
@@ -679,7 +681,11 @@ namespace BZROpenShim::Hooks
             action = Q::PlanPick(true, shift, Q::IsBusy(buildClass, depth, g_Table.RecentlyIssued(handle, GetTickCount64())),
                                  depth, g_Table.Contains(handle, cls), g_Mode.On(handle));
             if (action == Q::PickAction::Enqueue)
+            {
                 result = g_Table.Push(handle, cls); // 0: all 16 producer slots taken
+                if (result != 0)
+                    g_Mode.MarkUsed(handle); // 1.1.0.237: the mode may now finish by itself
+            }
             else if (action == Q::PickAction::RemoveLast)
                 result = g_Table.RemoveLast(handle, cls);
             UpdateQueuedProducers();
@@ -774,6 +780,11 @@ namespace BZROpenShim::Hooks
                     continue;
                 void* const obj = SafeGetObj(handle);
                 if (!obj || !IsLiveOwnProducer(obj, playerTeam))
+                    continue;
+                // 1.1.0.237: only a DEPLOYED producer shows its build commands (the
+                // stock command panel); a mobile one keeps the stock SPACE row.
+                uint32_t deployState = 0;
+                if (!ReadU32(reinterpret_cast<uintptr_t>(obj) + kDeployStateOffset, deployState) || deployState != 2)
                     continue;
                 out[count++] = handle;
             }
