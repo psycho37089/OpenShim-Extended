@@ -5046,11 +5046,16 @@ namespace BZROpenShim::Hooks
         constexpr ULONGLONG kRichSortieReactiveMs = 10000; // enemy craft seen out: answer fast
         constexpr int kRichSortieReserve = 10; // 1.1.0.207 (user): 10 stay, the rest hunt
         constexpr ULONGLONG kRichReclaimMs = 2000; // per-unit spacing of the DEFEND-override re-order
-        constexpr int kRichMaxFactories = 8;
+        constexpr int kRichMaxFactories = 3;
         constexpr int kRichMaxUnits = 160;
         // 1.1.0.255: the Recycler builds the Factory and Armory (avrecy.odf
         // buildItem6/7); the constructor no longer does.
-        constexpr int kRichMaxArmories = 2;
+        // 1.1.0.257 (user 2026-12-27: "there are too many armories and
+        // factories. it should only build up what the map makes"): a base
+        // grows to 3 factories and 1 armory at most, and never more producer
+        // structures than the map's geysers can hold (the Recycler counts as
+        // one of them).
+        constexpr int kRichMaxArmories = 1;
         constexpr ULONGLONG kRichRecyclerOrderMs = 10000;
         constexpr ULONGLONG kRichProcDeployMs = 8000;
         bool g_RichUnitsOff = false;
@@ -5288,6 +5293,8 @@ namespace BZROpenShim::Hooks
                 void* recycler = nullptr;
                 void* residentProducers[16] = {};
                 int residentProducerCount = 0;
+                int residentFactoryCount = 0;
+                int residentArmoryCount = 0;
                 AiPlacementPolicy::Point geyserPts[64];
                 uint32_t geyserHandles[64] = {};
                 void* geyserObjs[64] = {};
@@ -5327,8 +5334,22 @@ namespace BZROpenShim::Hooks
                     }
                     if (labelled && ExpandIsBuildingLabel(label) && allBlockCount < 192)
                     {
+                        // 1.1.0.256: only STANDING structures block a geyser - a
+                        // factory/armory/recycler craft counts only while deployed
+                        // (state 2). Live 1.1.0.255: undeployed craft were blocks
+                        // too, so the free-geyser pick flipped between two
+                        // geysers as the craft moved and factories hopped from
+                        // geyser to geyser without deploying.
+                        bool isBlock = true;
+                        if (std::strcmp(label, "factory") == 0 || std::strcmp(label, "armory") == 0 ||
+                            std::strcmp(label, "recycler") == 0)
+                        {
+                            int32_t labelState = 0;
+                            isBlock = ReadInt(reinterpret_cast<uintptr_t>(obj) + kCraftDeployState, labelState) &&
+                                      labelState == kDeployed;
+                        }
                         float ox = 0.0f, oy = 0.0f, oz = 0.0f;
-                        if (SafeReadObjectPosition(obj, ox, oy, oz))
+                        if (isBlock && SafeReadObjectPosition(obj, ox, oy, oz))
                             allBlocks[allBlockCount++] = AiPlacementPolicy::Point{ ox, oz };
                     }
                     int objTeam = 0;
@@ -5366,6 +5387,10 @@ namespace BZROpenShim::Hooks
                         else if (residentProducerCount < 16)
                         {
                             residentProducers[residentProducerCount++] = obj;
+                            if (std::strstr(odf, "muf") != nullptr)
+                                ++residentFactoryCount;
+                            else
+                                ++residentArmoryCount;
                         }
                     }
                     if (AiCommander::ClassifyName(odf) == AiCommander::Role::Building)
@@ -5499,8 +5524,20 @@ namespace BZROpenShim::Hooks
                     int rcw = 0, rpw = 0;
                     if (RichFactoryIdle(recycler, rcw, rpw))
                     {
-                        const bool wantFactory = factoryCount < kRichMaxFactories;
-                        const bool wantArmory = !wantFactory && armoryCount < kRichMaxArmories;
+                        // 1.1.0.256: the resident (un-deployed) craft count too -
+                        // live 1.1.0.255 built 18 factories because only the
+                        // deployed ones were counted.
+                        // 1.1.0.257: bounded by what the map gives - one geyser
+                        // per producer structure (Recycler included), plus the
+                        // small caps above.
+                        const int producerTotal =
+                            factoryCount + residentFactoryCount + armoryCount + residentArmoryCount;
+                        const bool geyserRoom =
+                            geyserCount > 0 && freeGeyserCount > 0 && producerTotal + 1 < geyserCount;
+                        const bool wantFactory =
+                            geyserRoom && factoryCount + residentFactoryCount < kRichMaxFactories;
+                        const bool wantArmory =
+                            geyserRoom && !wantFactory && armoryCount + residentArmoryCount < kRichMaxArmories;
                         if (wantFactory || wantArmory)
                         {
                             const char* stems[2] = { wantFactory ? "vmuf" : "vslf", wantFactory ? "muf" : "slf" };
@@ -5556,10 +5593,27 @@ namespace BZROpenShim::Hooks
                     const auto movingOrDeploying = [](int w) {
                         return w == 16 || w == 29 || w == 30 || w == 3 || w == RtsPlacement::kCmdDefend;
                     };
+                    // 1.1.0.256: a GO_TO_GEYSER (16) whose target geyser is not
+                    // free any more (another structure took it) is re-targeted;
+                    // otherwise a craft would drive at an occupied geyser forever.
+                    const auto isFreeGeyserHandle = [&](int who) {
+                        if (who == 0)
+                            return false;
+                        for (int f = 0; f < freeGeyserCount; ++f)
+                        {
+                            if (static_cast<uint32_t>(who) == geyserHandles[freeGeyserIdx[f]])
+                                return true;
+                        }
+                        return false;
+                    };
                     int ordered = 0;
                     for (int r = 0; r < residentProducerCount; ++r)
                     {
                         void* const prod = residentProducers[r];
+                        int32_t prodDeploy = 0;
+                        if (ReadInt(reinterpret_cast<uintptr_t>(prod) + kCraftDeployState, prodDeploy) &&
+                            (prodDeploy == 1 || prodDeploy == 3))
+                            continue; // deploying (1) / packing up (3): let it settle
                         int curWhat = 0, pendWhat = 0;
                         if (!ReadInt(reinterpret_cast<uintptr_t>(prod) + RtsPlacement::kCurrentRecordOffset +
                                          RtsPlacement::kRecordWhatOffset,
@@ -5569,7 +5623,21 @@ namespace BZROpenShim::Hooks
                                      pendWhat))
                             continue;
                         if (movingOrDeploying(curWhat) || movingOrDeploying(pendWhat))
-                            continue;
+                        {
+                            int curWho = 0, pendWho = 0;
+                            ReadInt(reinterpret_cast<uintptr_t>(prod) + RtsPlacement::kCurrentRecordOffset +
+                                        RtsPlacement::kRecordWhoOffset,
+                                    curWho);
+                            ReadInt(reinterpret_cast<uintptr_t>(prod) + RtsPlacement::kPendingRecordOffset +
+                                        RtsPlacement::kRecordWhoOffset,
+                                    pendWho);
+                            const bool goStale = (curWhat == 16 && !isFreeGeyserHandle(curWho)) ||
+                                                 (pendWhat == 16 && !isFreeGeyserHandle(pendWho));
+                            const bool otherMove = (curWhat != 16 && movingOrDeploying(curWhat)) ||
+                                                   (pendWhat != 16 && movingOrDeploying(pendWhat));
+                            if (!goStale || otherMove)
+                                continue;
+                        }
                         float px = 0.0f, py = 0.0f, pz = 0.0f;
                         if (!SafeReadObjectPosition(prod, px, py, pz))
                             continue;
