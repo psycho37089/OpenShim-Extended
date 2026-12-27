@@ -205,6 +205,19 @@ namespace BZROpenShim
                 return q ? q->count : 0;
             }
 
+            // 1.1.0.244: how many copies of cls this producer still has queued.
+            int CountOf(uint32_t handle, uint32_t cls) const
+            {
+                const ProducerQueue* q = Find(handle);
+                if (!q)
+                    return 0;
+                int n = 0;
+                for (int i = 0; i < q->count; ++i)
+                    if (q->classes[i] == cls)
+                        ++n;
+                return n;
+            }
+
             bool Contains(uint32_t handle, uint32_t cls) const
             {
                 const ProducerQueue* q = Find(handle);

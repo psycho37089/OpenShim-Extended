@@ -60,6 +60,12 @@ namespace
         Check(t.Depth(5) == 0 && t.Front(5) == 0 && t.Depth(7) == 1, "clear drops only that producer's queue");
         t.Clear(9);
         Check(t.Depth(7) == 1, "clear of an unknown producer is a no-op");
+        // 1.1.0.244: CountOf = copies of one class (the factory-menu badge).
+        t.Push(7, 0x2000);
+        t.Push(7, 0x3000);
+        Check(t.CountOf(7, 0x3000) == 1 && t.CountOf(7, 0x2000) == 0 && t.CountOf(7, 0x9999) == 0,
+            "count of one class in the queue");
+        Check(t.CountOf(5, 0x3000) == 0, "count on an empty producer is 0");
 
         Table cap;
         for (int i = 0; i < kMaxEntries; ++i)

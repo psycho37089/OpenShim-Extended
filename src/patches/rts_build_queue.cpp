@@ -842,6 +842,32 @@ namespace BZROpenShim::Hooks
         return 1;
     }
 
+    // 1.1.0.244: how many copies of cls the selected deployed producer(s) still have
+    // to build: queue entries of that class plus the one building right now. 0: no
+    // badge (the factory menu row keeps its plain "07 P" cost).
+    int RtsBuildQueueCountForClass(uint32_t cls)
+    {
+        if (!g_Active.load(std::memory_order_acquire) || cls == 0)
+            return 0;
+        uint32_t playerTeam = 0;
+        if (!ReadPlayerTeam(playerTeam))
+            return 0;
+        uint32_t handles[Q::kMaxProducers] = {};
+        const int n = SelectedOwnProducers(handles, Q::kMaxProducers, playerTeam);
+        if (n <= 0)
+            return 0;
+        int total = 0;
+        std::lock_guard<std::mutex> lock(g_TableMutex);
+        for (int i = 0; i < n; ++i)
+        {
+            total += g_Table.CountOf(handles[i], cls);
+            void* const obj = SafeGetObj(handles[i]);
+            if (obj && BuildClassOf(obj) == cls)
+                ++total;
+        }
+        return total;
+    }
+
     // 1.1.0.243: Shift+Space cancels the queue (every queued pick of the selected
     // deployed producers) and turns the queue mode off. True: handled (swallow).
     bool RtsBuildQueueCancelSelection()

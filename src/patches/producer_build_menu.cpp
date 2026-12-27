@@ -733,6 +733,36 @@ namespace BZROpenShim
         }
 
 #if defined(_M_IX86)
+        // 1.1.0.244: after the cost is formatted ("07") append the queue badge
+        // " X2" when the selected deployed producer still has copies of this class
+        // queued or building (the factory menu row then reads "07 P X2").
+        static void __cdecl AppendQueueBadgeToCost(char* buf, uint32_t modeClass)
+        {
+            if (!buf || buf[0] == 0)
+                return;
+            int n = RtsBuildQueueCountForClass(modeClass);
+            if (n <= 0)
+                return;
+            const size_t len = std::strlen(buf);
+            if (len >= 24)
+                return;
+            char suffix[16];
+            int l = 0;
+            suffix[l++] = ' ';
+            suffix[l++] = 'X';
+            char digits[8];
+            int d = 0;
+            while (n > 0 && d < 7)
+            {
+                digits[d++] = static_cast<char>('0' + (n % 10));
+                n /= 10;
+            }
+            while (d > 0)
+                suffix[l++] = digits[--d];
+            suffix[l] = 0;
+            std::strcat(buf, suffix);
+        }
+
         // Entered in place of sprintf: [esp+4] buf, [esp+8] "%02ld",
         // [esp+0xC] cost; ebp is still ControlPanel::Render's frame.
         static __declspec(naked) void ModeScrapCostFormatThunk()
@@ -745,8 +775,21 @@ namespace BZROpenShim
                 add esp, 4
                 test al, al
                 jnz hide_cost
+                mov edx, dword ptr [esp + 0x04]
+                mov ecx, dword ptr [esp + 0x08]
+                mov eax, dword ptr [esp + 0x0C]
+                push eax
+                push ecx
+                push edx
                 mov eax, g_ModeScrapCostSprintfSlot
-                jmp dword ptr [eax]
+                call dword ptr [eax]
+                add esp, 0x0C
+                push dword ptr [ebp - 0x3BC]
+                push dword ptr [esp + 0x08]
+                call AppendQueueBadgeToCost
+                add esp, 8
+                xor eax, eax
+                ret
             hide_cost:
                 mov eax, dword ptr [esp + 4]
                 mov byte ptr [eax], 0
