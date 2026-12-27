@@ -1766,6 +1766,7 @@ namespace BZROpenShim
              g_BzrFn_ControlPanelPostLoad && g_BzrFn_ControlPanelCleanup)
                 ? "bound"
                 : "incomplete; producer menu slots stand down");
+        InstallProducerMenuCostHook();
         Log(L"[FLAG] Multiplayer flag UI: %hs\n",
             ShouldEnableMultiplayerFlagUi() ? "enabled" : "disabled");
         EnsureBansConfigLoaded();

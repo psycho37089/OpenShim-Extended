@@ -1483,6 +1483,17 @@ namespace BZROpenShim
             g_BzrFn_ControlPanelCleanup(self);
     }
 
+    // 1.1.0.245: bind the mode-cost sprintf site at boot (it used to be installed
+    // only when a producer-menu stub was allocated, so the stock list prices never
+    // went through ModeScrapCostFormatThunk and the queue badge never showed).
+    namespace Hooks
+    {
+        void InstallProducerMenuCostHook()
+        {
+            InstallModeScrapCostHookIfPossible();
+        }
+    }
+
     namespace
     {
         struct ProducerMenuPatchRow
