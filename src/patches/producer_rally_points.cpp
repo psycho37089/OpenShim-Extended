@@ -2024,7 +2024,7 @@ namespace BZROpenShim::Hooks
                 qShift = qSpace;
                 std::memcpy(qShift.name, "Shift", 6);
                 qShift.nameLen = 5;
-                float spaceTW = 0.0f, shiftTW = 0.0f, cancelW = 0.0f, th = 0.0f;
+                float spaceTW = 0.0f, shiftTW = 0.0f, cancelW = 0.0f, noActionW = 0.0f, goToW = 0.0f, th = 0.0f;
                 bool okMeas = false;
                 __try
                 {
@@ -2035,6 +2035,10 @@ namespace BZROpenShim::Hooks
                     meas(in.font, qShift.name, &shiftTW, &th);
                     th = 0.0f;
                     meas(in.font, "Cancel", &cancelW, &th);
+                    th = 0.0f;
+                    meas(in.font, "No Action", &noActionW, &th);
+                    th = 0.0f;
+                    meas(in.font, "Go To", &goToW, &th);
                     okMeas = true;
                 }
                 __except (EXCEPTION_EXECUTE_HANDLER)
@@ -2046,12 +2050,14 @@ namespace BZROpenShim::Hooks
                 {
                     const int qSpaceW = Policy::KeyCapWidthPx(qSpace.atlasW, sx, qSpace.nameLen, spaceTW);
                     const int qShiftW = Policy::KeyCapWidthPx(qShift.atlasW, sx, qShift.nameLen, shiftTW);
-                    // 1.1.0.251: right-aligned to the panel's row right edge instead of
-                    // the Rally column - the group overlapped the stock 'No Action'
-                    // text on the SPACE row (screenshot 18:59).
-                    const int rightEdge = in.rowRight - 3 * in.inset;
-                    const int qLabelX = rightEdge - static_cast<int>(cancelW);
-                    const int qGroupLeft = qLabelX - in.inset - qSpaceW - in.inset - qShiftW;
+                    // 1.1.0.252: the group starts just right of the stock SPACE label
+                    // ('No Action' / 'Go To' drawn at spaceX) - both right-alignment
+                    // attempts (Rally column, rowRight - 3 inset) still drew the
+                    // SHIFT cap on top of 'No Action' (screenshot 19:06: the label is
+                    // in the same 4K pixels, rowRight is the 2560-scale rect).
+                    const float stockW = noActionW > goToW ? noActionW : goToW;
+                    const int qGroupLeft = in.spaceX + static_cast<int>(stockW) + 2 * in.inset;
+                    const int qLabelX = qGroupLeft + in.inset + qSpaceW + in.inset + qShiftW;
                     if (qSpaceW > 0 && qShiftW > 0 && qGroupLeft > in.spaceX - in.inset &&
                         (in.viewportW <= 0 || qLabelX + static_cast<int>(cancelW) <= in.viewportW))
                     {
