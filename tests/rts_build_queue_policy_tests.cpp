@@ -52,6 +52,14 @@ namespace
         Check(t.RemoveLast(5, 0x3000) == -1 && t.RemoveLast(6, 0x1000) == -1, "not queued: -1");
         Check(t.RemoveLast(5, 0x2000) == 1 && t.Front(5) == 0x1000, "removes from the middle of the order");
         Check(t.RemoveLast(5, 0x1000) == 0 && t.ProducerCount() == 0, "an emptied queue frees its slot");
+        // 1.1.0.243: Clear drops the whole queue of one producer (Shift+Space cancel).
+        t.Push(5, 0x1000);
+        t.Push(5, 0x2000);
+        t.Push(7, 0x3000);
+        t.Clear(5);
+        Check(t.Depth(5) == 0 && t.Front(5) == 0 && t.Depth(7) == 1, "clear drops only that producer's queue");
+        t.Clear(9);
+        Check(t.Depth(7) == 1, "clear of an unknown producer is a no-op");
 
         Table cap;
         for (int i = 0; i < kMaxEntries; ++i)

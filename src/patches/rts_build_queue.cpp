@@ -841,4 +841,34 @@ namespace BZROpenShim::Hooks
                 return 2;
         return 1;
     }
+
+    // 1.1.0.243: Shift+Space cancels the queue (every queued pick of the selected
+    // deployed producers) and turns the queue mode off. True: handled (swallow).
+    bool RtsBuildQueueCancelSelection()
+    {
+        if (!g_Active.load(std::memory_order_acquire))
+            return false;
+        uint32_t playerTeam = 0;
+        if (!ReadPlayerTeam(playerTeam))
+            return false;
+        uint32_t handles[Q::kMaxProducers] = {};
+        const int n = SelectedOwnProducers(handles, Q::kMaxProducers, playerTeam);
+        if (n <= 0)
+            return false;
+        bool any = false;
+        {
+            std::lock_guard<std::mutex> lock(g_TableMutex);
+            for (int i = 0; i < n; ++i)
+            {
+                if (g_Table.Depth(handles[i]) > 0 || g_Mode.On(handles[i]))
+                    any = true;
+                g_Table.Clear(handles[i]);
+                g_Mode.Set(handles[i], false);
+            }
+            UpdateModeProducers();
+        }
+        if (any)
+            Log(L"[BUILDQ] queue cancelled for %d selected producer(s) (handle 0x%08X)\n", n, handles[0]);
+        return any;
+    }
 }

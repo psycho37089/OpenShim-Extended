@@ -673,6 +673,13 @@ namespace BZROpenShim::Hooks
             // 1.1.0.236: SPACE with an own Recycler / Factory selected toggles the
             // queue mode (RtsBuildQueue); handled keys are swallowed so the
             // stock SPACE reticle command does not run for that selection.
+            // 1.1.0.243: Shift+Space cancels the build queue of the selected producers
+            // (and leaves the queue mode).
+            if (msg == Policy::kWmKeyDown && w == VK_SPACE && (static_cast<uint32_t>(l) & 0x40000000u) == 0 &&
+                (GetKeyState(VK_SHIFT) & 0x8000) != 0 && (GetKeyState(VK_CONTROL) & 0x8000) == 0 &&
+                (GetKeyState(VK_MENU) & 0x8000) == 0 && !g_Armed.load(std::memory_order_acquire) &&
+                RtsBuildQueueCancelSelection())
+                return 0;
             // 1.1.0.241: Shift+Q toggles the build-queue mode (SPACE was the key
             // in 1.1.0.236-240, but SPACE is the stock Go To / the rally confirm).
             if (msg == Policy::kWmKeyDown && w == 'Q' && (static_cast<uint32_t>(l) & 0x40000000u) == 0 &&

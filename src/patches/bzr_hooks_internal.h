@@ -1732,6 +1732,7 @@ namespace BZROpenShim
         // label state (0 none, 1 selected mode off, 2 selected mode on).
         bool RtsBuildQueueToggleModeSelection();
         int RtsBuildQueueSpaceLabelState();
+        bool RtsBuildQueueCancelSelection(); // 1.1.0.243 Shift+Space: drop the queue, mode off
         // PRODMENU services for UnitLoadouts (producer_build_menu.cpp): the stock
         // Producer::UpdateModeList over an empty page, a button whose cost text
         // is hidden, and a mode-list rebuild through vtable slot 23.
