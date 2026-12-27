@@ -88,6 +88,10 @@ namespace BZROpenShim::Hooks
 
         std::mutex g_TableMutex;
         Q::Table g_Table;
+        // 1.1.0.236: queue mode (SPACE) handles + the ControlPanel global.
+        Q::ModeTable g_Mode;
+        std::atomic<int> g_ModeProducers{ 0 };
+        uint32_t g_ControlPanelAddr = 0;
 
         void LogBudgeted(const wchar_t* fmt, ...)
         {
@@ -283,13 +287,20 @@ namespace BZROpenShim::Hooks
             g_QueuedProducers.store(g_Table.ProducerCount(), std::memory_order_release);
         }
 
+        void UpdateModeProducers()
+        {
+            g_ModeProducers.store(g_Mode.Count(), std::memory_order_release);
+        }
+
         void ClearProducer(uint32_t handle, Q::ClearReason reason)
         {
             int dropped = 0;
             {
                 std::lock_guard<std::mutex> lock(g_TableMutex);
                 dropped = g_Table.Clear(handle);
+                g_Mode.Clear(handle);
                 UpdateQueuedProducers();
+                UpdateModeProducers();
             }
             if (dropped > 0)
                 LogBudgeted(L"[BUILDQ] cleared handle=0x%08X entries=%d (%hs)\n", handle, dropped,
@@ -302,7 +313,9 @@ namespace BZROpenShim::Hooks
             {
                 std::lock_guard<std::mutex> lock(g_TableMutex);
                 dropped = g_Table.ClearAll();
+                g_Mode.ClearAll();
                 UpdateQueuedProducers();
+                UpdateModeProducers();
             }
             if (dropped > 0)
                 LogBudgeted(L"[BUILDQ] cleared all entries=%d (%hs)\n", dropped, Q::ReasonName(reason));
@@ -354,6 +367,7 @@ namespace BZROpenShim::Hooks
                 { "InputHeldModifierKeys", &g_HeldModsAddr },
                 { "RecyclerVtable", &g_RecyclerVtable },
                 { "FactoryVtable", &g_FactoryVtable },
+                { "ControlPanelGlobal", &g_ControlPanelAddr },
             };
             // The refuse sound is optional (SafePlayRefuse tolerates null).
             const uint32_t sound = HookEngine::ResolveNamedAddress("PlayGlobalSound");
@@ -407,6 +421,7 @@ namespace BZROpenShim::Hooks
                     ClearProducer(handle, Q::ClearReason::Dead);
                     continue;
                 }
+                const uint32_t buildClass = BuildClassOf(obj);
                 int depth = 0;
                 uint32_t front = 0;
                 bool hasIssued = false;
@@ -419,7 +434,6 @@ namespace BZROpenShim::Hooks
                 }
                 if (depth <= 0 || front == 0)
                     continue;
-                const uint32_t buildClass = BuildClassOf(obj);
                 if (buildClass != 0)
                     continue; // still building; nothing to compute
                 // Only on an idle or build command; anything else is another order.
@@ -440,6 +454,33 @@ namespace BZROpenShim::Hooks
                 const bool ok = SafeSetActiveMode(obj, static_cast<int>(front));
                 LogBudgeted(L"[BUILDQ] issued handle=0x%08X class=0x%08X left=%d%hs\n", handle, front, depth - 1,
                             ok ? "" : " FAILED");
+            }
+            // 1.1.0.236: queue mode (SPACE) turns off when the queue has finished
+            // (nothing queued, nothing building, no entry just issued).
+            uint32_t modeHandles[Q::kMaxProducers] = {};
+            int modeCount = 0;
+            {
+                std::lock_guard<std::mutex> lock(g_TableMutex);
+                modeCount = g_Mode.Collect(modeHandles, Q::kMaxProducers);
+            }
+            for (int i = 0; i < modeCount; ++i)
+            {
+                const uint32_t handle = modeHandles[i];
+                void* const obj = SafeGetObj(handle);
+                bool finished = true;
+                if (obj && IsLiveOwnProducer(obj, playerTeam))
+                {
+                    std::lock_guard<std::mutex> lock(g_TableMutex);
+                    finished = Q::ModeFinished(g_Table.Depth(handle), BuildClassOf(obj), g_Table.RecentlyIssued(handle, now));
+                }
+                if (!finished)
+                    continue;
+                {
+                    std::lock_guard<std::mutex> lock(g_TableMutex);
+                    g_Mode.Clear(handle);
+                    UpdateModeProducers();
+                }
+                Log(L"[BUILDQ] queue mode off handle=0x%08X (queue finished)\n", handle);
             }
         }
     }
@@ -509,7 +550,8 @@ namespace BZROpenShim::Hooks
 
     void TickRtsBuildQueue()
     {
-        if (!g_Active.load(std::memory_order_acquire) || g_QueuedProducers.load(std::memory_order_acquire) == 0)
+        if (!g_Active.load(std::memory_order_acquire) ||
+            (g_QueuedProducers.load(std::memory_order_acquire) == 0 && g_ModeProducers.load(std::memory_order_acquire) == 0))
             return;
         if (!InsideRenderQueueHookWithDeferral())
             RunRtsBuildQueue();
@@ -522,7 +564,8 @@ namespace BZROpenShim::Hooks
     {
         try
         {
-            if (!g_Active.load(std::memory_order_acquire) || g_QueuedProducers.load(std::memory_order_acquire) == 0)
+            if (!g_Active.load(std::memory_order_acquire) ||
+                (g_QueuedProducers.load(std::memory_order_acquire) == 0 && g_ModeProducers.load(std::memory_order_acquire) == 0))
                 return;
             const ULONGLONG now = GetTickCount64();
             if (now - g_LastDrainMs < Q::kDrainIntervalMs)
@@ -634,7 +677,7 @@ namespace BZROpenShim::Hooks
             std::lock_guard<std::mutex> lock(g_TableMutex);
             depth = g_Table.Depth(handle);
             action = Q::PlanPick(true, shift, Q::IsBusy(buildClass, depth, g_Table.RecentlyIssued(handle, GetTickCount64())),
-                                 depth, g_Table.Contains(handle, cls));
+                                 depth, g_Table.Contains(handle, cls), g_Mode.On(handle));
             if (action == Q::PickAction::Enqueue)
                 result = g_Table.Push(handle, cls); // 0: all 16 producer slots taken
             else if (action == Q::PickAction::RemoveLast)
@@ -705,5 +748,86 @@ namespace BZROpenShim::Hooks
         void* const obj = SafeGetObj(handle);
         out.waiting = obj && IsQueuedProducer(obj) && BuildClassOf(obj) == 0 && !Affordable(obj, front);
         return true;
+    }
+
+    // ---- queue mode (SPACE), 1.1.0.236 -----------------------------------------
+    // The ControlPanel selection, read as producer_rally_points.cpp does:
+    // selectNum at ControlPanel+0x188, handles at +0x1C.
+    namespace
+    {
+        constexpr size_t kSelectCountOffset = 0x188;
+        constexpr size_t kSelectHandlesOffset = 0x1C;
+        constexpr size_t kSelectMax = static_cast<size_t>((kSelectCountOffset - kSelectHandlesOffset) / 4);
+
+        int SelectedOwnProducers(uint32_t* out, int cap, uint32_t playerTeam)
+        {
+            if (g_ControlPanelAddr == 0 || !out || cap <= 0)
+                return 0;
+            uint32_t n = 0;
+            if (!ReadU32(g_ControlPanelAddr + kSelectCountOffset, n) || n == 0 || n > kSelectMax)
+                return 0;
+            int count = 0;
+            for (size_t i = 0; i < n && count < cap; ++i)
+            {
+                uint32_t handle = 0;
+                if (!ReadU32(g_ControlPanelAddr + kSelectHandlesOffset + 4u * i, handle) || handle == 0)
+                    continue;
+                void* const obj = SafeGetObj(handle);
+                if (!obj || !IsLiveOwnProducer(obj, playerTeam))
+                    continue;
+                out[count++] = handle;
+            }
+            return count;
+        }
+    }
+
+    // SPACE with a Recycler/Factory of ours selected: toggle the queue mode of
+    // the selected producers (any on -> all off, otherwise all on). True:
+    // handled, the key is swallowed so the stock SPACE reticle command does not
+    // run for this selection.
+    bool RtsBuildQueueToggleModeSelection()
+    {
+        if (!g_Active.load(std::memory_order_acquire))
+            return false;
+        uint32_t playerTeam = 0;
+        if (!ReadPlayerTeam(playerTeam))
+            return false;
+        uint32_t handles[Q::kMaxProducers] = {};
+        const int n = SelectedOwnProducers(handles, Q::kMaxProducers, playerTeam);
+        if (n <= 0)
+            return false;
+        bool anyOn = false;
+        {
+            std::lock_guard<std::mutex> lock(g_TableMutex);
+            for (int i = 0; i < n; ++i)
+                if (g_Mode.On(handles[i]))
+                    anyOn = true;
+            for (int i = 0; i < n; ++i)
+                g_Mode.Set(handles[i], !anyOn);
+            UpdateModeProducers();
+        }
+        Log(L"[BUILDQ] queue mode %hs for %d selected producer(s) (handle 0x%08X)\n", anyOn ? "off" : "on", n,
+            handles[0]);
+        return true;
+    }
+
+    // 0: queue feature inactive or no own producer selected (SPACE row stays
+    // stock); 1: selected, queue mode off; 2: selected, queue mode on.
+    int RtsBuildQueueSpaceLabelState()
+    {
+        if (!g_Active.load(std::memory_order_acquire))
+            return 0;
+        uint32_t playerTeam = 0;
+        if (!ReadPlayerTeam(playerTeam))
+            return 0;
+        uint32_t handles[Q::kMaxProducers] = {};
+        const int n = SelectedOwnProducers(handles, Q::kMaxProducers, playerTeam);
+        if (n <= 0)
+            return 0;
+        std::lock_guard<std::mutex> lock(g_TableMutex);
+        for (int i = 0; i < n; ++i)
+            if (g_Mode.On(handles[i]))
+                return 2;
+        return 1;
     }
 }

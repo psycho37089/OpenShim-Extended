@@ -152,6 +152,37 @@ namespace
     }
 }
 
+void QueueModeTests()
+{
+    // 1.1.0.236: queue mode (SPACE) - a pick enqueues even while idle.
+    Check(PlanPick(true, false, false, 0, false, true) == PickAction::Enqueue, "mode on, idle: enqueue");
+    Check(PlanPick(true, false, true, 2, false, true) == PickAction::Enqueue, "mode on, busy: enqueue");
+    Check(PlanPick(true, false, false, kMaxEntries, false, true) == PickAction::Refuse, "mode on, full: refuse");
+    Check(PlanPick(true, true, false, 0, false, true) == PickAction::Stock, "mode on, Shift, not queued: stock");
+    Check(PlanPick(true, false, false, 0, false, false) == PickAction::Stock, "mode off, idle: stock");
+
+    Check(ModeFinished(0, 0), "nothing queued and not building: finished");
+    Check(!ModeFinished(1, 0), "queued: not finished");
+    Check(!ModeFinished(0, 0x1234), "building: not finished");
+    Check(!ModeFinished(0, 0, true), "just issued: not finished");
+
+    ModeTable m;
+    Check(!m.On(7) && m.Count() == 0, "empty mode table");
+    Check(m.Set(7, true) && m.On(7) && m.Count() == 1, "mode on");
+    Check(m.Set(7, true) && m.Count() == 1, "set twice stays one");
+    Check(m.Set(8, true) && m.Count() == 2, "second producer");
+    uint32_t got[kMaxProducers] = {};
+    Check(m.Collect(got, kMaxProducers) == 2 && got[0] == 7 && got[1] == 8, "collect");
+    m.Clear(7);
+    Check(!m.On(7) && m.On(8) && m.Count() == 1, "clear one");
+    m.ClearAll();
+    Check(m.Count() == 0 && !m.On(8), "clear all");
+    ModeTable full;
+    for (int i = 1; i <= kMaxProducers; ++i)
+        Check(full.Set(static_cast<uint32_t>(i), true), "fill mode table");
+    Check(!full.Set(999, true) && full.Count() == kMaxProducers, "mode table capped");
+}
+
 int main()
 {
     BusyTests();
@@ -161,5 +192,6 @@ int main()
     RecentIssueTests();
     DrainTests();
     TextTests();
+    QueueModeTests();
     return OpenShimTest::ExitCode();
 }

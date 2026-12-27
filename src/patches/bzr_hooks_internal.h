@@ -1727,6 +1727,11 @@ namespace BZROpenShim
         // Badge scan/painter (producer_badges.cpp): the producer's queue size
         // and whether its next entry waits for scrap or pilots. False: no queue.
         bool RtsBuildQueueBadgeQuery(uint32_t handle, RtsBuildQueuePolicy::BadgeInfo& out);
+        // Queue mode (SPACE, 1.1.0.236): toggle for the selected own Recycler /
+        // Factory producers (true: handled, swallow the key); and the SPACE row
+        // label state (0 none, 1 selected mode off, 2 selected mode on).
+        bool RtsBuildQueueToggleModeSelection();
+        int RtsBuildQueueSpaceLabelState();
         // PRODMENU services for UnitLoadouts (producer_build_menu.cpp): the stock
         // Producer::UpdateModeList over an empty page, a button whose cost text
         // is hidden, and a mode-list rebuild through vtable slot 23.

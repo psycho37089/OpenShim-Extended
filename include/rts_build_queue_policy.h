@@ -69,17 +69,83 @@ namespace BZROpenShim
 
         // active: option on, hooks bound, single player. shiftHeld: Shift
         // down and the stock multi-select modifier clear. hasMatch: the item
-        // is in this producer's queue.
-        inline PickAction PlanPick(bool active, bool shiftHeld, bool busy, int queuedDepth, bool hasMatch)
+        // is in this producer's queue. queueMode (1.1.0.236, SPACE): the
+        // producer's queue mode is on, so a pick enqueues even while the
+        // producer is idle and its queue is empty (the drain issues it).
+        inline PickAction PlanPick(bool active, bool shiftHeld, bool busy, int queuedDepth, bool hasMatch,
+                                   bool queueMode = false)
         {
             if (!active)
                 return PickAction::Stock;
             if (shiftHeld)
                 return hasMatch ? PickAction::RemoveLast : PickAction::Stock;
-            if (!busy)
+            if (!busy && !queueMode)
                 return PickAction::Stock;
             return queuedDepth >= kMaxEntries ? PickAction::Refuse : PickAction::Enqueue;
         }
+
+        // 1.1.0.236: queue mode (SPACE) turns itself off once the queue has
+        // finished: nothing queued, nothing building, no just-issued entry.
+        inline bool ModeFinished(int queuedDepth, uint32_t buildClass, bool recentlyIssued = false)
+        {
+            return queuedDepth <= 0 && buildClass == 0 && !recentlyIssued;
+        }
+
+        // Per-producer queue-mode handles (fixed storage; the owner locks).
+        class ModeTable
+        {
+        public:
+            bool On(uint32_t handle) const
+            {
+                for (int i = 0; i < m_count; ++i)
+                    if (m_handles[i] == handle)
+                        return true;
+                return false;
+            }
+            int Count() const { return m_count; }
+            bool Set(uint32_t handle, bool on)
+            {
+                if (handle == 0)
+                    return false;
+                if (on)
+                {
+                    if (On(handle))
+                        return true;
+                    if (m_count >= kMaxProducers)
+                        return false;
+                    m_handles[m_count++] = handle;
+                    return true;
+                }
+                for (int i = 0; i < m_count; ++i)
+                {
+                    if (m_handles[i] == handle)
+                    {
+                        m_handles[i] = m_handles[m_count - 1];
+                        m_handles[--m_count] = 0;
+                        return true;
+                    }
+                }
+                return true;
+            }
+            void Clear(uint32_t handle) { Set(handle, false); }
+            void ClearAll()
+            {
+                for (int i = 0; i < m_count; ++i)
+                    m_handles[i] = 0;
+                m_count = 0;
+            }
+            int Collect(uint32_t* out, int cap) const
+            {
+                int n = 0;
+                for (int i = 0; i < m_count && n < cap; ++i)
+                    out[n++] = m_handles[i];
+                return n;
+            }
+
+        private:
+            uint32_t m_handles[kMaxProducers] = {};
+            int m_count = 0;
+        };
 
         // The stock StartBuild test (0x005AECB0): both costs must be covered.
         inline bool CanAfford(int scrapCost, int scrap, int pilotCost, int pilots)
