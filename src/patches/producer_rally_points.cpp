@@ -2013,7 +2013,7 @@ namespace BZROpenShim::Hooks
             // SHIFT V CLEAR row: [Shift] [Space] Cancel, right-aligned to the
             // Rally column. Shown whenever a deployed own producer is selected
             // (the queue module's SpaceLabelState is 1 or 2 then).
-            if (RtsBuildQueueSpaceLabelState() != 0)
+            if (RtsBuildQueueHintShown())
             {
                 KeyCapSpec qSpace, qShift;
                 qSpace.valid = true;
@@ -2047,7 +2047,8 @@ namespace BZROpenShim::Hooks
                     const int qSpaceW = Policy::KeyCapWidthPx(qSpace.atlasW, sx, qSpace.nameLen, spaceTW);
                     const int qShiftW = Policy::KeyCapWidthPx(qShift.atlasW, sx, qShift.nameLen, shiftTW);
                     const int columnRight = placed.labelX + static_cast<int>(layout.labelW);
-                    const int qLabelX = columnRight - static_cast<int>(cancelW);
+                    // 1.1.0.250: nudged right by one inset (user: move it a bit to the right).
+                    const int qLabelX = columnRight - static_cast<int>(cancelW) + in.inset;
                     const int qGroupLeft = qLabelX - in.inset - qSpaceW - in.inset - qShiftW;
                     if (qSpaceW > 0 && qShiftW > 0 && qGroupLeft > in.spaceX - in.inset &&
                         (in.viewportW <= 0 || qLabelX + static_cast<int>(cancelW) <= in.viewportW))

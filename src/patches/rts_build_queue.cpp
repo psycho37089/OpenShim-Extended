@@ -842,6 +842,85 @@ namespace BZROpenShim::Hooks
         return 1;
     }
 
+    // 1.1.0.250: geyser check - the queue cancel hint shows only on a deployed
+    // Recycler/Factory that is using a geyser (a "geyser" object within 25 m).
+    constexpr float kGeyserUseRadiusM = 25.0f;
+
+    bool ReadObjectPos(void* obj, float& x, float& y, float& z)
+    {
+        const uintptr_t b = reinterpret_cast<uintptr_t>(obj);
+        return ReadBytes(b + 0x108, &x, 4) && ReadBytes(b + 0x10C, &y, 4) && ReadBytes(b + 0x110, &z, 4);
+    }
+
+    bool ProducerOnGeyser(void* obj)
+    {
+        float px = 0.0f, py = 0.0f, pz = 0.0f;
+        if (!ReadObjectPos(obj, px, py, pz))
+            return false;
+        static uint32_t s_global = 0;
+        if (s_global == 0)
+            s_global = HookEngine::ResolveNamedAddress("GameObject::objectList");
+        if (s_global == 0)
+            return false;
+        bool on = false;
+        __try
+        {
+            const uint8_t* vec = *reinterpret_cast<uint8_t* const*>(s_global);
+            if (!vec)
+                return false;
+            void* const* first = *reinterpret_cast<void* const* const*>(vec);
+            void* const* last = *reinterpret_cast<void* const* const*>(vec + 4);
+            if (!first || last < first)
+                return false;
+            const size_t avail = static_cast<size_t>(last - first);
+            if (avail > 4096)
+                return false;
+            for (size_t i = 0; i < avail; ++i)
+            {
+                void* const o = first[i];
+                if (!o)
+                    continue;
+                char label[24] = {};
+                if (!TryGetCraftClassLabel(o, label, sizeof(label)) || std::strcmp(label, "geyser") != 0)
+                    continue;
+                float gx = 0.0f, gy = 0.0f, gz = 0.0f;
+                if (!ReadObjectPos(o, gx, gy, gz))
+                    continue;
+                const float dx = gx - px, dz = gz - pz;
+                if (dx * dx + dz * dz <= kGeyserUseRadiusM * kGeyserUseRadiusM)
+                {
+                    on = true;
+                    break;
+                }
+            }
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            return false;
+        }
+        return on;
+    }
+
+    // True when a deployed own Recycler/Factory on a geyser is selected: the
+    // queue cancel hint row is drawn then.
+    bool RtsBuildQueueHintShown()
+    {
+        if (!g_Active.load(std::memory_order_acquire))
+            return false;
+        uint32_t playerTeam = 0;
+        if (!ReadPlayerTeam(playerTeam))
+            return false;
+        uint32_t handles[Q::kMaxProducers] = {};
+        const int n = SelectedOwnProducers(handles, Q::kMaxProducers, playerTeam);
+        for (int i = 0; i < n; ++i)
+        {
+            void* const obj = SafeGetObj(handles[i]);
+            if (obj && ProducerOnGeyser(obj))
+                return true;
+        }
+        return false;
+    }
+
     // 1.1.0.244: how many copies of cls the selected deployed producer(s) still have
     // to build: queue entries of that class plus the one building right now. 0: no
     // badge (the factory menu row keeps its plain "07 P" cost).

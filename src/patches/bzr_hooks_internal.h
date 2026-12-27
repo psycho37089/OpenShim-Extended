@@ -1732,6 +1732,7 @@ namespace BZROpenShim
         // label state (0 none, 1 selected mode off, 2 selected mode on).
         bool RtsBuildQueueToggleModeSelection();
         int RtsBuildQueueSpaceLabelState();
+        bool RtsBuildQueueHintShown(); // 1.1.0.250 deployed own producer on a geyser selected
         bool RtsBuildQueueCancelSelection(); // 1.1.0.243 Shift+Space: drop the queue, mode off
         int RtsBuildQueueCountForClass(uint32_t cls); // 1.1.0.244 queue badge count for the factory menu row
         void InstallProducerMenuCostHook(); // 1.1.0.245: PRODMENU cost sprintf detour, always installed
