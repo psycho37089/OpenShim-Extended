@@ -5982,6 +5982,37 @@ namespace BZROpenShim::Hooks
                     // (GO_TO_GEYSER record) or ordered this pass is now skipped
                     // for the others.
                     bool geyserClaimed[64] = {};
+                    // 1.1.0.267: live 1.1.0.266 two undeployed factories both
+                    // held GO_TO_GEYSER 0xFF40000C - the claims of producers
+                    // later in the array were not registered before an earlier
+                    // producer picked its nearest free geyser. First pass: every
+                    // GO_TO_GEYSER record present now claims its geyser.
+                    for (int r = 0; r < residentProducerCount; ++r)
+                    {
+                        void* const claimedProd = residentProducers[r];
+                        int claimWhat[2] = { 0, 0 };
+                        if (!ReadInt(reinterpret_cast<uintptr_t>(claimedProd) + RtsPlacement::kCurrentRecordOffset +
+                                         RtsPlacement::kRecordWhatOffset,
+                                     claimWhat[0]) ||
+                            !ReadInt(reinterpret_cast<uintptr_t>(claimedProd) + RtsPlacement::kPendingRecordOffset +
+                                         RtsPlacement::kRecordWhatOffset,
+                                     claimWhat[1]))
+                            continue;
+                        for (int k = 0; k < 2; ++k)
+                        {
+                            if (claimWhat[k] != 16)
+                                continue;
+                            int who = 0;
+                            const uintptr_t rec = reinterpret_cast<uintptr_t>(claimedProd) +
+                                                  (k == 0 ? RtsPlacement::kCurrentRecordOffset
+                                                          : RtsPlacement::kPendingRecordOffset) +
+                                                  RtsPlacement::kRecordWhoOffset;
+                            ReadInt(rec, who);
+                            const int gi = freeGeyserIndexOf(who);
+                            if (gi >= 0)
+                                geyserClaimed[gi] = true;
+                        }
+                    }
                     int ordered = 0;
                     for (int r = 0; r < residentProducerCount; ++r)
                     {
