@@ -183,17 +183,12 @@ The OpenShim engine patch suite (build 1.1.0.273, upstream v1.0.0.90 base); ever
 [*][b]Rally points survive loading[/b] — matched back to the producer by class and position when handles change.
 [/list]
 
-[b]New in 1.1.0.270[/b]
+[b]New in 1.1.0.273[/b]
 [list]
-[*][b]Vulkan (DXVK)[/b] — I play this build on Vulkan (Renderer = Vulkan, Options → OpenShim → Video): the DXVK files now load before the first display call, so picking Vulkan launches cleanly.
-[*][b]CPU Affinity setting[/b] — Options → OpenShim → Experimental & Diagnostics: Off by default; pins the game to a performance core (I run it on — it cleared the menu lag).
-[*][b]Silos at the scrap piles[/b] — the AI's silos stand beside the scrap fields, not next to the Recycler.
-[*][b]Advanced AI expands[/b] — uses the map's other free geysers: up to 6 factories, 3 armories, 2 barracks; geysers are claimed once.
-[*][b]Howitzers hit what they aim at[/b] — shell reach is height-aware (574 m flat, less uphill): no more 573–575 m shots falling short.
-[*][b]The AI attacks more[/b] — every idle combat unit goes out (wingmen hunt, APCs/walkers attack the nearest enemy), units cleared off building sites.
-[*][b]Armory resupply fixed[/b] — pod orders go to the unit's nearest armory.
-[*][b]Build guard + retry[/b] — keeps buildings off geysers and scrap piles; retries another spot when one refuses.
-[*][b]Includes 1.1.0.253–1.1.0.270[/b] — CPU affinity, Vulkan launch fix, AI placement and silos, howitzer reach, resupply, sorties.
+[*][b]Silos go out to the scrap piles[/b] — the AI's silos now land beside the scrap fields away from the base: scrap leftovers inside the base are skipped, three rings per pile, outer-ring fallback.
+[*][b]Every factory builds[/b] — production rotates across all AI factories instead of one factory taking every order.
+[*][b]Stuck builds move on[/b] — a 45-second no-building order is blacklisted and retried elsewhere.
+[*][b]Includes 1.1.0.270–1.1.0.273[/b] — Vulkan (DXVK) launch fix, CPU Affinity setting (Options → OpenShim → Experimental & Diagnostics; off by default — I play with it on), silos at the scrap piles, Advanced AI expands onto the map's other geysers (6 factories, 3 armories), height-aware howitzer reach, more AI attacks, armory resupply.
 [/list]
 
 [b]What this adds[/b]
