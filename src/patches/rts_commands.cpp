@@ -2702,6 +2702,7 @@ namespace BZROpenShim::Hooks
             float y;
             float z;
             float r; // footprint radius (m), for the approach-slot target
+            void* obj; // 1.1.0.262: the site's game object (direct armory pod order)
         };
 
         bool TeamHasServiceSite(int team, const ServiceSite* sites, int count, uint8_t kind)
@@ -3538,9 +3539,45 @@ namespace BZROpenShim::Hooks
                     }
                 }
                 CaptureOrderForResume(obj, track, now);
-                const int mode = Policy::ResupplyMode(Policy::ResupplyHullDeficit(level, health, maxHealth)
-                                                          ? Policy::ResupplyAction::Repair
-                                                          : Policy::ResupplyAction::Reload);
+                const bool repairNeeded = Policy::ResupplyHullDeficit(level, health, maxHealth);
+                const int mode = Policy::ResupplyMode(repairNeeded ? Policy::ResupplyAction::Repair
+                                                                   : Policy::ResupplyAction::Reload);
+                // 1.1.0.262 (user 2026-12-27: "allied armories are not hitting
+                // their targets when resupplying"): order the team's armory
+                // directly with the engine's own pod command (what 10 GET_REPAIR
+                // / 11 GET_RELOAD - the order the player's own mode dispatch
+                // issues to the armory). Live 1.1.0.261: ExecuteMode(unit, 5)
+                // answered accepted every 10 s for eight deployed ally units
+                // (hull 22..226 of 2000, never healing) while the armory - idle,
+                // 252 scrap, registered in the team's slot 3 - never received a
+                // single command and no repairkit/ammopack ever spawned. The
+                // engine's unit-side dispatch fell through its checks (Redux
+                // 0x5FAD00 case 10) without ordering anything. SetCommand
+                // (armory, 10/11, unit) is the call that dispatch makes when it
+                // succeeds: the armory builds the kit and lobs it at the unit.
+                if (havePos)
+                {
+                    const ServiceSite* const armSite =
+                        NearestServiceSite(team, sites, siteCount, kSiteArmory, px, pz);
+                    void* const armoryObj = armSite ? armSite->obj : nullptr;
+                    if (armoryObj != nullptr)
+                    {
+                        int aw = -1;
+                        int apw = 0;
+                        if (ReadInt(reinterpret_cast<uintptr_t>(armoryObj) + kCurCmdWhatOffset, aw) &&
+                            ReadInt(reinterpret_cast<uintptr_t>(armoryObj) + kCurCmdWhatOffset + 0x20, apw) &&
+                            Policy::IsIdleWhat(aw) && Policy::IsIdleWhat(apw) &&
+                            SafeSetCommandObj(armoryObj, repairNeeded ? 10 : 11, obj))
+                        {
+                            g_ResupplyCooldown.Note(handle, now);
+                            if (InterlockedDecrement(&g_ResupplyLogBudget) >= 0)
+                                Log(L"[RTS] auto resupply armory order handle=0x%08X team=%d order=%hs armory=0x%08X what=%d ammo=%d/%d hull=%.0f/%.0f deployed=%d\n",
+                                    handle, team, repairNeeded ? "repair" : "reload", SafeGetHandle(armoryObj),
+                                    repairNeeded ? 10 : 11, ammo, maxAmmo, health, maxHealth, deployed ? 1 : 0);
+                            return;
+                        }
+                    }
+                }
                 bool accepted = false;
                 if (!SafeExecuteMode(obj, mode, accepted) || !accepted)
                 {
@@ -3697,7 +3734,7 @@ namespace BZROpenShim::Hooks
                     armoryTeams |= 1u << team;
                     if (siteCount < kMaxServiceSites && SafeReadObjectPosition(obj, ax, ay, az))
                         sites[siteCount++] = ServiceSite{ static_cast<uint8_t>(team), kSiteArmory, ax, ay, az,
-                                                         PPath::FootprintRadius(label) };
+                                                         PPath::FootprintRadius(label), obj };
                     continue;
                 }
                 uint8_t kinds = 0;
@@ -3716,7 +3753,7 @@ namespace BZROpenShim::Hooks
                 if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + kObjectTeamOffset, team) || team < 1 || team >= 32 ||
                     !SafeReadObjectPosition(obj, x, y, z))
                     continue;
-                sites[siteCount++] = ServiceSite{ static_cast<uint8_t>(team), kinds, x, y, z, PPath::FootprintRadius(label) };
+                sites[siteCount++] = ServiceSite{ static_cast<uint8_t>(team), kinds, x, y, z, PPath::FootprintRadius(label), obj };
             }
             if (armoryTeams == 0 && siteCount == 0)
                 return;
