@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Steam Workshop upload folder for the OpenShim 1.1.0.273 build.
+"""Build the Steam Workshop upload folder for the OpenShim 1.1.0.281 build.
 
 Layout mirrors the Campaign Reimagined item (item 3686673790) so the game-side
 auto-copy and OpenShim's own updater/asset-sync understand it:
@@ -30,7 +30,7 @@ REPO = args.repo
 CRITEM = args.cr_item
 OUT = args.out
 ITEM = os.path.join(OUT, "openshim")
-VERSION = "1.1.0.273"
+VERSION = "1.1.0.281"
 
 def sha256(path):
     h = hashlib.sha256()
@@ -171,16 +171,18 @@ with open(P("OPENSHIM_PIN.txt"), "w", newline="\r\n") as f:
 
 DESCRIPTION_TEXT = r"""[b]OpenShim — extended caps, regeneration, and an AI that builds big.[/b]
 
-The OpenShim engine patch suite (build 1.1.0.273, upstream v1.0.0.90 base); every switch lives on the [b]Options → OpenShim Features[/b] page.
+The OpenShim engine patch suite (build 1.1.0.281, upstream v1.0.0.90 base); every switch lives on the [b]Options → OpenShim Features[/b] page.
 
 [b]Lag in big battles?[/b] The one real win: turn [b]GLOW[/b] off (Options → Graphics) — it redraws the whole scene 4 extra times per frame, the biggest cost at 1,000+ units. [b]SkipNonEmissiveGlow=1[/b] in openshim.ini is lighter.
 
-[b]New in 1.1.0.252[/b]
+[b]New in 1.1.0.281[/b]
 [list]
-[*][b]Build queue[/b] — Shift+Q turns queue mode on for a deployed Recycler or Factory: picks add to the queue (up to 40), mixed units fine; it ends by itself when the last one is built.
-[*][b]Queue counter[/b] — the build-menu price shows the count ("07 P X5") and counts down as each launches.
-[*][b]Cancel the queue[/b] — Shift+Space clears it; the [Shift] [Space] Cancel row sits above Shift V Clear on a geyser-powered producer.
-[*][b]Rally points survive loading[/b] — matched back to the producer by class and position when handles change.
+[*][b]Crash fix[/b] — a destroyed unit left in an AI team list crashed the engine's hunt spot pick right after a Day Wrecker exploded; dead entries are cleared first.
+[*][b]Turrets hold their post[/b] — deployed turret tanks are no longer packed up by the AI's 8-second Deploy toggle, and a packed turret goes back to its post.
+[*][b]Outpost defence[/b] — every AI factory or armory out at a geyser gets two gun towers and a turret garrison on a ring around it.
+[*][b]AI attacks in stages[/b] — defence priority first, then waves of 6+ units at one target, then a 140 m defensive line at the base and outposts.
+[*][b]Faster AI production[/b] — every idle factory orders (3 per beat, every 2 s), the recycler expands at 25% scrap, and silos sit at the scrap piles.
+[*][b]Includes 1.1.0.274–1.1.0.281[/b] — silo placement fixes, wave attacks, defensive line, turret garrisons, outpost gun towers, faster production, crash fix.
 [/list]
 
 [b]New in 1.1.0.273[/b]
@@ -297,7 +299,7 @@ with open(f"{OUT}/Upload-README.txt", "w", newline="\r\n", encoding="utf-8") as 
         "What is inside (mirrors the Campaign Reimagined item layout, so the game-side\r\n"
         "auto-copy and OpenShim's own updater/asset-sync understand it):\r\n"
         "  winmm.dll, bzloader.dll, openshim.dll, bzfile_replace_helper.exe, bzfile.dll   loose bootstrap\r\n"
-        "  OpenShimManifest.lua          formatVersion 3, version 1.1.0.273, sha256+size for every payload\r\n"
+        "  OpenShimManifest.lua          formatVersion 3, version 1.1.0.281, sha256+size for every payload\r\n"
         "  *.payload                     the support files the runtime stages (patches.json, net.ini, ini...)\r\n"
         "  openshim/renderer/enhanced/   renderer asset set (118 files)\r\n"
         "  OpenShimPayload/ui/           custom widget asset set (29 files)\r\n"
