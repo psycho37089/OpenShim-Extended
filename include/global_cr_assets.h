@@ -29,6 +29,10 @@ namespace BZROpenShim
         // an Advanced (full) AI team that CR's aiCore drives (no native .aip
         // plan). rts_commands' expansion builder only orders those teams.
         bool SkirmishTeamUsesAiCore(int team);
+        // 1.1.0.278: true for Dynamic (Units) and Advanced (Full) AI teams -
+        // the teams the shim's AI helpers (production, towers, defence
+        // priority, line defence, wave attack) drive. Basic (Aip) excluded.
+        bool SkirmishTeamUsesAiHelpers(int team);
         // The folder those plans are served from (empty when not served). It
         // also holds the skirmish debriefs skirmw.des / skirml.des, which
         // exist from the first rebuild so the index has them; Skirmish

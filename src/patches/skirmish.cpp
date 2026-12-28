@@ -2876,5 +2876,30 @@ namespace BZROpenShim
             }
             return false;
         }
+
+        // 1.1.0.278 (user 2026-12-27: "for dynamic change it to 1 and 3 but they
+        // can build forces and defences, then they do 2"): Dynamic (Units) teams
+        // keep the native .aip plan for their buildings but CR's aiCore runs
+        // their units - the shim's AI helpers (force production, gun towers,
+        // defence priority, line defence, wave attack) now serve them too.
+        // Only Basic (Aip) teams stay untouched.
+        bool SkirmishTeamUsesAiHelpers(int team)
+        {
+            if (Skirmish::g_Phase != Skirmish::Phase::Spawned)
+                return false;
+            if (!AreSkirmishScriptsServed())
+                return false;
+            if (team == Skirmish::kPlayerTeam)
+                return false;
+            if (team == Skirmish::g_Config.aiTeam)
+                return Skirmish::g_Config.aiMode != Skirmish::Config::AiMode::Aip;
+            for (int s = 0; s < Skirmish::Config::kExtraAiSlots; ++s)
+            {
+                if (!Skirmish::g_ExtraActive[s] || team != Skirmish::g_Config.extra[s].team)
+                    continue;
+                return Skirmish::g_Config.extra[s].aiMode != Skirmish::Config::AiMode::Aip;
+            }
+            return false;
+        }
     }
 }

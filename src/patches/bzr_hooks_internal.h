@@ -331,6 +331,8 @@ namespace BZROpenShim
         // an Advanced (full) AI team that CR's aiCore drives (no native .aip
         // plan). rts_commands' expansion builder only orders those teams.
         bool SkirmishTeamUsesAiCore(int team);
+        // 1.1.0.278: Dynamic (Units) + Advanced (Full) AI teams (not Basic).
+        bool SkirmishTeamUsesAiHelpers(int team);
         // --- Ogre ABI value types -----------------------------------------
         struct OgreColourValue
         {

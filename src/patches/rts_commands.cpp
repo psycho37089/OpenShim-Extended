@@ -4651,7 +4651,8 @@ namespace BZROpenShim::Hooks
                 // AI-table slot - but an Advanced (full) AI team has one with
                 // an EMPTY plan (aiCore does its building), so the ally never
                 // got orders. The skirmish config says which teams are aiCore.
-                if (!Hooks::SkirmishTeamUsesAiCore(team))
+                // 1.1.0.278: Dynamic (Units) teams get the helpers too.
+                if (!Hooks::SkirmishTeamUsesAiHelpers(team))
                     continue;
                 int scrap = 0, scrapMax = 0;
                 if (!ReadExpandTeamScrap(team, scrap, scrapMax))
@@ -5886,7 +5887,9 @@ namespace BZROpenShim::Hooks
             FnFindClassByName findClass = reinterpret_cast<FnFindClassByName>(g_FnGameObjectClassFindByName);
             for (int team = 2; team < 16; ++team)
             {
-                if (!Hooks::SkirmishTeamUsesAiCore(team))
+                // 1.1.0.278: Dynamic (Units) teams get the helpers too (forces,
+                // defences, defence priority, line defence, then wave attack).
+                if (!Hooks::SkirmishTeamUsesAiHelpers(team))
                     continue;
                 int scrap = 0, scrapMax = 0;
                 if (!ReadExpandTeamScrap(team, scrap, scrapMax))
