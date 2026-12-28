@@ -5951,16 +5951,27 @@ namespace BZROpenShim::Hooks
                     // 1.1.0.256: a GO_TO_GEYSER (16) whose target geyser is not
                     // free any more (another structure took it) is re-targeted;
                     // otherwise a craft would drive at an occupied geyser forever.
-                    const auto isFreeGeyserHandle = [&](int who) {
+                    const auto freeGeyserIndexOf = [&](int who) -> int {
                         if (who == 0)
-                            return false;
+                            return -1;
                         for (int f = 0; f < freeGeyserCount; ++f)
                         {
                             if (static_cast<uint32_t>(who) == geyserHandles[freeGeyserIdx[f]])
-                                return true;
+                                return f;
                         }
-                        return false;
+                        return -1;
                     };
+                    const auto isFreeGeyserHandle = [&](int who) { return freeGeyserIndexOf(who) >= 0; };
+                    // 1.1.0.265: live 1.1.0.264 (game start) the Recycler built
+                    // three factories and an armory in 35 s and the producer
+                    // step sent TWO factories to the same geyser (0xFFD00003)
+                    // and then the armory to the same one as the third
+                    // (0xFFC00004): occupancy only counts DEPLOYED structures,
+                    // so a geyser someone is already driving at still looked
+                    // free. A geyser claimed by a producer already on its way
+                    // (GO_TO_GEYSER record) or ordered this pass is now skipped
+                    // for the others.
+                    bool geyserClaimed[64] = {};
                     int ordered = 0;
                     for (int r = 0; r < residentProducerCount; ++r)
                     {
@@ -5986,8 +5997,13 @@ namespace BZROpenShim::Hooks
                             ReadInt(reinterpret_cast<uintptr_t>(prod) + RtsPlacement::kPendingRecordOffset +
                                         RtsPlacement::kRecordWhoOffset,
                                     pendWho);
-                            const bool goStale = (curWhat == 16 && !isFreeGeyserHandle(curWho)) ||
-                                                 (pendWhat == 16 && !isFreeGeyserHandle(pendWho));
+                            const int curGeysIdx = curWhat == 16 ? freeGeyserIndexOf(curWho) : -1;
+                            const int pendGeysIdx = pendWhat == 16 ? freeGeyserIndexOf(pendWho) : -1;
+                            if (curGeysIdx >= 0)
+                                geyserClaimed[curGeysIdx] = true;
+                            if (pendGeysIdx >= 0)
+                                geyserClaimed[pendGeysIdx] = true;
+                            const bool goStale = (curWhat == 16 && curGeysIdx < 0) || (pendWhat == 16 && pendGeysIdx < 0);
                             const bool otherMove = (curWhat != 16 && movingOrDeploying(curWhat)) ||
                                                    (pendWhat != 16 && movingOrDeploying(pendWhat));
                             if (!goStale || otherMove)
@@ -5997,18 +6013,24 @@ namespace BZROpenShim::Hooks
                         if (!SafeReadObjectPosition(prod, px, py, pz))
                             continue;
                         int best = -1;
+                        int bestF = -1;
                         float bestSq = 0.0f;
                         for (int f = 0; f < freeGeyserCount; ++f)
                         {
+                            if (geyserClaimed[f])
+                                continue; // another producer is already driving at it
                             const int g = freeGeyserIdx[f];
                             const float dx = geyserPts[g].x - px, dz = geyserPts[g].z - pz;
                             const float dSq = dx * dx + dz * dz;
-                            if (best < 0 || dSq < bestSq)
+                            if (bestF < 0 || dSq < bestSq)
                             {
                                 best = g;
+                                bestF = f;
                                 bestSq = dSq;
                             }
                         }
+                        if (bestF < 0 && freeGeyserCount > 0)
+                            continue; // every free geyser is claimed by another producer on its way: wait
                         bool ok = false;
                         if (best >= 0)
                             ok = SafeSetCommandObj(prod, 16, geyserObjs[best]);
@@ -6016,6 +6038,8 @@ namespace BZROpenShim::Hooks
                             ok = SafeSetCommand(prod, 29);
                         if (!ok)
                             continue;
+                        if (bestF >= 0)
+                            geyserClaimed[bestF] = true;
                         ++ordered;
                         if (InterlockedDecrement(&g_RichUnitLogBudget) >= 0)
                         {
