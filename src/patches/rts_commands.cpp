@@ -5526,6 +5526,12 @@ namespace BZROpenShim::Hooks
         constexpr ULONGLONG kRichSortieMs = 12000;
         constexpr ULONGLONG kRichSortieReactiveMs = 10000; // enemy craft seen out: answer fast
         constexpr int kRichSortieReserve = 10; // 1.1.0.207 (user): 10 stay, the rest hunt
+        // 1.1.0.276 (user 2026-12-27, stage 2 of 3: "Wave attack"): idle combat
+        // units gather until this many are ready and then go out together at
+        // ONE shared target; fewer leave at once only when a hostile is at the
+        // door (fresh contact within kWaveHomeThreatRadius of the base).
+        constexpr int kWaveMinUnits = 6;
+        constexpr float kWaveHomeThreatRadius = 250.0f;
         constexpr ULONGLONG kRichReclaimMs = 2000; // per-unit spacing of the DEFEND-override re-order
         // 1.1.0.268 (user 2026-12-28: "for advanced it should expand its
         // territory and use the other geysers since they are available"):
@@ -5691,7 +5697,10 @@ namespace BZROpenShim::Hooks
         }
 
         // Orders one surplus unit out (see HuntOrderSupported above).
-        bool SendSurplusUnitOut(void* u, RichUnitTrack& tr, ULONGLONG now, size_t n, int* outAttack)
+        // 1.1.0.276: forcedTarget (a wave's shared target) is attacked directly
+        // by every non-wingman unit; nullptr keeps the per-unit nearest pick.
+        bool SendSurplusUnitOut(void* u, RichUnitTrack& tr, ULONGLONG now, size_t n, int* outAttack,
+                                void* forcedTarget = nullptr)
         {
             bool ok = false;
             uint32_t targetHandle = 0;
@@ -5700,32 +5709,31 @@ namespace BZROpenShim::Hooks
             if (!ok)
             {
                 float ux = 0.0f, uy = 0.0f, uz = 0.0f;
-                void* target = nullptr;
+                const bool havePos = SafeReadObjectPosition(u, ux, uy, uz);
+                void* target = forcedTarget;
                 float dist = 0.0f;
-                if (SafeReadObjectPosition(u, ux, uy, uz))
-                {
+                if (target == nullptr && havePos)
                     target = PickSortieTarget(u, ux, uy, uz, n, dist);
-                    if (target != nullptr)
+                if (target != nullptr)
+                {
+                    ok = SafeSetCommandObj(u, Policy::kCmdAttack, target);
+                    if (ok)
                     {
-                        ok = SafeSetCommandObj(u, Policy::kCmdAttack, target);
-                        if (ok)
-                        {
-                            targetHandle = SafeGetHandle(target);
-                            if (outAttack != nullptr)
-                                ++*outAttack;
-                        }
+                        targetHandle = SafeGetHandle(target);
+                        if (outAttack != nullptr)
+                            ++*outAttack;
                     }
-                    else if (EnsureSetCommandWhereBound())
-                    {
-                        const uint32_t h = SafeGetHandle(u);
-                        const float ang = 2.39996323f * static_cast<float>((h >> 4) & 255);
-                        const float pt[3] = { ux + std::cos(ang) * 420.0f, uy, uz + std::sin(ang) * 420.0f };
-                        ok = SafeSetCommandWhere(u, kCmdGoToPosition, pt, 1u);
-                    }
-                    else
-                    {
-                        ok = SafeSetCommand(u, Policy::kWhatHunt);
-                    }
+                }
+                else if (havePos && EnsureSetCommandWhereBound())
+                {
+                    const uint32_t h = SafeGetHandle(u);
+                    const float ang = 2.39996323f * static_cast<float>((h >> 4) & 255);
+                    const float pt[3] = { ux + std::cos(ang) * 420.0f, uy, uz + std::sin(ang) * 420.0f };
+                    ok = SafeSetCommandWhere(u, kCmdGoToPosition, pt, 1u);
+                }
+                else if (havePos)
+                {
+                    ok = SafeSetCommand(u, Policy::kWhatHunt);
                 }
             }
             if (ok)
@@ -6335,20 +6343,34 @@ namespace BZROpenShim::Hooks
                 // memory ledger = the enemy has units out; answer within 10 s
                 // instead of waiting for the next 30 s beat.
                 bool enemyOut = false;
+                float nearestThreatSq = 1.0e30f;
                 {
                     const unsigned long long memNow = static_cast<unsigned long long>(static_cast<DWORD>(now));
                     AiMemoryPolicy::Entry ents[AiMemoryPolicy::kMaxEntries];
                     const int memCount =
                         AiMemory::Snapshot(team, ents, AiMemoryPolicy::kMaxEntries, memNow, 60000ull);
+                    const float tcx = bcount > 0 ? bx / static_cast<float>(bcount) : 0.0f;
+                    const float tcz = bcount > 0 ? bz / static_cast<float>(bcount) : 0.0f;
                     for (int e = 0; e < memCount; ++e)
+                    {
                         if (!ents[e].isStructure)
-                        {
                             enemyOut = true;
-                            break;
-                        }
+                        const float tdx = ents[e].x - tcx, tdz = ents[e].z - tcz;
+                        const float td2 = tdx * tdx + tdz * tdz;
+                        if (td2 < nearestThreatSq)
+                            nearestThreatSq = td2;
+                    }
                 }
+                // 1.1.0.276: wave attack - wait until kWaveMinUnits idle combat
+                // units are gathered, then send them together at ONE target
+                // (nearest hostile structure to the base, else the nearest
+                // hostile craft). An enemy at the door (fresh contact within
+                // kWaveHomeThreatRadius) sends whatever is ready at once.
+                const bool homeThreat =
+                    nearestThreatSq <= kWaveHomeThreatRadius * kWaveHomeThreatRadius;
+                const bool waveReady = unitCount >= kWaveMinUnits || (homeThreat && unitCount > 0);
                 const ULONGLONG sinceSortie = tr.lastSortieMs == 0 ? ~0ull : now - tr.lastSortieMs;
-                if (unitCount > 0 && bcount > 0 &&
+                if (unitCount > 0 && bcount > 0 && waveReady &&
                     (sinceSortie >= kRichSortieMs || (enemyOut && sinceSortie >= kRichSortieReactiveMs)))
                 {
                     const float cx = bx / static_cast<float>(bcount);
@@ -6391,20 +6413,31 @@ namespace BZROpenShim::Hooks
                     // defensive units (deployers spread on the ring below) and
                     // the deployed turrets/howitzers/gun towers.
                     const int reserve = 0;
+                    // 1.1.0.276: one shared target for the whole wave - the
+                    // nearest hostile structure to the base (craft when none).
+                    void* waveTarget = nullptr;
+                    float waveDist = 0.0f;
+                    {
+                        const float wcx = bx / static_cast<float>(bcount);
+                        const float wcy = by / static_cast<float>(bcount);
+                        const float wcz = bz / static_cast<float>(bcount);
+                        waveTarget = PickSortieTarget(units[0], wcx, wcy, wcz, n, waveDist);
+                    }
+                    const uint32_t waveHandle = waveTarget != nullptr ? SafeGetHandle(waveTarget) : 0u;
                     int sent = 0;
                     int sentAttack = 0;
                     for (int k = reserve; k < unitCount; ++k)
                     {
                         void* const u = units[order[k]];
-                        if (SendSurplusUnitOut(u, tr, now, n, &sentAttack))
+                        if (SendSurplusUnitOut(u, tr, now, n, &sentAttack, waveTarget))
                             ++sent;
                     }
                     if (sent > 0 || unitCount == 0)
                         tr.lastSortieMs = now;
                     if (sent > 0 && InterlockedDecrement(&g_RichUnitLogBudget) >= 0)
-                        Log(L"[RTS] ai unit team %d: sortie sent %d of %d idle combat units (reserve %d near base%hs, %d -> attack, wingman hunt / others attack-roam) scrap %d/%d\n",
-                            team, sent, unitCount, reserve, enemyOut ? ", enemy out" : "", sentAttack, scrap,
-                            scrapMax);
+                        Log(L"[RTS] ai unit team %d: wave sent %d of %d idle combat units at target 0x%08X (%.0f m from base, %d attack, wingman hunt, home threat %d, dist %.0f m) scrap %d/%d\n",
+                            team, sent, unitCount, waveHandle, static_cast<double>(waveDist), sentAttack,
+                            homeThreat ? 1 : 0, static_cast<double>(std::sqrt(nearestThreatSq)), scrap, scrapMax);
                 }
 
                 // ---- reclaim: aiCore's 5 s role pass re-DEFENDs the sortie units --
