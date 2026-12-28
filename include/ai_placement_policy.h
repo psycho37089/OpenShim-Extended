@@ -46,7 +46,11 @@ namespace BZROpenShim
         // piles (kSiloPileJoin), each pile gets 8 bearings on a ring at
         // (pile radius + kSiloRingPad) around its centre - clear of every
         // chunk (standing clearance is 12 m) - nearest pile to the base first.
-        constexpr int kMaxSiloCandidates = 40;
+        // 1.1.0.270: live 1.1.0.269 only 40 candidates = the 5 nearest piles,
+        // all inside the base (scrap leftovers beside the Recycler), every one
+        // rejected (rigresult/block/crowd) and the 3rd silo never landed ->
+        // 128 candidates cover 16 piles out to ~300 m.
+        constexpr int kMaxSiloCandidates = 128;
         constexpr float kSiloRingDist = 15.0f; // minimum ring radius around a pile
         constexpr float kSiloRingPad = 14.0f;  // clear space beyond the farthest chunk
         constexpr float kSiloPileJoin = 45.0f; // chunks within this distance of a pile centre join it

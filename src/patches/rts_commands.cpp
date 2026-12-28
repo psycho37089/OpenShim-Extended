@@ -5053,7 +5053,7 @@ namespace BZROpenShim::Hooks
                 int siteKindNow = -1;
                 const char* siteReject = "none"; // 1.1.0.268: last trySite refusal, for the silo probe
                 const auto trySite = [&](float sx, float sz) -> bool {
-                    if (siteTries >= 320)
+                    if (siteTries >= 1200)
                     {
                         siteReject = "budget";
                         return false;
@@ -5329,13 +5329,18 @@ namespace BZROpenShim::Hooks
                                 siteTag = "corridor";
                             }
                     }
-                    static const float kRingR[] = { 36.0f, 52.0f, 68.0f, 84.0f, 100.0f, 116.0f, 134.0f, 152.0f };
+                    // 1.1.0.270: live 1.1.0.269 (a save whose base sits inside the
+                    // scrap fields) every 36..152 m ring spot for the turret and
+                    // the support buildings was rejected (scrap 18 m / building
+                    // 14-34 m) - the rings now run out to 350 m.
+                    static const float kRingR[] = { 36.0f, 52.0f, 68.0f, 84.0f,  100.0f, 116.0f, 134.0f,
+                                                    152.0f, 175.0f, 200.0f, 230.0f, 265.0f, 305.0f, 350.0f };
                     // 1.1.0.266 (user: "its redundant to have silos next to
                     // recycler"): a silo does NOT fall back to the base ring
                     // while the map has scrap piles - it goes out at the pile
                     // (candidates above) or waits for a later pass; the ring
                     // search only applies when no pile position is known.
-                    for (int r = 0; r < 8 && !placed && !(wantSilo && candCount > 0); ++r)
+                    for (int r = 0; r < 14 && !placed && !(wantSilo && candCount > 0); ++r)
                     {
                         for (int a = 0; a < 16 && !placed; ++a)
                         {
