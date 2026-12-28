@@ -181,18 +181,19 @@ The OpenShim engine patch suite (build 1.1.0.270, upstream v1.0.0.90 base); ever
 [*][b]Queue counter[/b] — the build-menu price shows the count ("07 P X5") and counts down as each launches.
 [*][b]Cancel the queue[/b] — Shift+Space clears it; the [Shift] [Space] Cancel row sits above Shift V Clear on a geyser-powered producer.
 [*][b]Rally points survive loading[/b] — matched back to the producer by class and position when handles change.
-[*][b]Howitzers reach further[/b] — deployed howitzers engage at their real 575 m shell reach.
 [/list]
 
-[b]New in 1.1.0.233[/b]
+[b]New in 1.1.0.270[/b]
 [list]
-[*][b]Big battles run faster[/b] — scene-graph shave (S1–S4, blind S3 default): ~1,000 objects at 40–58 fps instead of ~10.
-[*][b]Rally points persist[/b] — set a rally, save, load: the rally is back on its producer (a sidecar file beside the save).
-[*][b]The AI expands[/b] — constructors place factories, armories, silos, barracks and gun towers around the base, 34 m apart and on power.
-[*][b]Smarter AI[/b] — remembers enemy structures, sieges unreachable targets with howitzers, keeps building from 40% of its cap, sends surplus units out (10 stay), claims free geysers.
-[*][b]Units stay in the fight[/b] — auto resupply and retreat, path detours around wrecks, service stay until full, scrap-pile release, APC Hunt keeps hunting after a kill.
-[*][b]Crash guards[/b] — AI tasks aimed at dead targets and faulting save loads are skipped instead of crashing the game.
-[*][b]Includes 1.1.0.174–1.1.0.233[/b] — CR under Vulkan audit, terrain paint cache, resupply/pathing/retreat layers, the Ogre scene shave, AI memory/siege/sorties, AI expansion and rally persistence.
+[*][b]Vulkan (DXVK)[/b] — I play this build on Vulkan (Renderer = Vulkan, Options → OpenShim → Video): the DXVK files now load before the first display call, so picking Vulkan launches cleanly.
+[*][b]CPU Affinity setting[/b] — Options → OpenShim → Experimental & Diagnostics: Off by default; pins the game to a performance core (I run it on — it cleared the menu lag).
+[*][b]Silos at the scrap piles[/b] — the AI's silos stand beside the scrap fields, not next to the Recycler.
+[*][b]Advanced AI expands[/b] — uses the map's other free geysers: up to 6 factories, 3 armories, 2 barracks; geysers are claimed once.
+[*][b]Howitzers hit what they aim at[/b] — shell reach is height-aware (574 m flat, less uphill): no more 573–575 m shots falling short.
+[*][b]The AI attacks more[/b] — every idle combat unit goes out (wingmen hunt, APCs/walkers attack the nearest enemy), units cleared off building sites.
+[*][b]Armory resupply fixed[/b] — pod orders go to the unit's nearest armory.
+[*][b]Build guard + retry[/b] — keeps buildings off geysers and scrap piles; retries another spot when one refuses.
+[*][b]Includes 1.1.0.253–1.1.0.270[/b] — CPU affinity, Vulkan launch fix, AI placement and silos, howitzer reach, resupply, sorties.
 [/list]
 
 [b]What this adds[/b]
