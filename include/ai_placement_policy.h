@@ -51,9 +51,15 @@ namespace BZROpenShim
         // rejected (rigresult/block/crowd) and the 3rd silo never landed ->
         // 128 candidates cover 16 piles out to ~300 m.
         constexpr int kMaxSiloCandidates = 128;
-        constexpr float kSiloRingDist = 15.0f; // minimum ring radius around a pile
-        constexpr float kSiloRingPad = 14.0f;  // clear space beyond the farthest chunk
-        constexpr float kSiloPileJoin = 45.0f; // chunks within this distance of a pile centre join it
+        constexpr float kSiloRingDist = 15.0f;  // minimum ring radius around a pile
+        constexpr float kSiloRingPad = 14.0f;   // clear space beyond the farthest chunk (inner ring)
+        constexpr float kSiloPileJoin = 45.0f;  // chunks within this distance of a pile centre join it
+        // 1.1.0.273: rings per pile (beyond the farthest chunk): inner, mid, outer;
+        // piles closer than kSiloMinPileDist to the base are skipped when a
+        // farther pile exists.
+        constexpr float kSiloRingPads[] = { 14.0f, 26.0f, 40.0f };
+        constexpr int kSiloRingStepCount = 3;
+        constexpr float kSiloMinPileDist = 120.0f;
 
         // Nearest point of `points` to (bx, bz); -1 when none / degenerate.
         int NearestPointIndex(float bx, float bz, const Point* points, int count);
@@ -227,25 +233,47 @@ namespace BZROpenShim
                 }
                 order[j + 1] = key;
             }
-            int m = 0;
-            for (int oi = 0; oi < piles && m < cap; ++oi)
+            // 1.1.0.273: live 1.272 all 128 candidates were rejected (rigresult /
+            // crowd) - they were the scrap leftovers lying INSIDE the base
+            // (43-130 m from the Recycler), every ring spot blocked by the base
+            // buildings / own units. Piles closer than kSiloMinPileDist are
+            // skipped when any pile lies farther out (silos belong way out).
+            int first = 0;
+            for (int oi = 0; oi < piles; ++oi)
             {
-                const int p = order[oi];
-                const float padded = rad[p] + kSiloRingPad;
-                const float ring = padded > kSiloRingDist ? padded : kSiloRingDist;
-                float a0 = 0.0f;
-                const float dx = bx - cx[p], dz = bz - cz[p];
-                if (dx * dx + dz * dz > 0.001f)
-                    a0 = std::atan2(dz, dx);
-                for (int k = 0; k < 8 && m < cap; ++k)
+                const float dx = cx[order[oi]] - bx, dz = cz[order[oi]] - bz;
+                if (dx * dx + dz * dz >= kSiloMinPileDist * kSiloMinPileDist)
                 {
-                    // Bearing 0 faces the base (the side scavengers and the rig
-                    // come from), then alternate both ways round the pile.
-                    const int step = ((k + 1) / 2) * ((k & 1) != 0 ? 1 : -1);
-                    const float ang = a0 + 0.78539816f * static_cast<float>(k == 0 ? 0 : step);
-                    out[m].x = cx[p] + std::cos(ang) * ring;
-                    out[m].z = cz[p] + std::sin(ang) * ring;
-                    ++m;
+                    first = oi;
+                    break;
+                }
+            }
+            // 1.1.0.273: three rings per pile (kSiloRingPads): the inner ring
+            // hugs the pile (pile radius + 14 m), the outer ones escape rough
+            // ground / chunks that CanBuildHere refuses. Every selected pile is
+            // offered at its inner ring before any pile gets the outer rings.
+            int m = 0;
+            for (int step = 0; step < kSiloRingStepCount && m < cap; ++step)
+            {
+                for (int oi = first; oi < piles && m < cap; ++oi)
+                {
+                    const int p = order[oi];
+                    const float padded = rad[p] + kSiloRingPads[step];
+                    const float ring = padded > kSiloRingDist ? padded : kSiloRingDist;
+                    float a0 = 0.0f;
+                    const float dx = bx - cx[p], dz = bz - cz[p];
+                    if (dx * dx + dz * dz > 0.001f)
+                        a0 = std::atan2(dz, dx);
+                    for (int k = 0; k < 8 && m < cap; ++k)
+                    {
+                        // Bearing 0 faces the base (the side scavengers and the rig
+                        // come from), then alternate both ways round the pile.
+                        const int stepA = ((k + 1) / 2) * ((k & 1) != 0 ? 1 : -1);
+                        const float ang = a0 + 0.78539816f * static_cast<float>(k == 0 ? 0 : stepA);
+                        out[m].x = cx[p] + std::cos(ang) * ring;
+                        out[m].z = cz[p] + std::sin(ang) * ring;
+                        ++m;
+                    }
                 }
             }
             return m;

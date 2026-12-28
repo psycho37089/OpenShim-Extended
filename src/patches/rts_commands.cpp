@@ -5344,11 +5344,15 @@ namespace BZROpenShim::Hooks
                     static const float kRingR[] = { 36.0f, 52.0f, 68.0f, 84.0f,  100.0f, 116.0f, 134.0f,
                                                     152.0f, 175.0f, 200.0f, 230.0f, 265.0f, 305.0f, 350.0f };
                     // 1.1.0.266 (user: "its redundant to have silos next to
-                    // recycler"): a silo does NOT fall back to the base ring
-                    // while the map has scrap piles - it goes out at the pile
-                    // (candidates above) or waits for a later pass; the ring
-                    // search only applies when no pile position is known.
-                    for (int r = 0; r < 14 && !placed && !(wantSilo && candCount > 0); ++r)
+                    // recycler"): a silo never uses the inner base rings.
+                    // 1.1.0.273: live 1.272 every pile-ring candidate was
+                    // rejected (rigresult/crowd, base-leftover piles 43-130 m
+                    // out) and the silo never built; a silo with no pile spot
+                    // now falls back to the OUTER rings only (152..350 m from
+                    // the Recycler, kRingR index 7+). No pile data at all ->
+                    // every ring as before.
+                    const int ringStart = (wantSilo && candCount > 0) ? 7 : 0;
+                    for (int r = ringStart; r < 14 && !placed; ++r)
                     {
                         for (int a = 0; a < 16 && !placed; ++a)
                         {
