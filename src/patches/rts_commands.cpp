@@ -4497,6 +4497,12 @@ namespace BZROpenShim::Hooks
             float orderZ;
             uint32_t orderClass;
             int stuckRetries;
+            // 1.1.0.271: when this spot/class was FIRST ordered - repeated
+            // re-orders of the same spot (rig stops 2 s -> parkedGo -> fresh
+            // BUILD) used to reset lastOrderMs and the 45 s stuck watchdog
+            // never fired (live 1.270: the same sbsilo spot ordered 7 times
+            // over 2.5 min, 0 silos all match).
+            ULONGLONG orderSinceMs;
             AiPlacementPolicy::Point badSpots[12];
             int badSpotCount;
             // 1.1.0.263: own mobile units pushed off the pending building site
@@ -4938,8 +4944,9 @@ namespace BZROpenShim::Hooks
                     {
                         tr.stuckRetries = 0;
                         tr.orderClass = 0;
+                        tr.orderSinceMs = 0;
                     }
-                    else if (now - tr.lastOrderMs >= kExpandStuckMs)
+                    else if (now - (tr.orderSinceMs != 0 ? tr.orderSinceMs : tr.lastOrderMs) >= kExpandStuckMs)
                     {
                         if (tr.badSpotCount >= 12)
                         {
@@ -4952,6 +4959,7 @@ namespace BZROpenShim::Hooks
                         const float missedX = tr.orderX;
                         const float missedZ = tr.orderZ;
                         tr.orderClass = 0;
+                        tr.orderSinceMs = 0;
                         tr.lastOrderMs = 0;
                         tr.lastFailMs = 0;
                         if (++tr.stuckRetries > kExpandMaxStuckRetries)
@@ -5377,10 +5385,22 @@ namespace BZROpenShim::Hooks
                             Log(L"[RTS] ai expand team %d: BUILD order refused for %hs\n", team, odf);
                         break;
                     }
+                    // 1.1.0.271: a re-order of the SAME spot and class keeps the
+                    // original orderSinceMs so the stuck watchdog still fires
+                    // after kExpandStuckMs of no building.
+                    const uint32_t newOrderClass = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(cls));
+                    {
+                        const float odx = pos[0] - tr.orderX;
+                        const float odz = pos[2] - tr.orderZ;
+                        const bool sameOrder = tr.orderClass == newOrderClass && tr.orderSinceMs != 0 &&
+                                               odx * odx + odz * odz <= 25.0f;
+                        if (!sameOrder)
+                            tr.orderSinceMs = now;
+                    }
                     tr.lastOrderMs = now;
                     tr.orderX = pos[0];
                     tr.orderZ = pos[2];
-                    tr.orderClass = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(cls));
+                    tr.orderClass = newOrderClass;
                     if (InterlockedDecrement(&g_ExpandLogBudget) >= 0)
                         Log(L"[RTS] ai expand team %d rig=0x%08X build %hs class=0x%08X at (%.0f, %.0f) site=%hs scrap %d/%d (rich, fac %d arm %d silo %d barr %d turr %d)\n",
                             team, SafeGetHandle(rig), odf, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(cls)),
