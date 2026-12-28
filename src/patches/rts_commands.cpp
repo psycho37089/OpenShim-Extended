@@ -4559,6 +4559,17 @@ namespace BZROpenShim::Hooks
         constexpr int kExpandMaxTurrets = 16;
         // 1.1.0.275: while enemies are known to be out, towers come first up to this many.
         constexpr int kExpandThreatTurretCap = 8;
+        // 1.1.0.279 (user 2026-12-28: "the other factories dont have defenses or
+        // units to protect them"): a deployed factory/armory farther than this
+        // from the Recycler is an outpost; a gun tower within kOutpostCoverRadius
+        // covers it, and the wave answers a hostile craft inside kDefLineRadius
+        // of an outpost the same way it answers one at the base line.
+        constexpr float kOutpostMinDist = 200.0f;
+        constexpr float kOutpostCoverRadius = 60.0f;
+        // 1.1.0.279 (user 2026-12-28: "turrets should not be moving from positions
+        // once deployed"): a deployed turret tank is pinned to its post.
+        constexpr float kTurretPinRadius = 8.0f;
+        constexpr ULONGLONG kTurretPinOrderMs = 4000;
         constexpr unsigned long long kExpandThreatFreshMs = 120000ull;
         uintptr_t g_FnGameObjectClassFindByName = 0;
         bool g_AiExpandBound = false;
@@ -4695,6 +4706,12 @@ namespace BZROpenShim::Hooks
                 // needs them to tell "the build landed" from "nothing ever came".
                 AiPlacementPolicy::Point ownBld[96];
                 int ownBldCount = 0;
+                // 1.1.0.279: own gun towers and own factories/armories for the outpost guard.
+                struct OutpostBld { float x; float y; float z; };
+                AiPlacementPolicy::Point ownTowerPts[48];
+                int ownTowerPtCount = 0;
+                OutpostBld outpostBlds[24];
+                int outpostBldCount = 0;
                 // 1.1.0.262 (user 2026-12-27: "was a good amount of buildings
                 // but the ai did not know where it was placing things. what
                 // can we make it aware"): anchor the ring search on the
@@ -4810,6 +4827,11 @@ namespace BZROpenShim::Hooks
                             ++bcount;
                             if (ownBldCount < 96)
                                 ownBld[ownBldCount++] = AiPlacementPolicy::Point{ px, pz };
+                            if (std::strcmp(label, "turret") == 0 && ownTowerPtCount < 48)
+                                ownTowerPts[ownTowerPtCount++] = AiPlacementPolicy::Point{ px, pz };
+                            else if ((std::strcmp(label, "factory") == 0 || std::strcmp(label, "armory") == 0) &&
+                                     outpostBldCount < 24)
+                                outpostBlds[outpostBldCount++] = OutpostBld{ px, py, pz };
                             if (haveRecycler == false && std::strcmp(label, "recycler") == 0)
                             {
                                 recyX = px;
@@ -5094,8 +5116,38 @@ namespace BZROpenShim::Hooks
                 const float cx = haveRecycler ? recyX : bx / static_cast<float>(bcount);
                 const float cy = by / static_cast<float>(bcount);
                 const float cz = haveRecycler ? recyZ : bz / static_cast<float>(bcount);
+                // 1.1.0.279 (user 2026-12-28: "the other factories dont have
+                // defenses or units to protect them"): outlying factories and
+                // armories with no gun tower within kOutpostCoverRadius.
+                float outX[8] = {}, outY[8] = {}, outZ[8] = {};
+                int outN = 0;
+                if (haveRecycler)
+                {
+                    for (int q = 0; q < outpostBldCount && outN < 8; ++q)
+                    {
+                        const float dx = outpostBlds[q].x - recyX, dz = outpostBlds[q].z - recyZ;
+                        if (dx * dx + dz * dz <= kOutpostMinDist * kOutpostMinDist)
+                            continue;
+                        bool covered = false;
+                        for (int t = 0; t < ownTowerPtCount && !covered; ++t)
+                        {
+                            const float tx = ownTowerPts[t].x - outpostBlds[q].x;
+                            const float tz = ownTowerPts[t].z - outpostBlds[q].z;
+                            if (tx * tx + tz * tz <= kOutpostCoverRadius * kOutpostCoverRadius)
+                                covered = true;
+                        }
+                        if (!covered)
+                        {
+                            outX[outN] = outpostBlds[q].x;
+                            outY[outN] = outpostBlds[q].y;
+                            outZ[outN] = outpostBlds[q].z;
+                            ++outN;
+                        }
+                    }
+                }
                 bool placed = false;
                 float pos[3] = { 0.0f, 0.0f, 0.0f };
+                float siteY = cy; // 1.1.0.279: outpost towers probe at the outpost's own height
                 int siteTries = 0; // per-pass budget: the fall-through runs several kinds
                 constexpr float kExpandClearance = 34.0f;       // metres from any standing building
                 constexpr float kExpandTurretClearance = 14.0f; // 1.1.0.233: gun towers are small - live 1.1.0.231/232 'no site for cbtowe'
@@ -5180,7 +5232,7 @@ namespace BZROpenShim::Hooks
                         }
                     }
                     pos[0] = sx;
-                    pos[1] = cy;
+                    pos[1] = siteY;
                     pos[2] = sz;
                     int result = 0;
                     SuppressRtsGhostRecord(true);
@@ -5359,25 +5411,48 @@ namespace BZROpenShim::Hooks
                     }
                     else if (wantTurret)
                     {
-                        const unsigned long long memNow = static_cast<unsigned long long>(static_cast<DWORD>(now));
-                        AiMemoryPolicy::Entry ents[AiMemoryPolicy::kMaxEntries];
-                        const int memCount =
-                            AiMemory::Snapshot(team, ents, AiMemoryPolicy::kMaxEntries, memNow, kExpandThreatFreshMs);
-                        AiPlacementPolicy::Point threats[AiMemoryPolicy::kMaxEntries];
-                        int threatCount = 0;
-                        for (int e = 0; e < memCount; ++e)
-                            threats[threatCount++] = AiPlacementPolicy::Point{ ents[e].x, ents[e].z };
-                        candCount = AiPlacementPolicy::CorridorSites(cx, cz, threats, threatCount, cand,
-                                                                     AiPlacementPolicy::kMaxCandidates);
-                        // 1.1.0.207: no fresh sighting = no corridor site; the ring
-                        // search below still places the tower (the constructor keeps
-                        // building defensive towers).
-                        for (int c = 0; c < candCount && !placed; ++c)
-                            if (trySite(cand[c].x, cand[c].z))
-                            {
-                                placed = true;
-                                siteTag = "corridor";
-                            }
+                        // 1.1.0.279: a gun tower of its own for every outlying
+                        // factory / armory comes before the corridor towers.
+                        static const float kOutpostRing[] = { 18.0f, 28.0f, 40.0f };
+                        for (int q = 0; q < outN && !placed; ++q)
+                        {
+                            siteY = outY[q];
+                            for (int rr = 0; rr < 3 && !placed; ++rr)
+                                for (int aa = 0; aa < 8 && !placed; ++aa)
+                                {
+                                    const float ang = 0.7853982f * static_cast<float>(aa);
+                                    if (trySite(outX[q] + std::cos(ang) * kOutpostRing[rr],
+                                                outZ[q] + std::sin(ang) * kOutpostRing[rr]))
+                                    {
+                                        placed = true;
+                                        siteTag = "outpost";
+                                    }
+                                }
+                        }
+                        siteY = cy;
+                        if (!placed)
+                        {
+                            const unsigned long long memNow =
+                                static_cast<unsigned long long>(static_cast<DWORD>(now));
+                            AiMemoryPolicy::Entry ents[AiMemoryPolicy::kMaxEntries];
+                            const int memCount = AiMemory::Snapshot(team, ents, AiMemoryPolicy::kMaxEntries, memNow,
+                                                                    kExpandThreatFreshMs);
+                            AiPlacementPolicy::Point threats[AiMemoryPolicy::kMaxEntries];
+                            int threatCount = 0;
+                            for (int e = 0; e < memCount; ++e)
+                                threats[threatCount++] = AiPlacementPolicy::Point{ ents[e].x, ents[e].z };
+                            candCount = AiPlacementPolicy::CorridorSites(cx, cz, threats, threatCount, cand,
+                                                                         AiPlacementPolicy::kMaxCandidates);
+                            // 1.1.0.207: no fresh sighting = no corridor site; the ring
+                            // search below still places the tower (the constructor keeps
+                            // building defensive towers).
+                            for (int c = 0; c < candCount && !placed; ++c)
+                                if (trySite(cand[c].x, cand[c].z))
+                                {
+                                    placed = true;
+                                    siteTag = "corridor";
+                                }
+                        }
                     }
                     // 1.1.0.270: live 1.1.0.269 (a save whose base sits inside the
                     // scrap fields) every 36..152 m ring spot for the turret and
@@ -5776,6 +5851,13 @@ namespace BZROpenShim::Hooks
         bool SendSurplusUnitOut(void* u, RichUnitTrack& tr, ULONGLONG now, size_t n, int* outAttack,
                                 void* forcedTarget = nullptr)
         {
+            // 1.1.0.279 (user 2026-12-28: "turrets should not be moving from
+            // positions once deployed"): never order a craft that is deploying
+            // (1), deployed (2) or packing (3) - a move/attack order packs a
+            // deployed turret tank up and sends it chasing.
+            int32_t deployGuard = 0;
+            if (ReadInt(reinterpret_cast<uintptr_t>(u) + kCraftDeployState, deployGuard) && deployGuard != 0)
+                return false;
             bool ok = false;
             uint32_t targetHandle = 0;
             if (HuntOrderSupported(u))
@@ -5815,6 +5897,50 @@ namespace BZROpenShim::Hooks
             return ok;
         }
 
+        // 1.1.0.279 (user 2026-12-28: "turrets should not be moving from
+        // positions once deployed"): a turret tank that has DEPLOYED keeps the
+        // spot it deployed on as its post; whatever packs it up is undone: the
+        // pin pass sends it back and redeploys it there. Live 1.1.0.278: 16 of
+        // 17 svturr sat in a 1<->3 deploy loop and the fleet drove around
+        // instead of holding the ring.
+        struct TurretAnchor
+        {
+            uint32_t handle;
+            float x;
+            float z;
+            ULONGLONG lastOrderMs;
+        };
+        constexpr int kMaxTurretAnchors = 48;
+        TurretAnchor g_TurretAnchors[16][kMaxTurretAnchors] = {};
+        int g_TurretAnchorCount[16] = {};
+
+        TurretAnchor* FindTurretAnchor(int team, uint32_t handle)
+        {
+            if (team < 0 || team >= 16 || handle == 0)
+                return nullptr;
+            for (int i = 0; i < g_TurretAnchorCount[team]; ++i)
+                if (g_TurretAnchors[team][i].handle == handle)
+                    return &g_TurretAnchors[team][i];
+            return nullptr;
+        }
+
+        void SetTurretAnchor(int team, uint32_t handle, float x, float z, ULONGLONG now)
+        {
+            if (team < 0 || team >= 16 || handle == 0)
+                return;
+            TurretAnchor* a = FindTurretAnchor(team, handle);
+            if (a == nullptr)
+            {
+                if (g_TurretAnchorCount[team] >= kMaxTurretAnchors)
+                    return;
+                a = &g_TurretAnchors[team][g_TurretAnchorCount[team]++];
+                a->handle = handle;
+            }
+            a->x = x;
+            a->z = z;
+            a->lastOrderMs = now;
+        }
+
         // Re-orders the roster's units that aiCore's role pass sent back to
         // DEFEND the Recycler (or left idle): runs on every 250 ms scan pass.
         void ReclaimSurplus(int team, RichUnitTrack& tr, ULONGLONG now, size_t n)
@@ -5838,12 +5964,15 @@ namespace BZROpenShim::Hooks
                     continue;
                 int32_t deployState = 0;
                 if (ReadInt(reinterpret_cast<uintptr_t>(u) + kCraftDeployState, deployState) &&
-                    deployState == kDeployed)
+                    deployState != 0)
                 {
-                    // deployed since: static defense now, off the roster
-                    tr.surplus[s] = tr.surplus[tr.surplusCount - 1];
-                    --tr.surplusCount;
-                    continue;
+                    if (deployState == kDeployed)
+                    {
+                        // deployed since: static defense now, off the roster
+                        tr.surplus[s] = tr.surplus[tr.surplusCount - 1];
+                        --tr.surplusCount;
+                    }
+                    continue; // 1.1.0.279: deploying / packing: leave it alone
                 }
                 int what = 0;
                 int who = 0;
@@ -5926,6 +6055,12 @@ namespace BZROpenShim::Hooks
                 int unitCount = 0;
                 void* deployers[64] = {};
                 int deployerCount = 0;
+                // 1.1.0.279: every own turret craft (any order/state) + own deployed producers.
+                void* turretsNow[64] = {};
+                int turretNowCount = 0;
+                struct OutpostPt { float x; float y; float z; };
+                OutpostPt mufslfPts[16] = {};
+                int mufslfCount = 0;
                 float bx = 0.0f, by = 0.0f, bz = 0.0f;
                 int bcount = 0;
                 char prefix = 0;
@@ -5995,6 +6130,12 @@ namespace BZROpenShim::Hooks
                         // (or one that packed up) - it must go onto a geyser.
                         if (objDeployed)
                         {
+                            if (mufslfCount < 16)
+                            {
+                                float fx = 0.0f, fy = 0.0f, fz = 0.0f;
+                                if (SafeReadObjectPosition(obj, fx, fy, fz))
+                                    mufslfPts[mufslfCount++] = OutpostPt{ fx, fy, fz };
+                            }
                             if (std::strstr(odf, "muf") != nullptr)
                             {
                                 if (factoryCount < kRichMaxFactories)
@@ -6030,6 +6171,9 @@ namespace BZROpenShim::Hooks
                     const bool howitzer = std::strstr(odf, "artl") != nullptr;
                     if (role != AiCommander::Role::Army && role != AiCommander::Role::Turret && !howitzer)
                         continue;
+                    // 1.1.0.279: track every own turret tank whatever its order / state.
+                    if (role == AiCommander::Role::Turret && !howitzer && turretNowCount < 64)
+                        turretsNow[turretNowCount++] = obj;
                     int curWhat = 0, pendWhat = 0;
                     if (!ReadInt(reinterpret_cast<uintptr_t>(obj) + RtsPlacement::kCurrentRecordOffset +
                                      RtsPlacement::kRecordWhatOffset,
@@ -6049,7 +6193,16 @@ namespace BZROpenShim::Hooks
                     if (role == AiCommander::Role::Turret || howitzer)
                     {
                         // Static-defense units: deployed and spread out (never hunt).
-                        if (!deployed && deployerCount < 64)
+                        // 1.1.0.279 (user: "turrets should not be moving from
+                        // positions once deployed"): in Advanced (full) mode
+                        // CR's aiCore TurretManager owns turret tanks - the shim
+                        // does not order them around (two owners fought: the
+                        // TurretManager's Lua Deploy toggle every 8 s cancelled
+                        // every shim DEPLOY and the tanks cycled 1<->3 and drove
+                        // off). Howitzers and Dynamic (Units) teams stay with
+                        // the shim.
+                        const bool shimOwnsTurret = howitzer || !Hooks::SkirmishTeamUsesAiCore(team);
+                        if (!deployed && shimOwnsTurret && deployerCount < 64)
                             deployers[deployerCount++] = obj;
                         continue;
                     }
@@ -6072,6 +6225,91 @@ namespace BZROpenShim::Hooks
                     }
                     if (!occupied && freeGeyserCount < 64)
                         freeGeyserIdx[freeGeyserCount++] = g;
+                }
+
+                // 1.1.0.279: outposts = own deployed factories / armories farther
+                // than kOutpostMinDist from the Recycler.
+                OutpostPt outposts[16];
+                int outpostCount = 0;
+                if (recycler != nullptr)
+                {
+                    float rx0 = 0.0f, ry0 = 0.0f, rz0 = 0.0f;
+                    if (SafeReadObjectPosition(recycler, rx0, ry0, rz0))
+                        for (int q = 0; q < mufslfCount && outpostCount < 16; ++q)
+                        {
+                            const float dx = mufslfPts[q].x - rx0, dz = mufslfPts[q].z - rz0;
+                            if (dx * dx + dz * dz > kOutpostMinDist * kOutpostMinDist)
+                                outposts[outpostCount++] = mufslfPts[q];
+                        }
+                }
+
+                // ---- 1.1.0.279: deployed turrets stay where they deployed --------
+                // (user 2026-12-28: "turrets should not be moving from positions
+                // once deployed") A turret seen deployed (state 2) keeps an
+                // anchor at that spot; if anything packs it (state 3 -> 0) the
+                // pin sends it straight back and redeploys it there.
+                if (turretNowCount > 0)
+                {
+                    for (int i = 0; i < g_TurretAnchorCount[team];)
+                    {
+                        if (SafeGetObj(g_TurretAnchors[team][i].handle) == nullptr)
+                        {
+                            g_TurretAnchors[team][i] = g_TurretAnchors[team][g_TurretAnchorCount[team] - 1];
+                            --g_TurretAnchorCount[team];
+                        }
+                        else
+                        {
+                            ++i;
+                        }
+                    }
+                    for (int t = 0; t < turretNowCount; ++t)
+                    {
+                        void* const u = turretsNow[t];
+                        const uint32_t h = SafeGetHandle(u);
+                        if (h == 0)
+                            continue;
+                        int32_t ds = 0;
+                        if (!ReadInt(reinterpret_cast<uintptr_t>(u) + kCraftDeployState, ds))
+                            continue;
+                        float px = 0.0f, py = 0.0f, pz = 0.0f;
+                        if (!SafeReadObjectPosition(u, px, py, pz))
+                            continue;
+                        TurretAnchor* a = FindTurretAnchor(team, h);
+                        if (ds == kDeployed)
+                        {
+                            if (a == nullptr)
+                                SetTurretAnchor(team, h, px, pz, now);
+                            continue; // deployed: hands off
+                        }
+                        if (a == nullptr)
+                            continue; // never deployed: the spread pass places it
+                        if (ds != 0)
+                            continue; // deploying (1) / packing (3): let it settle
+                        if (now - a->lastOrderMs < kTurretPinOrderMs)
+                            continue;
+                        const float dx = px - a->x, dz = pz - a->z;
+                        const float d2 = dx * dx + dz * dz;
+                        if (d2 > kTurretPinRadius * kTurretPinRadius)
+                        {
+                            if (EnsureSetCommandWhereBound())
+                            {
+                                const float pt[3] = { a->x, py, a->z };
+                                if (SafeSetCommandWhere(u, kCmdGoToPosition, pt, 1u))
+                                {
+                                    a->lastOrderMs = now;
+                                    if (InterlockedDecrement(&g_RichUnitLogBudget) >= 0)
+                                        Log(L"[RTS] ai unit team %d: turret 0x%08X packed up -> sent back to its post (%.0f m away)\n",
+                                            team, h, static_cast<double>(std::sqrt(d2)));
+                                }
+                            }
+                        }
+                        else if (SafeSetCommand(u, 29))
+                        {
+                            a->lastOrderMs = now;
+                            if (InterlockedDecrement(&g_RichUnitLogBudget) >= 0)
+                                Log(L"[RTS] ai unit team %d: turret 0x%08X redeploy at its post\n", team, h);
+                        }
+                    }
                 }
 
                 // ---- production: one idle factory at a time, round robin ----------
@@ -6420,6 +6658,7 @@ namespace BZROpenShim::Hooks
                 // instead of waiting for the next 30 s beat.
                 bool enemyOut = false;
                 float nearestThreatSq = 1.0e30f;
+                float nearestOutpostThreatSq = 1.0e30f;
                 {
                     const unsigned long long memNow = static_cast<unsigned long long>(static_cast<DWORD>(now));
                     AiMemoryPolicy::Entry ents[AiMemoryPolicy::kMaxEntries];
@@ -6435,6 +6674,14 @@ namespace BZROpenShim::Hooks
                         const float td2 = tdx * tdx + tdz * tdz;
                         if (td2 < nearestThreatSq)
                             nearestThreatSq = td2;
+                        // 1.1.0.279: a contact at an outlying factory / armory.
+                        for (int q = 0; q < outpostCount; ++q)
+                        {
+                            const float odx = ents[e].x - outposts[q].x, odz = ents[e].z - outposts[q].z;
+                            const float od2 = odx * odx + odz * odz;
+                            if (od2 < nearestOutpostThreatSq)
+                                nearestOutpostThreatSq = od2;
+                        }
                     }
                 }
                 // 1.1.0.276: wave attack - wait until kWaveMinUnits idle combat
@@ -6444,7 +6691,11 @@ namespace BZROpenShim::Hooks
                 // kWaveHomeThreatRadius) sends whatever is ready at once.
                 const bool homeThreat =
                     nearestThreatSq <= kWaveHomeThreatRadius * kWaveHomeThreatRadius;
-                const bool waveReady = unitCount >= kWaveMinUnits || (homeThreat && unitCount > 0);
+                // 1.1.0.279: the same at an outpost (within kDefLineRadius).
+                const bool outpostThreat =
+                    nearestOutpostThreatSq <= kDefLineRadius * kDefLineRadius;
+                const bool waveReady =
+                    unitCount >= kWaveMinUnits || ((homeThreat || outpostThreat) && unitCount > 0);
                 const ULONGLONG sinceSortie = tr.lastSortieMs == 0 ? ~0ull : now - tr.lastSortieMs;
                 if (unitCount > 0 && bcount > 0 && waveReady &&
                     (sinceSortie >= kRichSortieMs || (enemyOut && sinceSortie >= kRichSortieReactiveMs)))
@@ -6512,8 +6763,22 @@ namespace BZROpenShim::Hooks
                         }
                         else
                         {
-                            waveTarget = PickSortieTarget(units[0], wcx, wcy, wcz, n, waveDist);
+                            // 1.1.0.279: intruder at an outlying factory / armory.
+                            for (int q = 0; q < outpostCount && !waveIntruder; ++q)
+                            {
+                                float od = 0.0f;
+                                void* const oc = PickNearestHostileCraft(units[0], outposts[q].x, outposts[q].y,
+                                                                         outposts[q].z, n, od);
+                                if (oc != nullptr && od <= kDefLineRadius)
+                                {
+                                    waveTarget = oc;
+                                    waveDist = od;
+                                    waveIntruder = true;
+                                }
+                            }
                         }
+                        if (!waveIntruder)
+                            waveTarget = PickSortieTarget(units[0], wcx, wcy, wcz, n, waveDist);
                     }
                     const uint32_t waveHandle = waveTarget != nullptr ? SafeGetHandle(waveTarget) : 0u;
                     int sent = 0;
@@ -6566,6 +6831,9 @@ namespace BZROpenShim::Hooks
                     for (int d = 0; d < deployerCount; ++d)
                     {
                         void* const u = deployers[d];
+                        // 1.1.0.279: a pinned turret belongs to the pin pass.
+                        if (FindTurretAnchor(team, SafeGetHandle(u)) != nullptr)
+                            continue;
                         // 1.1.0.274: deploying (1) / packing (3) in progress -> let it settle.
                         int32_t unitDeploy = 0;
                         if (ReadInt(reinterpret_cast<uintptr_t>(u) + kCraftDeployState, unitDeploy) && unitDeploy != 0)
@@ -6584,6 +6852,45 @@ namespace BZROpenShim::Hooks
                                              : 105.0f + static_cast<float>(d % 3) * 14.0f;
                         if (dist >= want - 10.0f)
                         {
+                            // 1.1.0.279: two deployers within 10 m of each other keep
+                            // aborting each other's unfold (live 1.278: three svturr
+                            // 5-8 m apart looped 1->3->0) - step further round the ring
+                            // instead of digging in on top of a neighbour.
+                            bool crowded = false;
+                            for (int t = 0; t < turretNowCount && !crowded; ++t)
+                            {
+                                void* const o = turretsNow[t];
+                                if (o == u)
+                                    continue;
+                                float ox = 0.0f, oy = 0.0f, oz = 0.0f;
+                                if (!SafeReadObjectPosition(o, ox, oy, oz))
+                                    continue;
+                                const float ex = ox - px, ez = oz - pz;
+                                if (ex * ex + ez * ez < 10.0f * 10.0f)
+                                    crowded = true;
+                            }
+                            for (int t = 0; t < deployerCount && !crowded; ++t)
+                            {
+                                void* const o = deployers[t];
+                                if (o == u)
+                                    continue;
+                                float ox = 0.0f, oy = 0.0f, oz = 0.0f;
+                                if (!SafeReadObjectPosition(o, ox, oy, oz))
+                                    continue;
+                                const float ex = ox - px, ez = oz - pz;
+                                if (ex * ex + ez * ez < 10.0f * 10.0f)
+                                    crowded = true;
+                            }
+                            if (crowded)
+                            {
+                                const float angC = 2.39996323f * static_cast<float>(d + team * 7) + 0.7f;
+                                const float tcx2 = cx + std::cos(angC) * (want + 14.0f);
+                                const float tcz2 = cz + std::sin(angC) * (want + 14.0f);
+                                const float tgtC[3] = { tcx2, py, tcz2 };
+                                if (SafeSetCommandWhere(u, kCmdGoToPosition, tgtC, 1u))
+                                    ++moved;
+                                continue;
+                            }
                             // 1.1.0.274 (user 2026-12-26: "everything else should be
                             // deployed and spread out"): out on the ring the turret /
                             // howitzer DEPLOYs there - before this it only sat there
