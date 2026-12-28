@@ -4475,6 +4475,11 @@ namespace BZROpenShim::Hooks
             int stuckRetries;
             AiPlacementPolicy::Point badSpots[12];
             int badSpotCount;
+            // 1.1.0.263: own mobile units pushed off the pending building site
+            // (handle + when it was last pushed; 8 is plenty for one site).
+            uint32_t clearedUnit[8];
+            ULONGLONG clearedUnitMs[8];
+            int clearedUnitCount;
         };
         ExpandTeamTrack g_ExpandTrack[16];
         constexpr ULONGLONG kExpandCooldownMs = 15000;
@@ -4491,6 +4496,15 @@ namespace BZROpenShim::Hooks
         constexpr ULONGLONG kExpandStuckMs = 45000;
         constexpr int kExpandMaxStuckRetries = 4;
         constexpr float kExpandBadSpotRadius = 26.0f;
+        // 1.1.0.263 (user 2026-12-27: "when AI should check how many units are
+        // around a spot its building on. it should move any units on its
+        // building site. if a constructor builds the AI's own units should move
+        // away from the building site"): a candidate site with this many of the
+        // team's own mobile units inside the clearance radius is skipped in
+        // favour of a quieter one, and the units on the chosen spot are moved
+        // off it while the BUILD order is pending.
+        constexpr int kExpandMaxCrowd = 2;
+        constexpr float kExpandSiteClearRadius = 34.0f;
         constexpr int kExpandMinScrap = 12;
         // 1.1.0.198 F4/F5: gun tower cap for the rich builder and how fresh a
         // remembered enemy sighting may be to steer a tower site.
@@ -4639,6 +4653,9 @@ namespace BZROpenShim::Hooks
                 float recyZ = 0.0f;
                 bool haveRecycler = false;
                 void* scavObj = nullptr;
+                struct OwnMobile { void* obj; float x; float y; float z; };
+                OwnMobile ownMobiles[128];
+                int ownMobileCount = 0;
                 for (size_t i = 0; i < n; ++i)
                 {
                     void* const obj = g_ObjectScratch[i];
@@ -4672,6 +4689,29 @@ namespace BZROpenShim::Hooks
                         continue;
                     if (scavObj == nullptr && std::strcmp(label, "scavenger") == 0)
                         scavObj = obj;
+                    // 1.1.0.263: this team's moving combat units (Army / Turret
+                    // role or a howitzer, not deployed): the ones that crowd a
+                    // building site.
+                    if (ownMobileCount < 128 && !ExpandIsBuildingLabel(label))
+                    {
+                        char mOdf[24] = {};
+                        if (TryGetCraftOdfName(obj, mOdf, sizeof(mOdf)) && mOdf[0] != '\0')
+                        {
+                            const AiCommander::Role mRole = AiCommander::ClassifyName(mOdf);
+                            const bool mHow = std::strstr(mOdf, "artl") != nullptr;
+                            int32_t mDeploy = 0;
+                            const bool mDeployed =
+                                ReadInt(reinterpret_cast<uintptr_t>(obj) + kCraftDeployState, mDeploy) &&
+                                mDeploy == kDeployed;
+                            if (!mDeployed &&
+                                (mRole == AiCommander::Role::Army || mRole == AiCommander::Role::Turret || mHow))
+                            {
+                                float mx = 0.0f, my = 0.0f, mz = 0.0f;
+                                if (SafeReadObjectPosition(obj, mx, my, mz))
+                                    ownMobiles[ownMobileCount++] = OwnMobile{ obj, mx, my, mz };
+                            }
+                        }
+                    }
                     if (std::strcmp(label, "factory") == 0)
                         ++factories;
                     else if (std::strcmp(label, "armory") == 0)
@@ -4742,6 +4782,71 @@ namespace BZROpenShim::Hooks
                                 bcount);
                     }
                     continue;
+                }
+                // 1.1.0.263: while a BUILD order is pending (no building yet),
+                // move this team's own mobile units off the site so the rig can
+                // drop the structure there ("it should move any units on its
+                // building site ... the AI's own units should move away from the
+                // building site"). Runs every 250 ms pass, also while the rig is
+                // busy building; a unit is pushed again at most every 2.5 s.
+                if (tr.orderClass != 0 && tr.lastOrderMs != 0 && now - tr.lastOrderMs < kExpandStuckMs &&
+                    ownMobileCount > 0)
+                {
+                    int pushed = 0;
+                    for (int m = 0; m < ownMobileCount; ++m)
+                    {
+                        const float dx = ownMobiles[m].x - tr.orderX;
+                        const float dz = ownMobiles[m].z - tr.orderZ;
+                        const float d2 = dx * dx + dz * dz;
+                        if (d2 >= kExpandSiteClearRadius * kExpandSiteClearRadius)
+                            continue;
+                        const uint32_t h = SafeGetHandle(ownMobiles[m].obj);
+                        int slot = -1;
+                        for (int c = 0; c < tr.clearedUnitCount; ++c)
+                            if (tr.clearedUnit[c] == h)
+                            {
+                                slot = c;
+                                break;
+                            }
+                        if (slot >= 0 && now - tr.clearedUnitMs[slot] < 2500)
+                            continue;
+                        float ux = 0.0f, uz = 0.0f;
+                        const float d = std::sqrt(d2);
+                        if (d < 0.5f)
+                        {
+                            const float ang = 2.39996323f * static_cast<float>(h & 255);
+                            ux = std::cos(ang);
+                            uz = std::sin(ang);
+                        }
+                        else
+                        {
+                            ux = dx / d;
+                            uz = dz / d;
+                        }
+                        const float target[3] = { tr.orderX + ux * 50.0f, ownMobiles[m].y,
+                                                  tr.orderZ + uz * 50.0f };
+                        if (!SafeSetCommandWhere(ownMobiles[m].obj, kCmdGoToPosition, target, 1u))
+                            continue;
+                        if (slot < 0)
+                        {
+                            if (tr.clearedUnitCount >= 8)
+                            {
+                                for (int c2 = 1; c2 < 8; ++c2)
+                                {
+                                    tr.clearedUnit[c2 - 1] = tr.clearedUnit[c2];
+                                    tr.clearedUnitMs[c2 - 1] = tr.clearedUnitMs[c2];
+                                }
+                                tr.clearedUnitCount = 7;
+                            }
+                            slot = tr.clearedUnitCount++;
+                            tr.clearedUnit[slot] = h;
+                        }
+                        tr.clearedUnitMs[slot] = now;
+                        ++pushed;
+                    }
+                    if (pushed > 0 && InterlockedDecrement(&g_ExpandLogBudget) >= 0)
+                        Log(L"[RTS] ai expand team %d: moved %d own units off the building site (%.0f, %.0f)\n", team,
+                            pushed, static_cast<double>(tr.orderX), static_cast<double>(tr.orderZ));
                 }
                 int curWhat = 0, pendWhat = 0, rigBusy = 1;
                 if (!ReadInt(reinterpret_cast<uintptr_t>(rig) + RtsPlacement::kCurrentRecordOffset +
@@ -4954,6 +5059,22 @@ namespace BZROpenShim::Hooks
                         const float dx = blocks[b].x - sx;
                         const float dz = blocks[b].z - sz;
                         if (dx * dx + dz * dz < siteClearance * siteClearance)
+                            return false;
+                    }
+                    // 1.1.0.263: "it should check how many units are around a
+                    // spot its building on" - a crowded candidate is skipped
+                    // for a quieter one (the constructor cannot drop there).
+                    if (ownMobileCount > 0)
+                    {
+                        int crowd = 0;
+                        for (int m = 0; m < ownMobileCount; ++m)
+                        {
+                            const float dx = ownMobiles[m].x - sx;
+                            const float dz = ownMobiles[m].z - sz;
+                            if (dx * dx + dz * dz < siteClearance * siteClearance)
+                                ++crowd;
+                        }
+                        if (crowd >= kExpandMaxCrowd)
                             return false;
                     }
                     pos[0] = sx;
@@ -5369,29 +5490,31 @@ namespace BZROpenShim::Hooks
                 tr.surplus[tr.surplusCount++] = RichSurplusUnit{ handle, targetHandle, now };
         }
 
-        // Orders one surplus unit out: ATTACK on the nearest hostile structure
-        // (craft when no structure is left), Hunt only when the map holds no
-        // hostile target at all. Returns true when the order was accepted.
+        // Orders one surplus unit out. 1.1.0.263 (user 2026-12-27: "units need
+        // to spread out more and stop defending the recycler and look for
+        // enemies with hunt"): the stock HUNT order (what 20) is the default -
+        // the unit roams and fights on contact (the hunt keeper's hover-attack
+        // covers buildings when nothing else is left); an explicit ATTACK on
+        // the nearest hostile target is only the fallback when Hunt is refused.
         bool SendSurplusUnitOut(void* u, RichUnitTrack& tr, ULONGLONG now, size_t n, int* outAttack)
         {
-            float ux = 0.0f, uy = 0.0f, uz = 0.0f;
-            void* target = nullptr;
-            float dist = 0.0f;
-            if (SafeReadObjectPosition(u, ux, uy, uz))
-                target = PickSortieTarget(u, ux, uy, uz, n, dist);
-            bool ok = false;
-            if (target != nullptr)
+            bool ok = SafeSetCommand(u, Policy::kWhatHunt);
+            if (!ok)
             {
-                ok = SafeSetCommandObj(u, Policy::kCmdAttack, target);
-                if (ok && outAttack != nullptr)
-                    ++*outAttack;
-            }
-            else
-            {
-                ok = SafeSetCommand(u, Policy::kWhatHunt);
+                float ux = 0.0f, uy = 0.0f, uz = 0.0f;
+                void* target = nullptr;
+                float dist = 0.0f;
+                if (SafeReadObjectPosition(u, ux, uy, uz))
+                    target = PickSortieTarget(u, ux, uy, uz, n, dist);
+                if (target != nullptr)
+                {
+                    ok = SafeSetCommandObj(u, Policy::kCmdAttack, target);
+                    if (ok && outAttack != nullptr)
+                        ++*outAttack;
+                }
             }
             if (ok)
-                SurplusRosterNote(tr, SafeGetHandle(u), target != nullptr ? SafeGetHandle(target) : 0u, now);
+                SurplusRosterNote(tr, SafeGetHandle(u), 0u, now);
             return ok;
         }
 
@@ -5924,7 +6047,15 @@ namespace BZROpenShim::Hooks
                         order[j + 1] = key;
                     }
                     (void)rich;
-                    const int reserve = unitCount < kRichSortieReserve ? unitCount : kRichSortieReserve;
+                    // 1.1.0.263 (user 2026-12-27: "units need to spread out more
+                    // and stop defending the recycler and look for enemies with
+                    // hunt. there are too many offensive units close to the
+                    // recycler it should only be turrets and other defensive
+                    // units"): NO offensive reserve any more - every idle
+                    // combat unit is sent out to hunt; the base keeps only the
+                    // defensive units (deployers spread on the ring below) and
+                    // the deployed turrets/howitzers/gun towers.
+                    const int reserve = 0;
                     int sent = 0;
                     int sentAttack = 0;
                     for (int k = reserve; k < unitCount; ++k)
@@ -5933,34 +6064,10 @@ namespace BZROpenShim::Hooks
                         if (SendSurplusUnitOut(u, tr, now, n, &sentAttack))
                             ++sent;
                     }
-                    // 1.1.0.213 (user: "units still hovering at the recycler"):
-                    // the keep-10 reserve that sits on the Recycler is moved out
-                    // to a spread ring slot around the base; it stays the reserve.
-                    if (reserve > 0 && EnsureSetCommandWhereBound())
-                    {
-                        int spreadRes = 0;
-                        for (int k = 0; k < reserve; ++k)
-                        {
-                            void* const u = units[order[k]];
-                            float px = 0.0f, py = 0.0f, pz = 0.0f;
-                            if (!SafeReadObjectPosition(u, px, py, pz))
-                                continue;
-                            const float dx = px - cx, dz = pz - cz;
-                            if (dx * dx + dz * dz >= 30.0f * 30.0f)
-                                continue; // already clear of the Recycler
-                            const float ang = 2.39996323f * static_cast<float>(k + team * 5);
-                            const float rr = 58.0f;
-                            const float target[3] = { cx + std::cos(ang) * rr, py, cz + std::sin(ang) * rr };
-                            if (SafeSetCommandWhere(u, kCmdGoToPosition, target, 1u))
-                                ++spreadRes;
-                        }
-                        if (spreadRes > 0 && InterlockedDecrement(&g_RichUnitLogBudget) >= 0)
-                            Log(L"[RTS] ai unit team %d: reserve %d moved off the recycler to ring\n", team, spreadRes);
-                    }
-                    if (sent > 0 || reserve == unitCount)
+                    if (sent > 0 || unitCount == 0)
                         tr.lastSortieMs = now;
                     if (sent > 0 && InterlockedDecrement(&g_RichUnitLogBudget) >= 0)
-                        Log(L"[RTS] ai unit team %d: sortie sent %d of %d idle combat units (reserve %d near base%hs, %d -> attack) scrap %d/%d\n",
+                        Log(L"[RTS] ai unit team %d: sortie sent %d of %d idle combat units (reserve %d near base%hs, %d -> attack, rest hunt) scrap %d/%d\n",
                             team, sent, unitCount, reserve, enemyOut ? ", enemy out" : "", sentAttack, scrap,
                             scrapMax);
                 }
@@ -5979,8 +6086,20 @@ namespace BZROpenShim::Hooks
                 // time it is seen idle and undeployed.
                 if (deployerCount > 0 && bcount > 0 && EnsureSetCommandWhereBound())
                 {
-                    const float cx = bx / static_cast<float>(bcount);
-                    const float cz = bz / static_cast<float>(bcount);
+                    // 1.1.0.263: the defensive ring is anchored on the Recycler
+                    // (the building centroid is dragged far out by distant
+                    // factories) and sits wider: 85 / 107 / 129 m.
+                    float cx = bx / static_cast<float>(bcount);
+                    float cz = bz / static_cast<float>(bcount);
+                    if (recycler != nullptr)
+                    {
+                        float rx = 0.0f, ry = 0.0f, rz = 0.0f;
+                        if (SafeReadObjectPosition(recycler, rx, ry, rz))
+                        {
+                            cx = rx;
+                            cz = rz;
+                        }
+                    }
                     int moved = 0;
                     for (int d = 0; d < deployerCount; ++d)
                     {
@@ -5990,7 +6109,7 @@ namespace BZROpenShim::Hooks
                             continue;
                         const float dx = px - cx, dz = pz - cz;
                         const float dist = std::sqrt(dx * dx + dz * dz);
-                        float want = 70.0f + static_cast<float>(d % 3) * 18.0f;
+                        float want = 85.0f + static_cast<float>(d % 3) * 22.0f;
                         if (dist >= want - 10.0f)
                             continue; // already out on the ring
                         const float ang = 2.39996323f * static_cast<float>(d + team * 7);
