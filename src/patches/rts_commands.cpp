@@ -5455,6 +5455,11 @@ namespace BZROpenShim::Hooks
             ULONGLONG lastSortieMs;
             ULONGLONG lastFailMs;
             int nextPick;
+            // 1.1.0.272: rotating factory cursor - the production step always
+            // started the idle scan at factories[0], so one factory took every
+            // order and the extra factories never got one (live 1.270: 6
+            // deployed factories, only 0x29ca720 ever had a build class).
+            int nextFactoryPick;
             RichSurplusUnit surplus[kRichSurplusMax];
             int surplusCount;
             ULONGLONG lastRecyOrderMs; // 1.1.0.255: Recycler build-order spacing
@@ -5489,6 +5494,11 @@ namespace BZROpenShim::Hooks
         bool g_RichUnitsOff = false;
         bool g_RichUnitsOffRead = false;
         volatile long g_RichUnitLogBudget = 96;
+        // 1.1.0.272: the budget was never refilled (declared 96, only ever
+        // decremented) - after ~96 lines the production/sortie/spread logs went
+        // silent for the rest of the session (live 1.270: 1 'factory 0x' line
+        // in 50 min). Refilled once a minute like the expand budget.
+        ULONGLONG g_RichUnitLogWindowMs = 0;
 
         // Combat-unit ODF stems after the faction letter: the menu's offensive
         // and defensive lines interleaved (user 2026-12-26: defense belongs to
@@ -5732,6 +5742,11 @@ namespace BZROpenShim::Hooks
             }
             if (g_RichUnitsOff || !BindAiExpandOnce())
                 return;
+            if (now < g_RichUnitLogWindowMs || now - g_RichUnitLogWindowMs >= 60000)
+            {
+                g_RichUnitLogWindowMs = now;
+                InterlockedExchange(&g_RichUnitLogBudget, 96);
+            }
             typedef void* (__cdecl* FnFindClassByName)(const char*);
             FnFindClassByName findClass = reinterpret_cast<FnFindClassByName>(g_FnGameObjectClassFindByName);
             for (int team = 2; team < 16; ++team)
@@ -5927,11 +5942,21 @@ namespace BZROpenShim::Hooks
                     (tr.lastFailMs == 0 || now - tr.lastFailMs >= kRichUnitFailMs))
                 {
                     void* idleFactory = nullptr;
-                    for (int f = 0; f < factoryCount && idleFactory == nullptr; ++f)
+                    int idleFactoryIdx = -1;
                     {
-                        int cw = 0, pw = 0;
-                        if (RichFactoryIdle(factories[f], cw, pw))
-                            idleFactory = factories[f];
+                        // 1.1.0.272: start the idle scan at the rotating cursor
+                        // so every idle factory gets its turn.
+                        const int start = factoryCount > 0 ? (tr.nextFactoryPick % factoryCount) : 0;
+                        for (int k = 0; k < factoryCount && idleFactory == nullptr; ++k)
+                        {
+                            const int f = (start + k) % factoryCount;
+                            int cw = 0, pw = 0;
+                            if (RichFactoryIdle(factories[f], cw, pw))
+                            {
+                                idleFactory = factories[f];
+                                idleFactoryIdx = f;
+                            }
+                        }
                     }
                     if (idleFactory != nullptr)
                     {
@@ -5968,6 +5993,8 @@ namespace BZROpenShim::Hooks
                             tr.lastOrderMs = now;
                             if (!ok)
                                 tr.lastFailMs = now;
+                            if (idleFactoryIdx >= 0 && factoryCount > 0)
+                                tr.nextFactoryPick = (idleFactoryIdx + 1) % factoryCount;
                             if (InterlockedDecrement(&g_RichUnitLogBudget) >= 0)
                                 Log(L"[RTS] ai unit team %d: factory 0x%08X build %hs class=0x%08X ok=%d scrap %d/%d (rich)\n",
                                     team, SafeGetHandle(idleFactory), odf,
