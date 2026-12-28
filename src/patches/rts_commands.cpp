@@ -4480,6 +4480,9 @@ namespace BZROpenShim::Hooks
             uint32_t clearedUnit[8];
             ULONGLONG clearedUnitMs[8];
             int clearedUnitCount;
+            // 1.1.0.268: silo candidate probe throttle (why every scrap-pile
+            // ring site was rejected).
+            ULONGLONG lastSiloProbeMs;
         };
         ExpandTeamTrack g_ExpandTrack[16];
         constexpr ULONGLONG kExpandCooldownMs = 15000;
@@ -4624,7 +4627,10 @@ namespace BZROpenShim::Hooks
                 char prefix = 0;
                 void* rig = nullptr;
                 // 1.1.0.198 F5: scrap piles near the base steer the silo site.
-                AiPlacementPolicy::Point scrapPiles[64];
+                // 1.1.0.268: every scrap chunk on the map (live 1.1.0.266 the
+                // first 64 chunk objects all sat around the enemy base 650 m+
+                // away - the AI's own piles were never offered).
+                AiPlacementPolicy::Point scrapPiles[256];
                 int scrapPileCount = 0;
                 // 1.1.0.211: geysers steer the factory/armory site (they need power).
                 AiPlacementPolicy::Point geysers[32];
@@ -4664,7 +4670,7 @@ namespace BZROpenShim::Hooks
                     if (labelled && std::strcmp(label, "scrap") == 0)
                     {
                         float sx = 0.0f, sy = 0.0f, sz = 0.0f;
-                        if (scrapPileCount < 64 && SafeReadObjectPosition(obj, sx, sy, sz))
+                        if (scrapPileCount < 256 && SafeReadObjectPosition(obj, sx, sy, sz))
                             scrapPiles[scrapPileCount++] = AiPlacementPolicy::Point{ sx, sz };
                         continue;
                     }
@@ -4990,7 +4996,10 @@ namespace BZROpenShim::Hooks
                 int kindN = 0;
                 if (silos < 6)
                     kinds[kindN++] = kKindSilo;
-                if (barracks < 6)
+                // 1.1.0.268: live 1.1.0.266 had 6 barracks crowded around the
+                // Recycler (all scrap went there instead of units); 2 is room
+                // for the pilots, then silos / towers / support.
+                if (barracks < 2)
                     kinds[kindN++] = kKindBarracks;
                 if (turrets < kExpandMaxTurrets)
                     kinds[kindN++] = kKindTurret;
@@ -5018,9 +5027,13 @@ namespace BZROpenShim::Hooks
                 constexpr float kExpandTurretClearance = 14.0f; // 1.1.0.233: gun towers are small - live 1.1.0.231/232 'no site for cbtowe'
                 float siteClearance = kExpandClearance;
                 int siteKindNow = -1;
+                const char* siteReject = "none"; // 1.1.0.268: last trySite refusal, for the silo probe
                 const auto trySite = [&](float sx, float sz) -> bool {
                     if (siteTries >= 320)
+                    {
+                        siteReject = "budget";
                         return false;
+                    }
                     ++siteTries;
                     // 1.1.0.262: resource awareness. The AI used to place
                     // blind: a building could land on a scrap pile (scavengers
@@ -5037,7 +5050,10 @@ namespace BZROpenShim::Hooks
                         const float dx = geysers[g].x - sx;
                         const float dz = geysers[g].z - sz;
                         if (dx * dx + dz * dz < 22.0f * 22.0f)
+                        {
+                            siteReject = "geyser";
                             return false;
+                        }
                     }
                     for (int sp = 0; sp < scrapPileCount; ++sp)
                     {
@@ -5045,21 +5061,30 @@ namespace BZROpenShim::Hooks
                         const float dz = scrapPiles[sp].z - sz;
                         const float lim = (siteKindNow == static_cast<int>(kKindSilo)) ? 12.0f : 18.0f;
                         if (dx * dx + dz * dz < lim * lim)
+                        {
+                            siteReject = "scrap";
                             return false;
+                        }
                     }
                     for (int bs = 0; bs < tr.badSpotCount; ++bs)
                     {
                         const float dx = tr.badSpots[bs].x - sx;
                         const float dz = tr.badSpots[bs].z - sz;
                         if (dx * dx + dz * dz < kExpandBadSpotRadius * kExpandBadSpotRadius)
+                        {
+                            siteReject = "badspot";
                             return false;
+                        }
                     }
                     for (int b = 0; b < blockCount; ++b)
                     {
                         const float dx = blocks[b].x - sx;
                         const float dz = blocks[b].z - sz;
                         if (dx * dx + dz * dz < siteClearance * siteClearance)
+                        {
+                            siteReject = "block";
                             return false;
+                        }
                     }
                     // 1.1.0.263: "it should check how many units are around a
                     // spot its building on" - a crowded candidate is skipped
@@ -5075,7 +5100,10 @@ namespace BZROpenShim::Hooks
                                 ++crowd;
                         }
                         if (crowd >= kExpandMaxCrowd)
+                        {
+                            siteReject = "crowd";
                             return false;
+                        }
                     }
                     pos[0] = sx;
                     pos[1] = cy;
@@ -5085,18 +5113,30 @@ namespace BZROpenShim::Hooks
                     const bool queried = SafeRigGetCommand(rig, pos, result);
                     SuppressRtsGhostRecord(false);
                     if (!queried)
+                    {
+                        siteReject = "rigquery";
                         return false;
+                    }
                     result = FilterRtsPowerPlacement(rig, result);
                     if (result != Policy::kCmdDropoff)
+                    {
+                        siteReject = "rigresult";
                         return false;
+                    }
                     float length = 0.0f;
                     if (!ProbeCraftPlan(rig, pos[0], pos[2], length))
+                    {
+                        siteReject = "rigplan";
                         return false;
+                    }
                     if (siteKindNow == static_cast<int>(kKindSilo) && scavObj != nullptr)
                     {
                         float scavLen = 0.0f;
                         if (!ProbeCraftPlan(scavObj, pos[0], pos[2], scavLen))
+                        {
+                            siteReject = "scavplan";
                             return false;
+                        }
                     }
                     return true;
                 };
@@ -5290,6 +5330,14 @@ namespace BZROpenShim::Hooks
                         if (InterlockedDecrement(&g_ExpandLogBudget) >= 0)
                             Log(L"[RTS] ai expand team %d: no site for %hs around (%.0f, %.0f) scrap %d/%d geys=%d\n", team,
                                 odf, static_cast<double>(cx), static_cast<double>(cz), scrap, scrapMax, geyserCount);
+                        if (wantSilo && candCount > 0 && now - tr.lastSiloProbeMs >= 10000)
+                        {
+                            tr.lastSiloProbeMs = now;
+                            Log(L"[RTS] ai expand team %d: silo probe cand (%.0f, %.0f) of %d pile-ring sites "
+                                L"rejected at %hs\n",
+                                team, static_cast<double>(cand[0].x), static_cast<double>(cand[0].z), candCount,
+                                siteReject);
+                        }
                         continue; // next kind in the same pass
                     }
                     if (!SafeSetCommandWhere(rig, Policy::kCmdBuild, pos, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(cls))))
@@ -5371,7 +5419,13 @@ namespace BZROpenShim::Hooks
         constexpr ULONGLONG kRichSortieReactiveMs = 10000; // enemy craft seen out: answer fast
         constexpr int kRichSortieReserve = 10; // 1.1.0.207 (user): 10 stay, the rest hunt
         constexpr ULONGLONG kRichReclaimMs = 2000; // per-unit spacing of the DEFEND-override re-order
-        constexpr int kRichMaxFactories = 3;
+        // 1.1.0.268 (user 2026-12-28: "for advanced it should expand its
+        // territory and use the other geysers since they are available"):
+        // Advanced (aiCore) teams may run up to 6 factories and 3 armories, on
+        // the map's free geysers further and further out; the geyser ceiling
+        // below still bounds the producers by the geyser count. Dynamic /
+        // Basic teams do not come through this code at all.
+        constexpr int kRichMaxFactories = 6;
         constexpr int kRichMaxUnits = 160;
         // 1.1.0.255: the Recycler builds the Factory and Armory (avrecy.odf
         // buildItem6/7); the constructor no longer does.
@@ -5380,7 +5434,7 @@ namespace BZROpenShim::Hooks
         // grows to 3 factories and 1 armory at most, and never more producer
         // structures than the map's geysers can hold (the Recycler counts as
         // one of them).
-        constexpr int kRichMaxArmories = 1;
+        constexpr int kRichMaxArmories = 3;
         constexpr ULONGLONG kRichRecyclerOrderMs = 10000;
         constexpr ULONGLONG kRichProcDeployMs = 8000;
         bool g_RichUnitsOff = false;

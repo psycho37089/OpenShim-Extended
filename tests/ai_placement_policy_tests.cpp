@@ -69,6 +69,23 @@ int main()
     Check(SiloNearScrapSites(0.0f, 0.0f, onBase, 1, outSilo, kMaxSiloCandidates) == 8,
           "scrap at the base: ring still offered");
     Check(SiloNearScrapSites(0.0f, 0.0f, scrap, 2, outSilo, 3) == 3, "silo candidates capped by buffer");
+    // A pile is a CLUSTER of chunks: one pile, ring at radius + pad, clear of
+    // every chunk by the standing clearance. (1.1.0.267)
+    const Point pile[4] = { { 112.0f, 0.0f }, { 128.0f, 0.0f }, { 120.0f, 8.0f }, { 120.0f, -8.0f } };
+    Check(SiloNearScrapSites(0.0f, 0.0f, pile, 4, outSilo, kMaxSiloCandidates) == 8,
+          "a scrap pile cluster is one pile with eight bearings");
+    const float ring2 = 8.0f + kSiloRingPad;
+    Check(std::fabs(outSilo[0].x - (120.0f - ring2)) < 0.05f && std::fabs(outSilo[0].z) < 0.05f,
+          "clustered pile: ring at pile radius + pad, facing the base");
+    float minChunk = 1.0e9f;
+    for (int c = 0; c < 4; ++c)
+    {
+        const float dx = outSilo[0].x - pile[c].x, dz = outSilo[0].z - pile[c].z;
+        const float d = std::sqrt(dx * dx + dz * dz);
+        if (d < minChunk)
+            minChunk = d;
+    }
+    Check(minChunk >= 12.0f, "clustered pile site clears every chunk by the 12 m standing clearance");
 
     Check(CorridorSites(0.0f, 0.0f, threats, 2, nullptr, 4) == 0, "no buffer: no corridor sites");
 
