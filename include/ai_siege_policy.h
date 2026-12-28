@@ -38,6 +38,35 @@ namespace BZROpenShim
             float dist; // to the target, m
         };
 
+        // 1.1.0.269 (user 2026-12-28: "the enemy destroyed mine even though i
+        // was deployed first"): the reach is NOT a flat 574 m. The engine's
+        // own lob solver (CalculateArc, 1.5 0x00532700) uses g = 9.8 with
+        // shotSpeed 75: the discriminant (v^2 - g*dy)^2 - g^2 (h^2 + dy^2)
+        // must stay >= 0, so a target 10 m HIGHER drops the reach to 563.9 m
+        // and 20 m higher to 553.6 m. Live 1.1.0.268: the player's deployed
+        // battery was ordered counter-battery on an enemy howitzer at
+        // 573-575 m (the 575 m flat cap) and never damaged it, while the
+        // enemy closed to 539 m and killed ours. kShellReachMargin keeps a
+        // 2 % margin off the degenerate 45 degree solution.
+        constexpr float kShellSpeed = 75.0f;
+        constexpr float kShellGravity = 9.8f;
+        constexpr float kShellReachMargin = 0.98f;
+
+        inline float ShellMaxRange(float heightDelta)
+        {
+            const float v2 = kShellSpeed * kShellSpeed;
+            const float d = v2 - kShellGravity * heightDelta;
+            const float h2 = (d * d) / (kShellGravity * kShellGravity) - heightDelta * heightDelta;
+            if (h2 <= 0.0f)
+                return 0.0f;
+            return std::sqrt(h2);
+        }
+
+        inline bool ShellCanReach(float horizontalDist, float heightDelta)
+        {
+            return horizontalDist <= ShellMaxRange(heightDelta) * kShellReachMargin;
+        }
+
         inline bool CanAttackFrom(float dist)
         {
             return dist <= kAttackRange;

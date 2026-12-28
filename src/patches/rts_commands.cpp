@@ -4213,8 +4213,16 @@ namespace BZROpenShim::Hooks
                     const double dy = static_cast<double>(oy) - static_cast<double>(uy);
                     const double dz = static_cast<double>(oz) - static_cast<double>(uz);
                     const double d2 = dx * dx + dy * dy + dz * dz;
+                    // 1.1.0.269: the real shell reach, not a flat 575 m - a
+                    // target higher than the battery shrinks the reach (the
+                    // engine's CalculateArc discriminant with g = 9.8).
                     if (d2 > Policy::kHowitzerEngageRangeSq)
                         continue;
+                    {
+                        const double horiz = std::sqrt(dx * dx + dz * dz);
+                        if (!AiSiegePolicy::ShellCanReach(static_cast<float>(horiz), static_cast<float>(dy)))
+                            continue;
+                    }
                     if (isHowitzer && (best == nullptr || d2 < bestD2))
                     {
                         best = other;
@@ -4369,7 +4377,23 @@ namespace BZROpenShim::Hooks
                 const float tdz = tz - uz;
                 const float dist = std::sqrt(tdx * tdx + tdz * tdz);
                 void* const target = FindLiveStructureNear(obj, label, tx, tz, 18.0f);
-                if (target != nullptr && (deployed || AiSiegePolicy::CanAttackFrom(dist)))
+                // 1.1.0.269: height-aware shell reach for the attack order (a
+                // deployed howitzer used to open fire at any remembered
+                // structure inside the flat 575 m, even one on a ridge out of
+                // the shell's ballistic reach).
+                float liveX = 0.0f, liveY = 0.0f, liveZ = 0.0f;
+                const bool livePos = target != nullptr && SafeReadObjectPosition(target, liveX, liveY, liveZ);
+                float shellDist = dist;
+                float shellDy = 0.0f;
+                if (livePos)
+                {
+                    const float ldx = liveX - ux, ldz = liveZ - uz;
+                    shellDist = std::sqrt(ldx * ldx + ldz * ldz);
+                    shellDy = liveY - uy;
+                }
+                const bool inShellReach = livePos ? AiSiegePolicy::ShellCanReach(shellDist, shellDy)
+                                                  : AiSiegePolicy::CanAttackFrom(dist);
+                if (target != nullptr && inShellReach)
                 {
                     if (!SafeSetCommandObj(obj, Policy::kCmdAttack, target))
                         continue;
@@ -4382,7 +4406,7 @@ namespace BZROpenShim::Hooks
                 }
                 if (deployed)
                     continue; // cannot move: only the attack order above applies
-                if (AiSiegePolicy::CanAttackFrom(dist))
+                if (inShellReach)
                 {
                     ++scanReach;
                     continue; // in reach but nothing live stands at the remembered place
