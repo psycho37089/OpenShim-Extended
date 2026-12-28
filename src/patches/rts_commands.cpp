@@ -5225,12 +5225,17 @@ namespace BZROpenShim::Hooks
                     // 1.1.0.198 F4/F5: preferred sites first - silos toward the
                     // nearest scrap pile, towers on the threat corridor.
                     const char* siteTag = "rings";
-                    AiPlacementPolicy::Point cand[AiPlacementPolicy::kMaxCandidates];
+                    AiPlacementPolicy::Point cand[AiPlacementPolicy::kMaxSiloCandidates];
                     int candCount = 0;
                     if (wantSilo)
                     {
+                        // 1.1.0.266 (user: "silos should be way out. where the
+                        // scrap piles are. its redundant to have silos next to
+                        // recycler"): silo sites stand AT the scrap piles (ring
+                        // around each pile, nearest pile first), not between
+                        // the base and the pile.
                         candCount = AiPlacementPolicy::SiloNearScrapSites(cx, cz, scrapPiles, scrapPileCount, cand,
-                                                                          AiPlacementPolicy::kMaxCandidates);
+                                                                          AiPlacementPolicy::kMaxSiloCandidates);
                         for (int c = 0; c < candCount && !placed; ++c)
                             if (trySite(cand[c].x, cand[c].z))
                             {
@@ -5261,7 +5266,12 @@ namespace BZROpenShim::Hooks
                             }
                     }
                     static const float kRingR[] = { 36.0f, 52.0f, 68.0f, 84.0f, 100.0f, 116.0f, 134.0f, 152.0f };
-                    for (int r = 0; r < 8 && !placed; ++r)
+                    // 1.1.0.266 (user: "its redundant to have silos next to
+                    // recycler"): a silo does NOT fall back to the base ring
+                    // while the map has scrap piles - it goes out at the pile
+                    // (candidates above) or waits for a later pass; the ring
+                    // search only applies when no pile position is known.
+                    for (int r = 0; r < 8 && !placed && !(wantSilo && candCount > 0); ++r)
                     {
                         for (int a = 0; a < 16 && !placed; ++a)
                         {

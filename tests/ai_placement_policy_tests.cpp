@@ -42,24 +42,34 @@ int main()
     const Point onBase[1] = { { 0.0f, 0.0f } };
     Check(CorridorSites(0.0f, 0.0f, onBase, 1, out, kMaxCandidates) == 0, "threat at the base: no corridor");
 
-    // Silo sites: scrap 120 m east -> 120 * 0.5 = 60 m toward it.
+    // Silo sites stand AT the scrap piles (1.1.0.266): a ring of 8 bearings
+    // around the nearest pile, bearing 0 facing the base.
+    Point outSilo[kMaxSiloCandidates];
     const Point scrap[2] = { { 400.0f, 0.0f }, { 120.0f, 0.0f } };
-    const int s = SiloNearScrapSites(0.0f, 0.0f, scrap, 2, out, kMaxCandidates);
-    Check(s == 5, "five silo candidates");
-    Check(std::fabs(out[0].x - 60.0f) < 0.01f && std::fabs(out[0].z) < 0.01f, "primary silo site toward nearest scrap");
-    Check(std::fabs(out[1].x - 48.0f) < 0.01f, "shorter silo alternate");
-    Check(std::fabs(out[2].x - 72.0f) < 0.01f, "farther silo alternate");
-    // Clamp: scrap 300 m away -> capped at 90 m; scrap 20 m away -> floored at 40.
+    const int s = SiloNearScrapSites(0.0f, 0.0f, scrap, 2, outSilo, kMaxSiloCandidates);
+    Check(s == 16, "two piles: eight bearings each");
+    Check(std::fabs(outSilo[0].x - (120.0f - kSiloRingDist)) < 0.01f && std::fabs(outSilo[0].z) < 0.01f,
+          "primary silo site faces the base at the nearest scrap pile");
+    const float r1 = std::sqrt((outSilo[1].x - 120.0f) * (outSilo[1].x - 120.0f) + outSilo[1].z * outSilo[1].z);
+    Check(std::fabs(r1 - kSiloRingDist) < 0.02f, "silo alternate stays on the pile ring");
+    const float r7 =
+        std::sqrt((outSilo[7].x - 120.0f) * (outSilo[7].x - 120.0f) + outSilo[7].z * outSilo[7].z);
+    Check(std::fabs(r7 - kSiloRingDist) < 0.02f && outSilo[7].x > 120.0f,
+          "last bearing is the opposite side of the pile");
+    Check(std::fabs(outSilo[8].x - (400.0f - kSiloRingDist)) < 0.02f && std::fabs(outSilo[8].z) < 0.02f,
+          "then the next pile");
+    // A far pile (300 m south): the ring sits at the pile, not clamped near the base.
     const Point farScrap[1] = { { 0.0f, -300.0f } };
-    Check(SiloNearScrapSites(0.0f, 0.0f, farScrap, 1, out, kMaxCandidates) == 5 &&
-              std::fabs(out[0].z + kSiloMaxDist) < 0.01f,
-          "silo distance capped");
-    const Point nearScrap[1] = { { 20.0f, 0.0f } };
-    Check(SiloNearScrapSites(0.0f, 0.0f, nearScrap, 1, out, kMaxCandidates) == 5 &&
-              std::fabs(out[0].x - kSiloMinDist) < 0.01f,
-          "silo distance floored");
-    Check(SiloNearScrapSites(0.0f, 0.0f, onBase, 1, out, kMaxCandidates) == 0, "scrap on the base: no silo site");
-    Check(SiloNearScrapSites(0.0f, 0.0f, scrap, 2, out, 3) == 3, "silo candidates capped by buffer");
+    Check(SiloNearScrapSites(0.0f, 0.0f, farScrap, 1, outSilo, kMaxSiloCandidates) == 8 &&
+              std::fabs(std::sqrt(outSilo[0].x * outSilo[0].x + (outSilo[0].z + 300.0f) * (outSilo[0].z + 300.0f)) -
+                        kSiloRingDist) < 0.02f &&
+              outSilo[0].z > -300.0f,
+          "far pile: ring at the pile facing the base");
+    // Scrap at the base spot itself still gets its pile ring.
+    Check(SiloNearScrapSites(0.0f, 0.0f, onBase, 1, outSilo, kMaxSiloCandidates) == 8,
+          "scrap at the base: ring still offered");
+    Check(SiloNearScrapSites(0.0f, 0.0f, scrap, 2, outSilo, 3) == 3, "silo candidates capped by buffer");
+
     Check(CorridorSites(0.0f, 0.0f, threats, 2, nullptr, 4) == 0, "no buffer: no corridor sites");
 
     // Base centroid offset is honoured (site is relative to the given base).

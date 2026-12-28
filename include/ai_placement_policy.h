@@ -8,8 +8,10 @@
 //   F4 gun towers at threat corridors: the corridor is the bearing from the
 //      base centroid to the nearest enemy sighting in AiMemory; the tower
 //      site sits on that line, close enough to cover the base approach.
-//   F5 silo near scrap: the site sits between the base centroid and the
-//      nearest scrap pile.
+//   F5 silo at scrap: the silo stands AT the scrap piles (1.1.0.266, user
+//      2026-12-28: "silos should be way out. where the scrap piles are. its
+//      redundant to have silos next to recycler") - a ring of bearings
+//      around each pile, nearest pile to the base first.
 //
 // Both return up to kMaxCandidates sites, best first: the caller validates
 // each with the rig's own placement check and falls back to the ring search.
@@ -36,12 +38,11 @@ namespace BZROpenShim
         constexpr float kCorridorAltDist = 18.0f;  // secondary ring offsets
         constexpr float kCorridorAltRadians = 0.2094f; // 12 degrees
 
-        // F5: silo near scrap sites.
-        constexpr float kSiloFraction = 0.5f; // of the base->pile distance
-        constexpr float kSiloMinDist = 40.0f;
-        constexpr float kSiloMaxDist = 90.0f;
-        constexpr float kSiloAltDist = 12.0f;
-        constexpr float kSiloAltRadians = 0.2094f; // 12 degrees
+        // F5: silo sites stand at the scrap piles: 8 bearings per pile on a
+        // ring around the pile centre, covering several piles (nearest to the
+        // base first) so a pile that is blocked falls through to the next.
+        constexpr int kMaxSiloCandidates = 24;
+        constexpr float kSiloRingDist = 15.0f; // metres from the pile centre (standing clearance is 12 m)
 
         // Nearest point of `points` to (bx, bz); -1 when none / degenerate.
         int NearestPointIndex(float bx, float bz, const Point* points, int count);
@@ -127,22 +128,48 @@ namespace BZROpenShim
 
         inline int SiloNearScrapSites(float bx, float bz, const Point* scrap, int count, Point* out, int cap)
         {
-            const int idx = NearestPointIndex(bx, bz, scrap, count);
-            if (idx < 0)
+            if (scrap == nullptr || count <= 0 || out == nullptr || cap <= 0)
                 return 0;
-            const float dx = scrap[idx].x - bx;
-            const float dz = scrap[idx].z - bz;
-            const float dist = std::sqrt(dx * dx + dz * dz);
-            if (dist < 1.0f)
-                return 0; // scrap already at the base
-            const float ux = dx / dist;
-            const float uz = dz / dist;
-            float d = dist * kSiloFraction;
-            if (d < kSiloMinDist)
-                d = kSiloMinDist;
-            if (d > kSiloMaxDist)
-                d = kSiloMaxDist;
-            return FanSites(bx, bz, ux, uz, d, kSiloAltDist, kSiloAltRadians, kSiloMinDist, kSiloMaxDist, out, cap);
+            const int lim = count < 64 ? count : 64;
+            bool used[64] = {};
+            int n = 0;
+            while (n < cap)
+            {
+                int best = -1;
+                float bestD2 = 0.0f;
+                for (int i = 0; i < lim; ++i)
+                {
+                    if (used[i])
+                        continue;
+                    const float dx = scrap[i].x - bx;
+                    const float dz = scrap[i].z - bz;
+                    const float d2 = dx * dx + dz * dz;
+                    if (best < 0 || d2 < bestD2)
+                    {
+                        best = i;
+                        bestD2 = d2;
+                    }
+                }
+                if (best < 0)
+                    break;
+                used[best] = true;
+                const float px = scrap[best].x;
+                const float pz = scrap[best].z;
+                float a0 = 0.0f;
+                if (bestD2 > 0.001f)
+                    a0 = std::atan2(bz - pz, bx - px);
+                for (int k = 0; k < 8 && n < cap; ++k)
+                {
+                    // Bearing 0 faces the base (the side scavengers and the rig
+                    // come from), then alternate both ways round the pile.
+                    const int step = ((k + 1) / 2) * ((k & 1) != 0 ? 1 : -1);
+                    const float ang = a0 + 0.78539816f * static_cast<float>(k == 0 ? 0 : step);
+                    out[n].x = px + std::cos(ang) * kSiloRingDist;
+                    out[n].z = pz + std::sin(ang) * kSiloRingDist;
+                    ++n;
+                }
+            }
+            return n;
         }
     }
 }
