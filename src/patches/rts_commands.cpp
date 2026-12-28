@@ -5490,31 +5490,69 @@ namespace BZROpenShim::Hooks
                 tr.surplus[tr.surplusCount++] = RichSurplusUnit{ handle, targetHandle, now };
         }
 
-        // Orders one surplus unit out. 1.1.0.263 (user 2026-12-27: "units need
-        // to spread out more and stop defending the recycler and look for
-        // enemies with hunt"): the stock HUNT order (what 20) is the default -
-        // the unit roams and fights on contact (the hunt keeper's hover-attack
-        // covers buildings when nothing else is left); an explicit ATTACK on
-        // the nearest hostile target is only the fallback when Hunt is refused.
+        // 1.1.0.264 (user 2026-12-28: "APC are not out hunting. and can you
+        // give walkers the same option to hunt"): the stock HUNT command
+        // (what 20) is only implemented by the Wingman craft process -
+        // WingmanProcess::ChangesState turns CMD_HUNT into its hunt state
+        // (1.5: 0x4701C2). APCProcess and the Walker/Unit process hand
+        // CMD_HUNT to UnitProcess::ChangesState, which has no hunt branch:
+        // it answers accepted with nextState = WAIT, so the unit sits at base
+        // on a Hunt record (live 1.1.0.263: 5 APCs and 3 walkers on what=20
+        // never left the Recycler while the wingmen hunted, and the keeper
+        // logged 64 'hunt re-sent (stuck)'). Hunt is therefore given only to
+        // wingman-label craft (avtank/avltnk/avrckt/avfigh: classLabel
+        // "wingman" for all factions); every other surplus unit "hunts" by
+        // an explicit ATTACK on the nearest hostile target (PickSortieTarget:
+        // structure first, craft when none), or with nothing hostile known a
+        // long GoTo leg out of the base so it roams and meets the enemy.
+        bool HuntOrderSupported(void* u)
+        {
+            char label[24] = {};
+            if (TryGetCraftClassLabel(u, label, sizeof(label)) && label[0] != '\0')
+                return std::strcmp(label, "wingman") == 0;
+            return false;
+        }
+
+        // Orders one surplus unit out (see HuntOrderSupported above).
         bool SendSurplusUnitOut(void* u, RichUnitTrack& tr, ULONGLONG now, size_t n, int* outAttack)
         {
-            bool ok = SafeSetCommand(u, Policy::kWhatHunt);
+            bool ok = false;
+            uint32_t targetHandle = 0;
+            if (HuntOrderSupported(u))
+                ok = SafeSetCommand(u, Policy::kWhatHunt);
             if (!ok)
             {
                 float ux = 0.0f, uy = 0.0f, uz = 0.0f;
                 void* target = nullptr;
                 float dist = 0.0f;
                 if (SafeReadObjectPosition(u, ux, uy, uz))
-                    target = PickSortieTarget(u, ux, uy, uz, n, dist);
-                if (target != nullptr)
                 {
-                    ok = SafeSetCommandObj(u, Policy::kCmdAttack, target);
-                    if (ok && outAttack != nullptr)
-                        ++*outAttack;
+                    target = PickSortieTarget(u, ux, uy, uz, n, dist);
+                    if (target != nullptr)
+                    {
+                        ok = SafeSetCommandObj(u, Policy::kCmdAttack, target);
+                        if (ok)
+                        {
+                            targetHandle = SafeGetHandle(target);
+                            if (outAttack != nullptr)
+                                ++*outAttack;
+                        }
+                    }
+                    else if (EnsureSetCommandWhereBound())
+                    {
+                        const uint32_t h = SafeGetHandle(u);
+                        const float ang = 2.39996323f * static_cast<float>((h >> 4) & 255);
+                        const float pt[3] = { ux + std::cos(ang) * 420.0f, uy, uz + std::sin(ang) * 420.0f };
+                        ok = SafeSetCommandWhere(u, kCmdGoToPosition, pt, 1u);
+                    }
+                    else
+                    {
+                        ok = SafeSetCommand(u, Policy::kWhatHunt);
+                    }
                 }
             }
             if (ok)
-                SurplusRosterNote(tr, SafeGetHandle(u), 0u, now);
+                SurplusRosterNote(tr, SafeGetHandle(u), targetHandle, now);
             return ok;
         }
 
@@ -6067,7 +6105,7 @@ namespace BZROpenShim::Hooks
                     if (sent > 0 || unitCount == 0)
                         tr.lastSortieMs = now;
                     if (sent > 0 && InterlockedDecrement(&g_RichUnitLogBudget) >= 0)
-                        Log(L"[RTS] ai unit team %d: sortie sent %d of %d idle combat units (reserve %d near base%hs, %d -> attack, rest hunt) scrap %d/%d\n",
+                        Log(L"[RTS] ai unit team %d: sortie sent %d of %d idle combat units (reserve %d near base%hs, %d -> attack, wingman hunt / others attack-roam) scrap %d/%d\n",
                             team, sent, unitCount, reserve, enemyOut ? ", enemy out" : "", sentAttack, scrap,
                             scrapMax);
                 }
