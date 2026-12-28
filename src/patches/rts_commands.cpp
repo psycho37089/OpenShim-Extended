@@ -4557,6 +4557,8 @@ namespace BZROpenShim::Hooks
         // 1.1.0.198 F4/F5: gun tower cap for the rich builder and how fresh a
         // remembered enemy sighting may be to steer a tower site.
         constexpr int kExpandMaxTurrets = 16;
+        // 1.1.0.275: while enemies are known to be out, towers come first up to this many.
+        constexpr int kExpandThreatTurretCap = 8;
         constexpr unsigned long long kExpandThreatFreshMs = 120000ull;
         uintptr_t g_FnGameObjectClassFindByName = 0;
         bool g_AiExpandBound = false;
@@ -5042,8 +5044,29 @@ namespace BZROpenShim::Hooks
                     kKindSupply,
                     kKindHangar
                 };
+                // 1.1.0.275 (user 2026-12-27, stage 1 of 3: "Defence priority
+                // first then Wave attack then Defend the defensive line"): while
+                // hostile units are known to be out (fresh AI-memory contacts,
+                // 120 s) the constructor builds GUN TOWERS first, before another
+                // silo or barracks. Live 1.273: turr 0 for the whole 39 min while
+                // 53 sbsilo orders went first every pass - the base had no
+                // towers at all when the player's army arrived.
+                int freshThreats = 0;
+                {
+                    AiMemoryPolicy::Entry memEnts[AiMemoryPolicy::kMaxEntries];
+                    const unsigned long long memNow =
+                        static_cast<unsigned long long>(static_cast<DWORD>(now));
+                    const int memN =
+                        AiMemory::Snapshot(team, memEnts, AiMemoryPolicy::kMaxEntries, memNow, 120000ull);
+                    for (int e = 0; e < memN; ++e)
+                        if (memEnts[e].isStructure || memEnts[e].sightings > 0)
+                            ++freshThreats;
+                }
+                const bool defenceFirst = freshThreats > 0 && turrets < kExpandThreatTurretCap;
                 ExpandKind kinds[8];
                 int kindN = 0;
+                if (defenceFirst)
+                    kinds[kindN++] = kKindTurret;
                 if (silos < 6)
                     kinds[kindN++] = kKindSilo;
                 // 1.1.0.268: live 1.1.0.266 had 6 barracks crowded around the
@@ -5051,7 +5074,7 @@ namespace BZROpenShim::Hooks
                 // for the pilots, then silos / towers / support.
                 if (barracks < 2)
                     kinds[kindN++] = kKindBarracks;
-                if (turrets < kExpandMaxTurrets)
+                if (!defenceFirst && turrets < kExpandMaxTurrets)
                     kinds[kindN++] = kKindTurret;
                 if (powers < 1)
                     kinds[kindN++] = kKindPower;
@@ -5433,10 +5456,10 @@ namespace BZROpenShim::Hooks
                     tr.orderZ = pos[2];
                     tr.orderClass = newOrderClass;
                     if (InterlockedDecrement(&g_ExpandLogBudget) >= 0)
-                        Log(L"[RTS] ai expand team %d rig=0x%08X build %hs class=0x%08X at (%.0f, %.0f) site=%hs scrap %d/%d (rich, fac %d arm %d silo %d barr %d turr %d)\n",
+                        Log(L"[RTS] ai expand team %d rig=0x%08X build %hs class=0x%08X at (%.0f, %.0f) site=%hs scrap %d/%d (rich, fac %d arm %d silo %d barr %d turr %d thr %d%hs)\n",
                             team, SafeGetHandle(rig), odf, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(cls)),
                             static_cast<double>(pos[0]), static_cast<double>(pos[2]), siteTag, scrap, scrapMax, factories,
-                            armories, silos, barracks, turrets);
+                            armories, silos, barracks, turrets, freshThreats, defenceFirst ? " def-prio" : "");
                 }
                 if (modeSelSaved >= 0)
                     WriteBytes(rigModeList + 0x30, &modeSelSaved, sizeof(modeSelSaved));
