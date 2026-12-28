@@ -1733,6 +1733,7 @@ namespace BZROpenShim
             {"InstallDayWreckerSpawnFallIfPossible", &InstallDayWreckerSpawnFallIfPossible},
             {"InstallMachineGunCannonParamsIfPossible", &InstallMachineGunCannonParamsIfPossible},
             {"InstallChargeGunSalvoGuardIfPossible", &InstallChargeGunSalvoGuardIfPossible},
+            {"InstallHuntSlotGuardIfPossible", &InstallHuntSlotGuardIfPossible},
             {"InstallTurretDeployGuardIfPossible", &InstallTurretDeployGuardIfPossible},
             {"InstallSaveStateStepGuardIfPossible", &InstallSaveStateStepGuardIfPossible},
             {"InstallTaskStateGuardIfPossible", &InstallTaskStateGuardIfPossible},

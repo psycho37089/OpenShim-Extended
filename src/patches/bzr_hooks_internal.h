@@ -1838,6 +1838,7 @@ namespace BZROpenShim
         // MachineGun fires through Cannon::Simulate when its ODF asks (machinegun_cannon_params.cpp).
         void InstallMachineGunCannonParamsIfPossible();
         void InstallChargeGunSalvoGuardIfPossible();
+        void InstallHuntSlotGuardIfPossible();
         void InstallTurretDeployGuardIfPossible();
         void InstallSaveStateStepGuardIfPossible();
         // UnitTask state machine null-target crash fail-soft (task_state_guard.cpp).

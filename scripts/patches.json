@@ -3139,6 +3139,24 @@
   ],
   "engine_addresses": [
     {
+      "name": "HuntTaskChooseNextSpot",
+      "address": "0x004F1A40",
+      "expected": "55 8B EC 81 EC F0 00 00 00 A1 00 70 8E 00 33 C5 89 45 FC 89 8D 5C FF FF FF C7 85 54 FF FF FF 00",
+      "identity": "HuntTask::Choose_Next_Spot (thiscall, ret 4; ecx = HuntTask, one VECTOR_3D* out stack arg). Calls Get_Time 0x00822D80, reads own team and position through the craft interface at this+0x10, then for every team 0..15 that is not a Friend (FriendP) walks Team::teamSlot[0..90] (TeamPointerTable, pointers at Team+0) and for each visible candidate (mask at obj+0x18C) calls the DistributedObject vtable slot 3 at obj+0x18 to read its position, keeping the nearest few. Crash 2026-12-28 22:58:51 (WER battlezone98redux.exe.32200.dmp): return address 0x004F1C61, the call at 0x004F1C5F went through _purecall (slot +0xC of the abstract DistributedObject vtable 0x00878E94) on a dead slot entry."
+    },
+    {
+      "name": "GameObjectDistributedObjectPureVtable",
+      "address": "0x00878E94",
+      "kind": "data",
+      "identity": "Abstract DistributedObject vtable (RTTI .?AVDistributedObject@@; COL 0x008A6E7C). Slots +0x0, +0x4 and +0xC are the _purecall thunk 0x0083E98E (jmp [0x00869420] = MSVCR120 _purecall). Live objects never carry it; the dump object 0x2913F20 had it at obj+0x18 while its team field (+0x174) was -1."
+    },
+    {
+      "name": "PureVirtualCallThunk",
+      "address": "0x0083E98E",
+      "expected": "FF 25 20 94 86 00 FF 25 24 94 86 00 55 8B EC F6",
+      "identity": "Shared MSVC _purecall import thunk: jmp dword ptr [0x00869420] (IAT entry named _purecall from MSVCR120.dll, next to memmove). Every pure virtual slot in the exe points here; the hunt slot guard compares the DistributedObject slot +0xC against it."
+    },
+    {
       "name": "HudPaletteGridSubmit",
       "address": "0x0043FB30",
       "expected": "55 8B EC 81 EC 30 08 00 00 A1 00 70 8E 00 33 C5 89 45 FC 8B 45 0C 89 85 D4 F7 FF FF 8B 4D 0C 8B",
