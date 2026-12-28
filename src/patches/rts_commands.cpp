@@ -4556,7 +4556,7 @@ namespace BZROpenShim::Hooks
         constexpr int kExpandMinScrap = 12;
         // 1.1.0.198 F4/F5: gun tower cap for the rich builder and how fresh a
         // remembered enemy sighting may be to steer a tower site.
-        constexpr int kExpandMaxTurrets = 16;
+        constexpr int kExpandMaxTurrets = 20; // 1.1.0.280: 16 -> 20 (two towers per outpost)
         // 1.1.0.275: while enemies are known to be out, towers come first up to this many.
         constexpr int kExpandThreatTurretCap = 8;
         // 1.1.0.279 (user 2026-12-28: "the other factories dont have defenses or
@@ -4566,10 +4566,20 @@ namespace BZROpenShim::Hooks
         // of an outpost the same way it answers one at the base line.
         constexpr float kOutpostMinDist = 200.0f;
         constexpr float kOutpostCoverRadius = 60.0f;
+        // 1.1.0.280 (user 2026-12-28: "add turrets and gun towers next to
+        // factories"): every outpost wants a pair of gun towers, not one.
+        constexpr int kOutpostCoverTowers = 2;
         // 1.1.0.279 (user 2026-12-28: "turrets should not be moving from positions
         // once deployed"): a deployed turret tank is pinned to its post.
         constexpr float kTurretPinRadius = 8.0f;
         constexpr ULONGLONG kTurretPinOrderMs = 4000;
+        // 1.1.0.280 (user 2026-12-28: "add turrets and gun towers next to
+        // factories"): turret tanks garrison outposts on a ring of this radius
+        // around the factory/armory, up to kOutpostTurretsMax within
+        // kOutpostGarrisonRadius of it.
+        constexpr float kOutpostTurretRing = 34.0f;
+        constexpr float kOutpostGarrisonRadius = 48.0f;
+        constexpr int kOutpostTurretsMax = 4;
         constexpr unsigned long long kExpandThreatFreshMs = 120000ull;
         uintptr_t g_FnGameObjectClassFindByName = 0;
         bool g_AiExpandBound = false;
@@ -5128,15 +5138,15 @@ namespace BZROpenShim::Hooks
                         const float dx = outpostBlds[q].x - recyX, dz = outpostBlds[q].z - recyZ;
                         if (dx * dx + dz * dz <= kOutpostMinDist * kOutpostMinDist)
                             continue;
-                        bool covered = false;
-                        for (int t = 0; t < ownTowerPtCount && !covered; ++t)
+                        int nearTowers = 0;
+                        for (int t = 0; t < ownTowerPtCount; ++t)
                         {
                             const float tx = ownTowerPts[t].x - outpostBlds[q].x;
                             const float tz = ownTowerPts[t].z - outpostBlds[q].z;
                             if (tx * tx + tz * tz <= kOutpostCoverRadius * kOutpostCoverRadius)
-                                covered = true;
+                                ++nearTowers;
                         }
-                        if (!covered)
+                        if (nearTowers < kOutpostCoverTowers)
                         {
                             outX[outN] = outpostBlds[q].x;
                             outY[outN] = outpostBlds[q].y;
@@ -5597,7 +5607,8 @@ namespace BZROpenShim::Hooks
             ULONGLONG lastProdDeployMs; // 1.1.0.255: go-to-geyser order spacing
         };
         RichUnitTrack g_RichUnitTrack[16];
-        constexpr ULONGLONG kRichUnitOrderMs = 6000;
+        constexpr ULONGLONG kRichUnitOrderMs = 2000; // 1.1.0.280: was 6000 (ramp up production)
+        constexpr int kRichProduceBatch = 3;         // 1.1.0.280: idle factories served per pass (was 1)
         constexpr ULONGLONG kRichUnitFailMs = 20000;
         constexpr ULONGLONG kRichSortieMs = 12000;
         constexpr ULONGLONG kRichSortieReactiveMs = 10000; // enemy craft seen out: answer fast
@@ -5631,7 +5642,7 @@ namespace BZROpenShim::Hooks
         // structures than the map's geysers can hold (the Recycler counts as
         // one of them).
         constexpr int kRichMaxArmories = 3;
-        constexpr ULONGLONG kRichRecyclerOrderMs = 10000;
+        constexpr ULONGLONG kRichRecyclerOrderMs = 5000; // 1.1.0.280: was 10000
         constexpr ULONGLONG kRichProcDeployMs = 8000;
         bool g_RichUnitsOff = false;
         bool g_RichUnitsOffRead = false;
@@ -6032,9 +6043,11 @@ namespace BZROpenShim::Hooks
                 // 1.1.0.207 (user): "anything after 10 can be sent hunting and it
                 // should be producing" - factory production runs from 40% of the
                 // cap down (and never below 20 scrap) instead of only while rich.
+                // 1.1.0.280 (user 2026-12-28: "ramp up production"): produce from
+                // a quarter of the cap (was 40%) / 12 scrap (was 20).
                 const bool canProduce =
-                    (scrapMax > 0 && static_cast<long long>(scrap) * 100 >= static_cast<long long>(scrapMax) * 40) ||
-                    scrap >= 20;
+                    (scrapMax > 0 && static_cast<long long>(scrap) * 100 >= static_cast<long long>(scrapMax) * 25) ||
+                    scrap >= 12;
                 RichUnitTrack& tr = g_RichUnitTrack[team];
 
                 void* factories[kRichMaxFactories] = {};
@@ -6193,16 +6206,12 @@ namespace BZROpenShim::Hooks
                     if (role == AiCommander::Role::Turret || howitzer)
                     {
                         // Static-defense units: deployed and spread out (never hunt).
-                        // 1.1.0.279 (user: "turrets should not be moving from
-                        // positions once deployed"): in Advanced (full) mode
-                        // CR's aiCore TurretManager owns turret tanks - the shim
-                        // does not order them around (two owners fought: the
-                        // TurretManager's Lua Deploy toggle every 8 s cancelled
-                        // every shim DEPLOY and the tanks cycled 1<->3 and drove
-                        // off). Howitzers and Dynamic (Units) teams stay with
-                        // the shim.
-                        const bool shimOwnsTurret = howitzer || !Hooks::SkirmishTeamUsesAiCore(team);
-                        if (!deployed && shimOwnsTurret && deployerCount < 64)
+                        // 1.1.0.280: the shim places every team's turret tanks again -
+                        // the Lua Deploy() repeat-call guard (turret_deploy_guard.cpp)
+                        // makes CR's aiCore TurretManager Deploy toggles harmless, so
+                        // there is no second owner fighting the shim's DEPLOY any more
+                        // (1.1.0.279 had stepped out of the fight instead).
+                        if (!deployed && deployerCount < 64)
                             deployers[deployerCount++] = obj;
                         continue;
                     }
@@ -6312,20 +6321,33 @@ namespace BZROpenShim::Hooks
                     }
                 }
 
-                // ---- production: one idle factory at a time, round robin ----------
+                // ---- production: up to kRichProduceBatch idle factories a pass -----
+                // 1.1.0.280 (user 2026-12-28: "ramp up production"): 1 factory
+                // every 6 s was the bottleneck (live 1.201: 400/400 scrap pinned,
+                // one factory building ~1.6 units/min). Now every pass (2 s)
+                // each idle factory up to the batch gets an order, cursor rotating.
                 if (canProduce && factoryCount > 0 && bcount > 0 && prefix != 0 &&
                     (tr.lastOrderMs == 0 || now - tr.lastOrderMs >= kRichUnitOrderMs) &&
                     (tr.lastFailMs == 0 || now - tr.lastFailMs >= kRichUnitFailMs))
                 {
-                    void* idleFactory = nullptr;
-                    int idleFactoryIdx = -1;
+                    void* issuedHere[kRichProduceBatch] = {};
+                    int issuedHereCount = 0;
+                    for (int batch = 0; batch < kRichProduceBatch; ++batch)
                     {
+                        void* idleFactory = nullptr;
+                        int idleFactoryIdx = -1;
                         // 1.1.0.272: start the idle scan at the rotating cursor
                         // so every idle factory gets its turn.
                         const int start = factoryCount > 0 ? (tr.nextFactoryPick % factoryCount) : 0;
                         for (int k = 0; k < factoryCount && idleFactory == nullptr; ++k)
                         {
                             const int f = (start + k) % factoryCount;
+                            bool already = false;
+                            for (int j = 0; j < issuedHereCount && !already; ++j)
+                                if (issuedHere[j] == factories[f])
+                                    already = true;
+                            if (already)
+                                continue;
                             int cw = 0, pw = 0;
                             if (RichFactoryIdle(factories[f], cw, pw))
                             {
@@ -6333,9 +6355,8 @@ namespace BZROpenShim::Hooks
                                 idleFactoryIdx = f;
                             }
                         }
-                    }
-                    if (idleFactory != nullptr)
-                    {
+                        if (idleFactory == nullptr)
+                            break;
                         void* cls = nullptr;
                         char odf[16] = {};
                         for (int k = 0; k < kRichUnitStemCount && cls == nullptr; ++k)
@@ -6354,29 +6375,32 @@ namespace BZROpenShim::Hooks
                             if (cls != nullptr)
                                 tr.nextPick = (idx + 1) % kRichUnitStemCount;
                         }
-                        if (cls != nullptr && g_BzrFn_ProducerSetActiveMode != nullptr)
+                        if (cls == nullptr || g_BzrFn_ProducerSetActiveMode == nullptr)
+                            break;
+                        bool ok = false;
+                        __try
                         {
-                            bool ok = false;
-                            __try
-                            {
-                                ok = g_BzrFn_ProducerSetActiveMode(idleFactory, static_cast<int>(
-                                                                                        reinterpret_cast<uintptr_t>(cls)));
-                            }
-                            __except (EXCEPTION_EXECUTE_HANDLER)
-                            {
-                                ok = false;
-                            }
-                            tr.lastOrderMs = now;
-                            if (!ok)
-                                tr.lastFailMs = now;
-                            if (idleFactoryIdx >= 0 && factoryCount > 0)
-                                tr.nextFactoryPick = (idleFactoryIdx + 1) % factoryCount;
-                            if (InterlockedDecrement(&g_RichUnitLogBudget) >= 0)
-                                Log(L"[RTS] ai unit team %d: factory 0x%08X build %hs class=0x%08X ok=%d scrap %d/%d (rich)\n",
-                                    team, SafeGetHandle(idleFactory), odf,
-                                    static_cast<uint32_t>(reinterpret_cast<uintptr_t>(cls)), ok ? 1 : 0, scrap,
-                                    scrapMax);
+                            ok = g_BzrFn_ProducerSetActiveMode(idleFactory, static_cast<int>(
+                                                                                    reinterpret_cast<uintptr_t>(cls)));
                         }
+                        __except (EXCEPTION_EXECUTE_HANDLER)
+                        {
+                            ok = false;
+                        }
+                        tr.lastOrderMs = now;
+                        if (!ok)
+                        {
+                            tr.lastFailMs = now;
+                            break;
+                        }
+                        issuedHere[issuedHereCount++] = idleFactory;
+                        if (idleFactoryIdx >= 0 && factoryCount > 0)
+                            tr.nextFactoryPick = (idleFactoryIdx + 1) % factoryCount;
+                        if (InterlockedDecrement(&g_RichUnitLogBudget) >= 0)
+                            Log(L"[RTS] ai unit team %d: factory 0x%08X build %hs class=0x%08X ok=%d scrap %d/%d (rich)\n",
+                                team, SafeGetHandle(idleFactory), odf,
+                                static_cast<uint32_t>(reinterpret_cast<uintptr_t>(cls)), ok ? 1 : 0, scrap,
+                                scrapMax);
                     }
                 }
 
@@ -6826,6 +6850,21 @@ namespace BZROpenShim::Hooks
                             cz = rz;
                         }
                     }
+                    // 1.1.0.280: own turrets already standing near each outpost
+                    // (deployed factory / armory farther than kOutpostMinDist).
+                    int outTurrets[16] = {};
+                    for (int q = 0; q < outpostCount; ++q)
+                    {
+                        for (int t = 0; t < turretNowCount; ++t)
+                        {
+                            float ox = 0.0f, oy = 0.0f, oz = 0.0f;
+                            if (!SafeReadObjectPosition(turretsNow[t], ox, oy, oz))
+                                continue;
+                            const float qdx = ox - outposts[q].x, qdz = oz - outposts[q].z;
+                            if (qdx * qdx + qdz * qdz <= kOutpostGarrisonRadius * kOutpostGarrisonRadius)
+                                ++outTurrets[q];
+                        }
+                    }
                     int moved = 0;
                     int dugIn = 0;
                     for (int d = 0; d < deployerCount; ++d)
@@ -6841,15 +6880,50 @@ namespace BZROpenShim::Hooks
                         float px = 0.0f, py = 0.0f, pz = 0.0f;
                         if (!SafeReadObjectPosition(u, px, py, pz))
                             continue;
-                        const float dx = px - cx, dz = pz - cz;
-                        const float dist = std::sqrt(dx * dx + dz * dz);
                         // 1.1.0.277 (stage 3): howitzers stand INSIDE the line
                         // (76-86 m), the turret tanks ON it (105-133 m).
                         char uodf[24] = {};
                         const bool howUnit =
                             TryGetCraftOdfName(u, uodf, sizeof(uodf)) && std::strstr(uodf, "artl") != nullptr;
-                        float want = howUnit ? 76.0f + static_cast<float>(d % 2) * 10.0f
-                                             : 105.0f + static_cast<float>(d % 3) * 14.0f;
+                        // 1.1.0.280 (user 2026-12-28: "add turrets and gun towers next
+                        // to factories"): a turret tank garrisons the outpost that
+                        // still wants one (fewest own turrets within
+                        // kOutpostGarrisonRadius; tie -> nearest to the unit) on a
+                        // kOutpostTurretRing ring around it; howitzers and spare
+                        // turrets keep the base ring.
+                        float tcx0 = cx, tcz0 = cz;
+                        bool atOutpost = false;
+                        if (!howUnit && outpostCount > 0)
+                        {
+                            int bestQ = -1;
+                            float bestD2 = 0.0f;
+                            for (int q = 0; q < outpostCount; ++q)
+                            {
+                                if (outTurrets[q] >= kOutpostTurretsMax)
+                                    continue;
+                                const float qdx = outposts[q].x - px, qdz = outposts[q].z - pz;
+                                const float qd2 = qdx * qdx + qdz * qdz;
+                                if (bestQ < 0 || outTurrets[q] < outTurrets[bestQ] ||
+                                    (outTurrets[q] == outTurrets[bestQ] && qd2 < bestD2))
+                                {
+                                    bestQ = q;
+                                    bestD2 = qd2;
+                                }
+                            }
+                            if (bestQ >= 0)
+                            {
+                                tcx0 = outposts[bestQ].x;
+                                tcz0 = outposts[bestQ].z;
+                                atOutpost = true;
+                                ++outTurrets[bestQ];
+                            }
+                        }
+                        const float dx = px - tcx0, dz = pz - tcz0;
+                        const float dist = std::sqrt(dx * dx + dz * dz);
+                        const float want =
+                            atOutpost ? kOutpostTurretRing
+                                      : (howUnit ? 76.0f + static_cast<float>(d % 2) * 10.0f
+                                                 : 105.0f + static_cast<float>(d % 3) * 14.0f);
                         if (dist >= want - 10.0f)
                         {
                             // 1.1.0.279: two deployers within 10 m of each other keep
@@ -6884,8 +6958,8 @@ namespace BZROpenShim::Hooks
                             if (crowded)
                             {
                                 const float angC = 2.39996323f * static_cast<float>(d + team * 7) + 0.7f;
-                                const float tcx2 = cx + std::cos(angC) * (want + 14.0f);
-                                const float tcz2 = cz + std::sin(angC) * (want + 14.0f);
+                                const float tcx2 = tcx0 + std::cos(angC) * (want + 14.0f);
+                                const float tcz2 = tcz0 + std::sin(angC) * (want + 14.0f);
                                 const float tgtC[3] = { tcx2, py, tcz2 };
                                 if (SafeSetCommandWhere(u, kCmdGoToPosition, tgtC, 1u))
                                     ++moved;
@@ -6901,15 +6975,15 @@ namespace BZROpenShim::Hooks
                             continue;
                         }
                         const float ang = 2.39996323f * static_cast<float>(d + team * 7);
-                        const float tx = cx + std::cos(ang) * want;
-                        const float tz = cz + std::sin(ang) * want;
+                        const float tx = tcx0 + std::cos(ang) * want;
+                        const float tz = tcz0 + std::sin(ang) * want;
                         const float target[3] = { tx, py, tz };
                         if (SafeSetCommandWhere(u, kCmdGoToPosition, target, 1u))
                             ++moved;
                     }
                     if ((moved > 0 || dugIn > 0) && InterlockedDecrement(&g_RichUnitLogBudget) >= 0)
-                        Log(L"[RTS] ai unit team %d: spread moved %d of %d undeployed defensive units (%d deployed on the ring)\n",
-                            team, moved, deployerCount, dugIn);
+                        Log(L"[RTS] ai unit team %d: spread moved %d of %d undeployed defensive units (%d deployed on the ring, %d outposts)\n",
+                            team, moved, deployerCount, dugIn, outpostCount);
                 }
             }
         }
