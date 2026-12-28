@@ -4503,6 +4503,11 @@ namespace BZROpenShim::Hooks
             // never fired (live 1.270: the same sbsilo spot ordered 7 times
             // over 2.5 min, 0 silos all match).
             ULONGLONG orderSinceMs;
+            // 1.1.0.274: distance rig -> spot (m) at ordering time; the stuck
+            // budget grows with it (live 1.273: silos out at the scrap piles
+            // 300-600 m away were blacklisted after 45 s - the rig had not
+            // even arrived).
+            float orderDist;
             AiPlacementPolicy::Point badSpots[12];
             int badSpotCount;
             // 1.1.0.263: own mobile units pushed off the pending building site
@@ -4527,6 +4532,16 @@ namespace BZROpenShim::Hooks
         // stuck one, and after kExpandMaxStuckRetries the team pauses for the
         // fail cooldown instead of looping the rig.
         constexpr ULONGLONG kExpandStuckMs = 45000;
+        // 1.1.0.274: travel allowance of the stuck watchdog: 0.35 s per metre
+        // between the rig and the ordered spot (capped at 5 min).
+        constexpr ULONGLONG kExpandTravelMsPerMetre = 350;
+        constexpr ULONGLONG kExpandStuckCapMs = 300000;
+        inline ULONGLONG ExpandStuckBudgetMs(float orderDistM)
+        {
+            const double extra = static_cast<double>(orderDistM) * static_cast<double>(kExpandTravelMsPerMetre);
+            const ULONGLONG total = kExpandStuckMs + static_cast<ULONGLONG>(extra > 0.0 ? extra : 0.0);
+            return total > kExpandStuckCapMs ? kExpandStuckCapMs : total;
+        }
         constexpr int kExpandMaxStuckRetries = 4;
         constexpr float kExpandBadSpotRadius = 26.0f;
         // 1.1.0.263 (user 2026-12-27: "when AI should check how many units are
@@ -4825,8 +4840,8 @@ namespace BZROpenShim::Hooks
                 // building site ... the AI's own units should move away from the
                 // building site"). Runs every 250 ms pass, also while the rig is
                 // busy building; a unit is pushed again at most every 2.5 s.
-                if (tr.orderClass != 0 && tr.lastOrderMs != 0 && now - tr.lastOrderMs < kExpandStuckMs &&
-                    ownMobileCount > 0)
+                if (tr.orderClass != 0 && tr.lastOrderMs != 0 &&
+                    now - tr.lastOrderMs < ExpandStuckBudgetMs(tr.orderDist) && ownMobileCount > 0)
                 {
                     int pushed = 0;
                     for (int m = 0; m < ownMobileCount; ++m)
@@ -4929,6 +4944,7 @@ namespace BZROpenShim::Hooks
                 bool stuckRetry = false;
                 if (tr.lastOrderMs != 0 && tr.orderClass != 0)
                 {
+                    const ULONGLONG stuckBudget = ExpandStuckBudgetMs(tr.orderDist);
                     bool produced = false;
                     for (int o = 0; o < ownBldCount; ++o)
                     {
@@ -4945,8 +4961,9 @@ namespace BZROpenShim::Hooks
                         tr.stuckRetries = 0;
                         tr.orderClass = 0;
                         tr.orderSinceMs = 0;
+                        tr.orderDist = 0.0f;
                     }
-                    else if (now - (tr.orderSinceMs != 0 ? tr.orderSinceMs : tr.lastOrderMs) >= kExpandStuckMs)
+                    else if (now - (tr.orderSinceMs != 0 ? tr.orderSinceMs : tr.lastOrderMs) >= stuckBudget)
                     {
                         if (tr.badSpotCount >= 12)
                         {
@@ -4960,6 +4977,7 @@ namespace BZROpenShim::Hooks
                         const float missedZ = tr.orderZ;
                         tr.orderClass = 0;
                         tr.orderSinceMs = 0;
+                        tr.orderDist = 0.0f;
                         tr.lastOrderMs = 0;
                         tr.lastFailMs = 0;
                         if (++tr.stuckRetries > kExpandMaxStuckRetries)
@@ -4976,7 +4994,7 @@ namespace BZROpenShim::Hooks
                         if (InterlockedDecrement(&g_ExpandLogBudget) >= 0)
                             Log(L"[RTS] ai expand team %d: build at (%.0f, %.0f) produced no building in %d s - spot blacklisted, retrying elsewhere (bad %d, retry %d/%d)\n",
                                 team, static_cast<double>(missedX), static_cast<double>(missedZ),
-                                static_cast<int>(kExpandStuckMs / 1000), tr.badSpotCount,
+                                static_cast<int>(stuckBudget / 1000), tr.badSpotCount,
                                 tr.stuckRetries, kExpandMaxStuckRetries);
                     }
                 }
@@ -5400,6 +5418,15 @@ namespace BZROpenShim::Hooks
                                                odx * odx + odz * odz <= 25.0f;
                         if (!sameOrder)
                             tr.orderSinceMs = now;
+                        // 1.1.0.274: travel distance for the stuck budget.
+                        float rx = 0.0f, ry = 0.0f, rz = 0.0f;
+                        float ordDist = 0.0f;
+                        if (SafeReadObjectPosition(rig, rx, ry, rz))
+                        {
+                            const float rdx = pos[0] - rx, rdz = pos[2] - rz;
+                            ordDist = std::sqrt(rdx * rdx + rdz * rdz);
+                        }
+                        tr.orderDist = (!sameOrder || ordDist > tr.orderDist) ? ordDist : tr.orderDist;
                     }
                     tr.lastOrderMs = now;
                     tr.orderX = pos[0];
@@ -6124,6 +6151,22 @@ namespace BZROpenShim::Hooks
                     for (int r = 0; r < residentProducerCount; ++r)
                     {
                         void* const claimedProd = residentProducers[r];
+                        // 1.1.0.274: a producer that has ARRIVED at its geyser
+                        // (record cleared, deploy about to start) still claims it -
+                        // live 1.273 two svslf drove at 0xFFE00002 together: the
+                        // first arrived, its GO record vanished, the free list
+                        // showed the geyser free again and the second was sent in.
+                        {
+                            float qx = 0.0f, qy = 0.0f, qz = 0.0f;
+                            if (SafeReadObjectPosition(claimedProd, qx, qy, qz))
+                                for (int f = 0; f < freeGeyserCount; ++f)
+                                {
+                                    const int gq = freeGeyserIdx[f];
+                                    const float gdx = geyserPts[gq].x - qx, gdz = geyserPts[gq].z - qz;
+                                    if (gdx * gdx + gdz * gdz <= 28.0f * 28.0f)
+                                        geyserClaimed[f] = true;
+                                }
+                        }
                         int claimWhat[2] = { 0, 0 };
                         if (!ReadInt(reinterpret_cast<uintptr_t>(claimedProd) + RtsPlacement::kCurrentRecordOffset +
                                          RtsPlacement::kRecordWhatOffset,
@@ -6187,6 +6230,38 @@ namespace BZROpenShim::Hooks
                         float px = 0.0f, py = 0.0f, pz = 0.0f;
                         if (!SafeReadObjectPosition(prod, px, py, pz))
                             continue;
+                        // 1.1.0.274: an idle undeployed producer standing on a free
+                        // geyser has arrived - DEPLOY it there instead of ordering
+                        // another trip to the same spot.
+                        {
+                            int onF = -1;
+                            for (int f = 0; f < freeGeyserCount; ++f)
+                            {
+                                const int gf = freeGeyserIdx[f];
+                                const float gdx = geyserPts[gf].x - px, gdz = geyserPts[gf].z - pz;
+                                if (gdx * gdx + gdz * gdz <= 28.0f * 28.0f)
+                                {
+                                    onF = f;
+                                    break;
+                                }
+                            }
+                            if (onF >= 0)
+                            {
+                                if (SafeSetCommand(prod, 29))
+                                {
+                                    geyserClaimed[onF] = true;
+                                    ++ordered;
+                                    if (InterlockedDecrement(&g_RichUnitLogBudget) >= 0)
+                                    {
+                                        char donOdf[24] = {};
+                                        TryGetCraftOdfName(prod, donOdf, sizeof(donOdf));
+                                        Log(L"[RTS] ai unit team %d: producer 0x%08X %hs stands on geyser 0x%08X -> DEPLOY\n",
+                                            team, SafeGetHandle(prod), donOdf, geyserHandles[freeGeyserIdx[onF]]);
+                                    }
+                                }
+                                continue;
+                            }
+                        }
                         int best = -1;
                         int bestF = -1;
                         float bestSq = 0.0f;
@@ -6338,9 +6413,14 @@ namespace BZROpenShim::Hooks
                         }
                     }
                     int moved = 0;
+                    int dugIn = 0;
                     for (int d = 0; d < deployerCount; ++d)
                     {
                         void* const u = deployers[d];
+                        // 1.1.0.274: deploying (1) / packing (3) in progress -> let it settle.
+                        int32_t unitDeploy = 0;
+                        if (ReadInt(reinterpret_cast<uintptr_t>(u) + kCraftDeployState, unitDeploy) && unitDeploy != 0)
+                            continue;
                         float px = 0.0f, py = 0.0f, pz = 0.0f;
                         if (!SafeReadObjectPosition(u, px, py, pz))
                             continue;
@@ -6348,7 +6428,16 @@ namespace BZROpenShim::Hooks
                         const float dist = std::sqrt(dx * dx + dz * dz);
                         float want = 85.0f + static_cast<float>(d % 3) * 22.0f;
                         if (dist >= want - 10.0f)
-                            continue; // already out on the ring
+                        {
+                            // 1.1.0.274 (user 2026-12-26: "everything else should be
+                            // deployed and spread out"): out on the ring the turret /
+                            // howitzer DEPLOYs there - before this it only sat there
+                            // undeployed (live 1.273: 10 svturr parked undeployed, the
+                            // base had no working turrets at all).
+                            if (SafeSetCommand(u, 29))
+                                ++dugIn;
+                            continue;
+                        }
                         const float ang = 2.39996323f * static_cast<float>(d + team * 7);
                         const float tx = cx + std::cos(ang) * want;
                         const float tz = cz + std::sin(ang) * want;
@@ -6356,9 +6445,9 @@ namespace BZROpenShim::Hooks
                         if (SafeSetCommandWhere(u, kCmdGoToPosition, target, 1u))
                             ++moved;
                     }
-                    if (moved > 0 && InterlockedDecrement(&g_RichUnitLogBudget) >= 0)
-                        Log(L"[RTS] ai unit team %d: spread moved %d of %d undeployed defensive units\n", team, moved,
-                            deployerCount);
+                    if ((moved > 0 || dugIn > 0) && InterlockedDecrement(&g_RichUnitLogBudget) >= 0)
+                        Log(L"[RTS] ai unit team %d: spread moved %d of %d undeployed defensive units (%d deployed on the ring)\n",
+                            team, moved, deployerCount, dugIn);
                 }
             }
         }
