@@ -5532,6 +5532,12 @@ namespace BZROpenShim::Hooks
         // door (fresh contact within kWaveHomeThreatRadius of the base).
         constexpr int kWaveMinUnits = 6;
         constexpr float kWaveHomeThreatRadius = 250.0f;
+        // 1.1.0.277 (user 2026-12-27, stage 3 of 3: "Defend the defensive line"):
+        // the line is the turret ring around the Recycler (outer edge ~130 m).
+        // A hostile CRAFT inside kDefLineRadius is the target every mobile
+        // defender answers first; howitzers deploy INSIDE the line (76-86 m),
+        // turrets on it (105-133 m).
+        constexpr float kDefLineRadius = 140.0f;
         constexpr ULONGLONG kRichReclaimMs = 2000; // per-unit spacing of the DEFEND-override re-order
         // 1.1.0.268 (user 2026-12-28: "for advanced it should expand its
         // territory and use the other geysers since they are available"):
@@ -5652,6 +5658,73 @@ namespace BZROpenShim::Hooks
                 const float bestSq = bestBuilding != nullptr ? bestBuildingSq : bestCraftSq;
                 outDist = bestSq > 0.0f ? static_cast<float>(std::sqrt(static_cast<double>(bestSq))) : 0.0f;
             }
+            return best;
+        }
+
+        // 1.1.0.277: nearest hostile CRAFT (the intruder at the defensive line).
+        // Same hostile test as PickSortieTarget; structures are ignored.
+        void* PickNearestHostileCraft(void* self, float ux, float uy, float uz, size_t n, float& outDist)
+        {
+            outDist = 0.0f;
+            if (g_FnIsAlly == nullptr)
+                return nullptr;
+            int ownTeam = 0;
+            if (!ReadInt(reinterpret_cast<uintptr_t>(self) + kGameObjectActualTeamOffset, ownTeam))
+                return nullptr;
+            if (ownTeam == 0)
+            {
+                // anchor may be a probe position with no team: accept any team 1..15 except none
+                ownTeam = -1;
+            }
+            void* best = nullptr;
+            float bestSq = 0.0f;
+            for (size_t i = 0; i < n; ++i)
+            {
+                void* const other = g_ObjectScratch[i];
+                if (!other || other == self)
+                    continue;
+                int team = 0;
+                if (!ReadInt(reinterpret_cast<uintptr_t>(other) + kGameObjectActualTeamOffset, team) || team < 1)
+                    continue;
+                if (ownTeam > 0)
+                {
+                    if (team == ownTeam)
+                        continue;
+                    bool ally = true;
+                    __try
+                    {
+                        ally = g_FnIsAlly(self, other) != 0;
+                    }
+                    __except (EXCEPTION_EXECUTE_HANDLER)
+                    {
+                        continue;
+                    }
+                    if (ally)
+                        continue;
+                }
+                const uintptr_t vtable = reinterpret_cast<uintptr_t>(ReadPtr(reinterpret_cast<uintptr_t>(other)));
+                if (!vtable)
+                    continue;
+                RttiNameBuffer otherName;
+                const bool building = VtableDerivesFrom(vtable, ".?AVBuilding@@");
+                const bool craft = VtableDerivesFrom(vtable, ".?AVCraft@@");
+                if (!craft || building)
+                    continue;
+                if (!Policy::IsHuntTarget(false, true, RttiName(other, otherName)))
+                    continue;
+                float ox = 0.0f, oy = 0.0f, oz = 0.0f;
+                if (!SafeReadObjectPosition(other, ox, oy, oz))
+                    continue;
+                const float dx = ox - ux, dy = oy - uy, dz = oz - uz;
+                const float dSq = dx * dx + dy * dy + dz * dz;
+                if (best == nullptr || dSq < bestSq)
+                {
+                    best = other;
+                    bestSq = dSq;
+                }
+            }
+            if (best != nullptr)
+                outDist = bestSq > 0.0f ? static_cast<float>(std::sqrt(static_cast<double>(bestSq))) : 0.0f;
             return best;
         }
 
@@ -6417,11 +6490,27 @@ namespace BZROpenShim::Hooks
                     // nearest hostile structure to the base (craft when none).
                     void* waveTarget = nullptr;
                     float waveDist = 0.0f;
+                    bool waveIntruder = false;
                     {
                         const float wcx = bx / static_cast<float>(bcount);
                         const float wcy = by / static_cast<float>(bcount);
                         const float wcz = bz / static_cast<float>(bcount);
-                        waveTarget = PickSortieTarget(units[0], wcx, wcy, wcz, n, waveDist);
+                        // 1.1.0.277 (stage 3, defend the defensive line): a
+                        // hostile craft inside kDefLineRadius of the base is the
+                        // wave's target - the defenders answer the intruder
+                        // instead of marching at some distant building.
+                        float intrDist = 0.0f;
+                        void* const intruder = PickNearestHostileCraft(units[0], wcx, wcy, wcz, n, intrDist);
+                        if (intruder != nullptr && intrDist <= kDefLineRadius)
+                        {
+                            waveTarget = intruder;
+                            waveDist = intrDist;
+                            waveIntruder = true;
+                        }
+                        else
+                        {
+                            waveTarget = PickSortieTarget(units[0], wcx, wcy, wcz, n, waveDist);
+                        }
                     }
                     const uint32_t waveHandle = waveTarget != nullptr ? SafeGetHandle(waveTarget) : 0u;
                     int sent = 0;
@@ -6435,9 +6524,10 @@ namespace BZROpenShim::Hooks
                     if (sent > 0 || unitCount == 0)
                         tr.lastSortieMs = now;
                     if (sent > 0 && InterlockedDecrement(&g_RichUnitLogBudget) >= 0)
-                        Log(L"[RTS] ai unit team %d: wave sent %d of %d idle combat units at target 0x%08X (%.0f m from base, %d attack, wingman hunt, home threat %d, dist %.0f m) scrap %d/%d\n",
-                            team, sent, unitCount, waveHandle, static_cast<double>(waveDist), sentAttack,
-                            homeThreat ? 1 : 0, static_cast<double>(std::sqrt(nearestThreatSq)), scrap, scrapMax);
+                        Log(L"[RTS] ai unit team %d: wave sent %d of %d idle combat units at %hs 0x%08X (%.0f m from base, %d attack, wingman hunt, home threat %d, dist %.0f m) scrap %d/%d\n",
+                            team, sent, unitCount, waveIntruder ? "intruder" : "target", waveHandle,
+                            static_cast<double>(waveDist), sentAttack, homeThreat ? 1 : 0,
+                            static_cast<double>(std::sqrt(nearestThreatSq)), scrap, scrapMax);
                 }
 
                 // ---- reclaim: aiCore's 5 s role pass re-DEFENDs the sortie units --
@@ -6482,7 +6572,13 @@ namespace BZROpenShim::Hooks
                             continue;
                         const float dx = px - cx, dz = pz - cz;
                         const float dist = std::sqrt(dx * dx + dz * dz);
-                        float want = 85.0f + static_cast<float>(d % 3) * 22.0f;
+                        // 1.1.0.277 (stage 3): howitzers stand INSIDE the line
+                        // (76-86 m), the turret tanks ON it (105-133 m).
+                        char uodf[24] = {};
+                        const bool howUnit =
+                            TryGetCraftOdfName(u, uodf, sizeof(uodf)) && std::strstr(uodf, "artl") != nullptr;
+                        float want = howUnit ? 76.0f + static_cast<float>(d % 2) * 10.0f
+                                             : 105.0f + static_cast<float>(d % 3) * 14.0f;
                         if (dist >= want - 10.0f)
                         {
                             // 1.1.0.274 (user 2026-12-26: "everything else should be
