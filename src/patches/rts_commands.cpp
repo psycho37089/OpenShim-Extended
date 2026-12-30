@@ -4558,7 +4558,12 @@ namespace BZROpenShim::Hooks
         constexpr int kExpandMinScrap = 12;
         // 1.1.0.198 F4/F5: gun tower cap for the rich builder and how fresh a
         // remembered enemy sighting may be to steer a tower site.
-        constexpr int kExpandMaxTurrets = 20; // 1.1.0.280: 16 -> 20 (two towers per outpost)
+        // 1.1.0.285 (user 2026-12-30: "have the AI build more barracks and gun
+        // towers ... the AI should build around the other factories and
+        // armories. i dont see enough building from them"): more towers, more
+        // barracks, and both go out beside the outlying factories / armories.
+        constexpr int kExpandMaxTurrets = 36; // 1.1.0.285: 20 -> 36 (4 towers per outpost + base ring)
+        constexpr int kExpandMaxBarracks = 4; // 1.1.0.285: 2 -> 4
         // 1.1.0.275: while enemies are known to be out, towers come first up to this many.
         constexpr int kExpandThreatTurretCap = 8;
         // 1.1.0.279 (user 2026-12-28: "the other factories dont have defenses or
@@ -4567,10 +4572,11 @@ namespace BZROpenShim::Hooks
         // covers it, and the wave answers a hostile craft inside kDefLineRadius
         // of an outpost the same way it answers one at the base line.
         constexpr float kOutpostMinDist = 200.0f;
-        constexpr float kOutpostCoverRadius = 60.0f;
+        constexpr float kOutpostCoverRadius = 70.0f; // 1.1.0.285: 60 -> 70 (4-tower belt around an outpost)
         // 1.1.0.280 (user 2026-12-28: "add turrets and gun towers next to
-        // factories"): every outpost wants a pair of gun towers, not one.
-        constexpr int kOutpostCoverTowers = 2;
+        // factories"): every outpost wants gun towers; 1.1.0.285 raises the
+        // pair to four so the factory / armory stands inside its own tower belt.
+        constexpr int kOutpostCoverTowers = 4;
         // 1.1.0.279 (user 2026-12-28: "turrets should not be moving from positions
         // once deployed"): a deployed turret tank is pinned to its post.
         constexpr float kTurretPinRadius = 8.0f;
@@ -4581,7 +4587,7 @@ namespace BZROpenShim::Hooks
         // kOutpostGarrisonRadius of it.
         constexpr float kOutpostTurretRing = 34.0f;
         constexpr float kOutpostGarrisonRadius = 48.0f;
-        constexpr int kOutpostTurretsMax = 4;
+        constexpr int kOutpostTurretsMax = 6; // 1.1.0.285: 4 -> 6 turret tanks per outpost
         constexpr unsigned long long kExpandThreatFreshMs = 120000ull;
         uintptr_t g_FnGameObjectClassFindByName = 0;
         bool g_AiExpandBound = false;
@@ -5115,9 +5121,10 @@ namespace BZROpenShim::Hooks
                 if (silos < 6)
                     want[wantN++] = kKindSilo;
                 // 1.1.0.268: live 1.1.0.266 had 6 barracks crowded around the
-                // Recycler (all scrap went there instead of units); 2 is room
-                // for the pilots, then silos / towers / support.
-                if (barracks < 2)
+                // Recycler (all scrap went there instead of units); 2 was room
+                // for the pilots. 1.1.0.285 (user: "build more barracks"): 4,
+                // and new ones go beside the outlying factories / armories first.
+                if (barracks < kExpandMaxBarracks)
                     want[wantN++] = kKindBarracks;
                 if (turrets < kExpandMaxTurrets)
                     want[wantN++] = kKindTurret;
@@ -5307,6 +5314,7 @@ namespace BZROpenShim::Hooks
                     const bool wantTurret = kind == kKindTurret;
                     siteClearance = wantTurret ? kExpandTurretClearance : kExpandClearance;
                     const bool wantSilo = kind == kKindSilo;
+                    const bool wantBarracks = kind == kKindBarracks; // 1.1.0.285: barracks beside outposts
                     const char* cands[4] = {};
                     int candN = 0;
                     const auto addCand = [&](const char* s) {
@@ -5439,18 +5447,47 @@ namespace BZROpenShim::Hooks
                                 siteTag = "scrap";
                             }
                     }
+                    else if (wantBarracks)
+                    {
+                        // 1.1.0.285 (user: "the AI should build around the other
+                        // factories and armories. i dont see enough building from
+                        // them"): a new barracks goes beside an outlying factory /
+                        // armory first (26 / 40 / 56 m around it), the base rings
+                        // below only when no outpost takes it.
+                        static const float kOutpostBarracksRing[] = { 26.0f, 40.0f, 56.0f };
+                        for (int q = 0; q < outpostBldCount && !placed; ++q)
+                        {
+                            const float odx = outpostBlds[q].x - recyX, odz = outpostBlds[q].z - recyZ;
+                            if (odx * odx + odz * odz <= kOutpostMinDist * kOutpostMinDist)
+                                continue;
+                            siteY = outpostBlds[q].y;
+                            for (int rr = 0; rr < 3 && !placed; ++rr)
+                                for (int aa = 0; aa < 12 && !placed; ++aa)
+                                {
+                                    const float ang = 0.5235988f * static_cast<float>(aa);
+                                    if (trySite(outpostBlds[q].x + std::cos(ang) * kOutpostBarracksRing[rr],
+                                                outpostBlds[q].z + std::sin(ang) * kOutpostBarracksRing[rr]))
+                                    {
+                                        placed = true;
+                                        siteTag = "outpost";
+                                    }
+                                }
+                        }
+                        siteY = cy;
+                    }
                     else if (wantTurret)
                     {
                         // 1.1.0.279: a gun tower of its own for every outlying
                         // factory / armory comes before the corridor towers.
-                        static const float kOutpostRing[] = { 18.0f, 28.0f, 40.0f };
+                        // 1.1.0.285: four rings x 12 bearings for the 4-tower belt.
+                        static const float kOutpostRing[] = { 18.0f, 28.0f, 40.0f, 54.0f };
                         for (int q = 0; q < outN && !placed; ++q)
                         {
                             siteY = outY[q];
-                            for (int rr = 0; rr < 3 && !placed; ++rr)
-                                for (int aa = 0; aa < 8 && !placed; ++aa)
+                            for (int rr = 0; rr < 4 && !placed; ++rr)
+                                for (int aa = 0; aa < 12 && !placed; ++aa)
                                 {
-                                    const float ang = 0.7853982f * static_cast<float>(aa);
+                                    const float ang = 0.5235988f * static_cast<float>(aa);
                                     if (trySite(outX[q] + std::cos(ang) * kOutpostRing[rr],
                                                 outZ[q] + std::sin(ang) * kOutpostRing[rr]))
                                     {
