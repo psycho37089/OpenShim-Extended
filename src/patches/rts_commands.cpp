@@ -1416,6 +1416,14 @@ namespace BZROpenShim::Hooks
         // retreats, pod walks, scrap nudges) may be re-routed. NoteShimGoToOrder
         // is defined after UnitTrack below.
         const ULONGLONG kShimGoToFreshMs = 20000;
+        // 1.1.0.294 (user 2026-12-30: "alot of units are trying to get through
+        // walls do they not see them?"): the player's manual Go To orders get
+        // ONE rescue after a much longer stall than the AI's 6 s - a unit that
+        // has not moved for 15 s and is still far from its destination (30 m+)
+        // takes the same detour / re-plan the AI teams get. Placed or idle
+        // units are never touched (no Go To = not watched; near dest = skipped;
+        // no yield on the human team, 1.1.0.186).
+        constexpr ULONGLONG kManualOrderStallMs = 15000;
         void NoteShimGoToOrder(void* obj, float x, float z);
 
         bool SafeSetCommandWhere(void* obj, int what, const float (&pos)[3], uint32_t param)
@@ -8354,11 +8362,16 @@ namespace BZROpenShim::Hooks
                         track.lastMoveMs = now;
                     }
                 }
-                // 1.1.0.186: on the player's own team only the orders the shim
-                // issued (service walks) are re-routed; the player's manual
-                // move orders (what/who clicked) stay stock - no detour, no
-                // re-plan, no sidestep, so units placed next to each other stay.
+                // 1.1.0.186: on the player's own team the orders the shim issued
+                // (service walks) are re-routed at the AI's 6 s stall; the player's
+                // manual move orders stay stock - no detour, no sidestep, so units
+                // placed next to each other stay. 1.1.0.294: a manual order that has
+                // not moved for kManualOrderStallMs (15 s) and is still 30 m+ from its
+                // destination is rescued once (detour / re-plan), because the engine
+                // does not model cliffs as blocked terrain and a group sent across a
+                // ridge would push the wall forever.
                 int moverTeam = 0, humanTeam = 0;
+                bool manualOrder = false;
                 if (user && ReadInt(reinterpret_cast<uintptr_t>(user) + kObjectTeamOffset, humanTeam) &&
                     humanTeam != 0 &&
                     ReadInt(reinterpret_cast<uintptr_t>(obj) + kObjectTeamOffset, moverTeam) &&
@@ -8367,11 +8380,14 @@ namespace BZROpenShim::Hooks
                     const bool shimOrder = track.shimGoToMs != 0 &&
                                            (now - track.shimGoToMs) <= kShimGoToFreshMs &&
                                            PPath::DistSq(dx, dz, track.shimGoToX, track.shimGoToZ) <= 25.0f;
-                    if (!shimOrder)
-                        continue;
+                    manualOrder = !shimOrder;
                 }
-                if (!PPath::PathStalled(track.lastMoveMs, now,
-                                        isRig ? PPath::kRigStallMs : PPath::kPathStallMs))
+                if (manualOrder && havePos && PPath::DistSq(px, pz, dx, dz) <= 30.0f * 30.0f)
+                    continue; // close to its spot: not a wall-stuck mover
+                const unsigned long long stallMs = isRig ? static_cast<unsigned long long>(PPath::kRigStallMs)
+                                                         : (manualOrder ? kManualOrderStallMs
+                                                                        : static_cast<unsigned long long>(PPath::kPathStallMs));
+                if (!PPath::PathStalled(track.lastMoveMs, now, stallMs))
                     continue;
                 if (PathResumeFor(handle) != nullptr)
                     continue; // already detouring; the resume pass owns it
