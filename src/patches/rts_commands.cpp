@@ -3384,10 +3384,36 @@ namespace BZROpenShim::Hooks
                     else
                     {
                         void* const whoObj = SafeGetObj(track.savedWho);
+                        bool allowed = whoObj != nullptr;
+                        // 1.1.0.287 (user 2026-12-30: "i see 1 scout fighting the
+                        // other"): an ATTACK order saved before auto-resupply was
+                        // replayed by raw handle with no friendliness test - if the
+                        // target died and the handle now maps to another object (or
+                        // was a friendly all along) the unit got an attack order on
+                        // a friend. Refuse to replay an attack on a non-hostile.
+                        if (allowed && track.savedWhat == Policy::kCmdAttack && g_FnIsAlly != nullptr)
+                        {
+                            bool ally = true;
+                            __try
+                            {
+                                ally = g_FnIsAlly(obj, whoObj) != 0;
+                            }
+                            __except (EXCEPTION_EXECUTE_HANDLER)
+                            {
+                                ally = true;
+                            }
+                            if (ally)
+                            {
+                                allowed = false;
+                                if (InterlockedDecrement(&g_ResupplyLogBudget) >= 0)
+                                    Log(L"[RTS] resume refused: handle=0x%08X saved attack 0x%08X is friendly now\n",
+                                        handle, track.savedWho);
+                            }
+                        }
                         // SafeSetCommandObj is the file's existing helper over
                         // the same GameObjectSetCommandObj row (bound with the
                         // shared RTS hooks; it answers false until then).
-                        resumed = whoObj != nullptr && SafeSetCommandObj(obj, track.savedWhat, whoObj);
+                        resumed = allowed && SafeSetCommandObj(obj, track.savedWhat, whoObj);
                     }
                     if (InterlockedDecrement(&g_ResupplyLogBudget) >= 0)
                         Log(L"[RTS] resume order handle=0x%08X what=%d who=0x%08X resumed=%d\n", handle,
