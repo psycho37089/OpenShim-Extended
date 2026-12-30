@@ -5605,6 +5605,8 @@ namespace BZROpenShim::Hooks
             ULONGLONG lastRecyOrderMs; // 1.1.0.255: Recycler build-order spacing
             ULONGLONG lastRecyFailMs;
             ULONGLONG lastProdDeployMs; // 1.1.0.255: go-to-geyser order spacing
+            ULONGLONG lastNoTargetLogMs; // 1.1.0.282: "wave held - no hostile target" log beat
+            bool hasHostileTarget;      // 1.1.0.282: any hostile building/craft exists for this team
         };
         RichUnitTrack g_RichUnitTrack[16];
         constexpr ULONGLONG kRichUnitOrderMs = 2000; // 1.1.0.280: was 6000 (ramp up production)
@@ -5957,6 +5959,14 @@ namespace BZROpenShim::Hooks
         void ReclaimSurplus(int team, RichUnitTrack& tr, ULONGLONG now, size_t n)
         {
             if (tr.surplusCount == 0)
+                return;
+            // 1.1.0.282 (live 2026-12-30, skirmish with First AI team = 1 = the
+            // player's own team): with no hostile target in the world (an AI
+            // allied to every other team) this pass kept overriding aiCore's
+            // DEFEND orders every ~2 s (232 'surplus re-ordered' lines in 24 min,
+            // units on targetless wingman hunts). aiCore's DEFEND is right there:
+            // hold the line instead.
+            if (!tr.hasHostileTarget)
                 return;
             int reordered = 0;
             for (int s = tr.surplusCount - 1; s >= 0; --s)
@@ -6718,6 +6728,17 @@ namespace BZROpenShim::Hooks
                 // 1.1.0.279: the same at an outpost (within kDefLineRadius).
                 const bool outpostThreat =
                     nearestOutpostThreatSq <= kDefLineRadius * kDefLineRadius;
+                // 1.1.0.282: does this team have ANY hostile building/craft left in
+                // the world? PickSortieTarget walks the snapshot and skips same-team
+                // and allied objects, so this is false exactly when the AI has no
+                // enemy to fight (allied-only skirmish): the wave and the reclaim
+                // pass stand down and aiCore's own DEFEND posture is left alone.
+                tr.hasHostileTarget = false;
+                if (unitCount > 0)
+                {
+                    float hostileDist = 0.0f;
+                    tr.hasHostileTarget = PickSortieTarget(units[0], 0.0f, 0.0f, 0.0f, n, hostileDist) != nullptr;
+                }
                 const bool waveReady =
                     unitCount >= kWaveMinUnits || ((homeThreat || outpostThreat) && unitCount > 0);
                 const ULONGLONG sinceSortie = tr.lastSortieMs == 0 ? ~0ull : now - tr.lastSortieMs;
@@ -6804,6 +6825,23 @@ namespace BZROpenShim::Hooks
                         if (!waveIntruder)
                             waveTarget = PickSortieTarget(units[0], wcx, wcy, wcz, n, waveDist);
                     }
+                    // 1.1.0.282: no hostile target (allied-only skirmish) - do not
+                    // send the wave on a targetless hunt: hold the line. Live
+                    // 2026-12-30: 14 waves went out as "at target 0x00000000 ...
+                    // wingman hunt" because PickSortieTarget found no enemy.
+                    if (waveTarget == nullptr)
+                    {
+                        if (now - tr.lastNoTargetLogMs >= 30000)
+                        {
+                            tr.lastNoTargetLogMs = now;
+                            if (InterlockedDecrement(&g_RichUnitLogBudget) >= 0)
+                                Log(L"[RTS] ai unit team %d: wave held - no hostile target in the world (%d idle "
+                                    L"combat units stay on the line)\n",
+                                    team, unitCount);
+                        }
+                        goto waveDone;
+                    }
+                    {
                     const uint32_t waveHandle = waveTarget != nullptr ? SafeGetHandle(waveTarget) : 0u;
                     int sent = 0;
                     int sentAttack = 0;
@@ -6820,6 +6858,8 @@ namespace BZROpenShim::Hooks
                             team, sent, unitCount, waveIntruder ? "intruder" : "target", waveHandle,
                             static_cast<double>(waveDist), sentAttack, homeThreat ? 1 : 0,
                             static_cast<double>(std::sqrt(nearestThreatSq)), scrap, scrapMax);
+                    }
+                waveDone:;
                 }
 
                 // ---- reclaim: aiCore's 5 s role pass re-DEFENDs the sortie units --
