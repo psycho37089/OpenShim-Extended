@@ -5771,6 +5771,173 @@ namespace BZROpenShim::Hooks
             return best;
         }
 
+        // 1.1.0.284 (user 2026-12-30: "apc's are just hitting a wall. can you
+        // make their hunt behavior like the other offensive units for example
+        // tanks"): PickSortieTarget's nearest hostile can sit behind a cliff or
+        // in an unpathable pocket - the non-wingman sortie (APC / walker, no
+        // stock Hunt state) was ordered to ATTACK it anyway and ground against
+        // the wall for good. Same pick, but only targets the engine's own path
+        // plan reaches from the unit (FindPlanForObject, BAD_PATH rejected):
+        // nearest reachable building first, reachable craft when none.
+        void* PickReachableSortieTarget(void* self, float ux, float uy, float uz, size_t n, float& outDist)
+        {
+            outDist = 0.0f;
+            if (g_FnIsAlly == nullptr)
+                return nullptr;
+            int ownTeam = 0;
+            if (!ReadInt(reinterpret_cast<uintptr_t>(self) + kGameObjectActualTeamOffset, ownTeam))
+                return nullptr;
+            struct Cand
+            {
+                void* obj;
+                float dSq;
+                float x;
+                float z;
+            };
+            enum { kMaxCands = 10 };
+            Cand blds[kMaxCands] = {};
+            Cand crfts[kMaxCands] = {};
+            int bldN = 0;
+            int crftN = 0;
+            for (size_t i = 0; i < n; ++i)
+            {
+                void* const other = g_ObjectScratch[i];
+                if (!other || other == self)
+                    continue;
+                int team = 0;
+                if (!ReadInt(reinterpret_cast<uintptr_t>(other) + kGameObjectActualTeamOffset, team) || team < 1 ||
+                    team == ownTeam)
+                    continue;
+                bool ally = true;
+                __try
+                {
+                    ally = g_FnIsAlly(self, other) != 0;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    continue;
+                }
+                if (ally)
+                    continue;
+                const uintptr_t vtable = reinterpret_cast<uintptr_t>(ReadPtr(reinterpret_cast<uintptr_t>(other)));
+                if (!vtable)
+                    continue;
+                RttiNameBuffer otherName;
+                const bool building = VtableDerivesFrom(vtable, ".?AVBuilding@@");
+                const bool craft = VtableDerivesFrom(vtable, ".?AVCraft@@");
+                if (!Policy::IsHuntTarget(building, craft, RttiName(other, otherName)))
+                    continue;
+                float ox = 0.0f, oy = 0.0f, oz = 0.0f;
+                if (!SafeReadObjectPosition(other, ox, oy, oz))
+                    continue;
+                const float dx = ox - ux, dy = oy - uy, dz = oz - uz;
+                const float dSq = dx * dx + dy * dy + dz * dz;
+                Cand* list = building ? blds : crfts;
+                int& cnt = building ? bldN : crftN;
+                if (cnt < kMaxCands)
+                {
+                    list[cnt++] = Cand{ other, dSq, ox, oz };
+                }
+                else
+                {
+                    int worst = 0;
+                    for (int k = 1; k < kMaxCands; ++k)
+                        if (list[k].dSq > list[worst].dSq)
+                            worst = k;
+                    if (dSq < list[worst].dSq)
+                        list[worst] = Cand{ other, dSq, ox, oz };
+                }
+            }
+            for (int pass = 0; pass < 2; ++pass)
+            {
+                Cand* list = pass == 0 ? blds : crfts;
+                const int cnt = pass == 0 ? bldN : crftN;
+                for (int a = 1; a < cnt; ++a) // insertion sort by distance
+                {
+                    const Cand key = list[a];
+                    int j = a - 1;
+                    while (j >= 0 && list[j].dSq > key.dSq)
+                    {
+                        list[j + 1] = list[j];
+                        --j;
+                    }
+                    list[j + 1] = key;
+                }
+                for (int k = 0; k < cnt; ++k)
+                {
+                    float planLen = 0.0f;
+                    if (!ProbeCraftPlan(self, list[k].x, list[k].z, planLen))
+                        continue;
+                    outDist = static_cast<float>(std::sqrt(static_cast<double>(list[k].dSq)));
+                    return list[k].obj;
+                }
+            }
+            return nullptr;
+        }
+
+        // 1.1.0.284: the tank hunt's spot pick (HuntTask::Try_New_Hunt /
+        // Choose_Next_Spot: a random scrap pile position, else a random object
+        // position on the map) with the engine path plan as the gate, so a
+        // roaming APC / walker gets a reachable spot instead of the fixed
+        // 420 m golden-angle Go-To that used to end against a cliff or the map
+        // edge. The roam keeper re-picks when the unit arrives or stalls.
+        bool PickRoamSpot(void* craft, float ux, float uz, size_t n, float& outX, float& outZ)
+        {
+            static uint32_t rng = 0x9E3779B9u;
+            const auto nextRand = []() -> uint32_t {
+                rng = rng * 1664525u + 1013904223u;
+                return rng >> 8;
+            };
+            float scrapX[256], scrapZ[256];
+            int scrapN = 0;
+            float objX[256], objZ[256];
+            int objN = 0;
+            for (size_t i = 0; i < n; ++i)
+            {
+                void* const other = g_ObjectScratch[i];
+                if (!other || other == craft)
+                    continue;
+                float ox = 0.0f, oy = 0.0f, oz = 0.0f;
+                if (!SafeReadObjectPosition(other, ox, oy, oz))
+                    continue;
+                if (objN < 256)
+                {
+                    objX[objN] = ox;
+                    objZ[objN] = oz;
+                    ++objN;
+                }
+                char lbl[16] = {};
+                if (WorldLabel(other, lbl, sizeof(lbl)) && std::strcmp(lbl, "scrap") == 0 && scrapN < 256)
+                {
+                    scrapX[scrapN] = ox;
+                    scrapZ[scrapN] = oz;
+                    ++scrapN;
+                }
+            }
+            for (int pass = 0; pass < 2; ++pass)
+            {
+                const float* px = pass == 0 ? scrapX : objX;
+                const float* pz = pass == 0 ? scrapZ : objZ;
+                const int count = pass == 0 ? scrapN : objN;
+                if (count <= 0)
+                    continue;
+                for (int t = 0; t < 8; ++t)
+                {
+                    const int idx = static_cast<int>(nextRand() % static_cast<uint32_t>(count));
+                    const float dx = px[idx] - ux, dz = pz[idx] - uz;
+                    if (dx * dx + dz * dz < 25.0f * 25.0f)
+                        continue;
+                    float planLen = 0.0f;
+                    if (!ProbeCraftPlan(craft, px[idx], pz[idx], planLen))
+                        continue;
+                    outX = px[idx];
+                    outZ = pz[idx];
+                    return true;
+                }
+            }
+            return false;
+        }
+
         // 1.1.0.277: nearest hostile CRAFT (the intruder at the defensive line).
         // Same hostile test as PickSortieTarget; structures are ignored.
         void* PickNearestHostileCraft(void* self, float ux, float uy, float uz, size_t n, float& outDist)
@@ -5902,8 +6069,14 @@ namespace BZROpenShim::Hooks
                 const bool havePos = SafeReadObjectPosition(u, ux, uy, uz);
                 void* target = forcedTarget;
                 float dist = 0.0f;
+                // 1.1.0.284: a seeker's nearest hostile is used only when the
+                // engine path plan reaches it; otherwise the next reachable one.
                 if (target == nullptr && havePos)
-                    target = PickSortieTarget(u, ux, uy, uz, n, dist);
+                {
+                    target = PickReachableSortieTarget(u, ux, uy, uz, n, dist);
+                    if (target == nullptr)
+                        target = PickSortieTarget(u, ux, uy, uz, n, dist);
+                }
                 if (target != nullptr)
                 {
                     ok = SafeSetCommandObj(u, Policy::kCmdAttack, target);
@@ -5916,10 +6089,16 @@ namespace BZROpenShim::Hooks
                 }
                 else if (havePos && EnsureSetCommandWhereBound())
                 {
-                    const uint32_t h = SafeGetHandle(u);
-                    const float ang = 2.39996323f * static_cast<float>((h >> 4) & 255);
-                    const float pt[3] = { ux + std::cos(ang) * 420.0f, uy, uz + std::sin(ang) * 420.0f };
-                    ok = SafeSetCommandWhere(u, kCmdGoToPosition, pt, 1u);
+                    // 1.1.0.284: no hostile target - roam like a tank's hunt spot
+                    // pick: a random scrap pile / object position the engine can
+                    // actually plan a path to (was: a fixed 420 m golden-angle
+                    // Go-To that ended against a wall or the map edge).
+                    float rx = 0.0f, rz = 0.0f;
+                    if (PickRoamSpot(u, ux, uz, n, rx, rz))
+                    {
+                        const float pt[3] = { rx, uy, rz };
+                        ok = SafeSetCommandWhere(u, kCmdGoToPosition, pt, 1u);
+                    }
                 }
                 else if (havePos)
                 {
@@ -5974,6 +6153,8 @@ namespace BZROpenShim::Hooks
             a->z = z;
             a->lastOrderMs = now;
         }
+
+        bool ReadCurrentDest(void* obj, int& what, float& x, float& z);
 
         // Re-orders the roster's units that aiCore's role pass sent back to
         // DEFEND the Recycler (or left idle): runs on every 250 ms scan pass.
@@ -6036,6 +6217,69 @@ namespace BZROpenShim::Hooks
             if (reordered > 0 && InterlockedDecrement(&g_RichUnitLogBudget) >= 0)
                 Log(L"[RTS] ai unit team %d: %d surplus re-ordered (aiCore DEFEND/idle; roster %d)\n", team,
                     reordered, tr.surplusCount);
+        }
+
+        // 1.1.0.284 (user: "apc's are just hitting a wall. can you make their
+        // hunt behavior like the other offensive units for example tanks"): the
+        // stock Hunt re-picks its spot every time the wingman arrives or gets
+        // stuck; a non-wingman roamer (APC / walker, no Hunt state) never did.
+        // Its roster entries with targetHandle == 0 (no hostile target: a roam
+        // Go-To) now get a new hunt spot when the unit sits idle, reaches the
+        // spot, or has not moved for kRoamStallMs.
+        constexpr ULONGLONG kRoamReMs = 2500;
+        constexpr ULONGLONG kRoamStallMs = 8000;
+        void ReclaimRoam(int team, RichUnitTrack& tr, ULONGLONG now, size_t n)
+        {
+            if (!tr.hasHostileTarget || tr.surplusCount == 0)
+                return;
+            int retasked = 0;
+            for (int s = 0; s < tr.surplusCount; ++s)
+            {
+                RichSurplusUnit& e = tr.surplus[s];
+                if (e.targetHandle != 0)
+                    continue; // attack / hunt entries are handled elsewhere
+                void* const u = SafeGetObj(e.handle);
+                if (!u)
+                    continue;
+                int32_t deployState = 0;
+                if (ReadInt(reinterpret_cast<uintptr_t>(u) + kCraftDeployState, deployState) && deployState != 0)
+                    continue;
+                int what = 0;
+                if (!ReadInt(reinterpret_cast<uintptr_t>(u) + kCurCmdWhatOffset, what))
+                    continue;
+                if (what == Policy::kCmdAttack || what == Policy::kWhatHunt)
+                    continue; // engaged / hunting: leave it
+                bool needSpot = false;
+                if (Policy::IsIdleWhat(what) || what == RtsPlacement::kCmdDefend)
+                {
+                    needSpot = true; // arrived (Go-To record cleared) or recalled
+                }
+                else if (what == kCmdGoToPosition)
+                {
+                    float px = 0.0f, py = 0.0f, pz = 0.0f;
+                    if (!SafeReadObjectPosition(u, px, py, pz))
+                        continue;
+                    int dwhat = 0;
+                    float dx = 0.0f, dz = 0.0f;
+                    const bool hasDest = ReadCurrentDest(u, dwhat, dx, dz);
+                    const UnitTrack& tk = UnitTrackFor(e.handle);
+                    const bool arrived = hasDest && dwhat == kCmdGoToPosition &&
+                                         (dx - px) * (dx - px) + (dz - pz) * (dz - pz) <= 15.0f * 15.0f;
+                    const bool stalled = tk.lastMoveMs != 0 && now >= tk.lastMoveMs + kRoamStallMs;
+                    if (arrived || stalled)
+                        needSpot = true;
+                }
+                if (!needSpot)
+                    continue;
+                if (now - e.lastOrderMs < kRoamReMs)
+                    continue;
+                int dummyAttack = 0;
+                if (SendSurplusUnitOut(u, tr, now, n, &dummyAttack, nullptr))
+                    ++retasked;
+            }
+            if (retasked > 0 && InterlockedDecrement(&g_RichUnitLogBudget) >= 0)
+                Log(L"[RTS] ai unit team %d: %d roaming units given a new hunt spot (roster %d)\n", team, retasked,
+                    tr.surplusCount);
         }
 
         void ScanAiRichUnits(size_t n, void* user, ULONGLONG now)
@@ -6844,7 +7088,14 @@ namespace BZROpenShim::Hooks
                             }
                         }
                         if (!waveIntruder)
-                            waveTarget = PickSortieTarget(units[0], wcx, wcy, wcz, n, waveDist);
+                        {
+                            // 1.1.0.284: the wave marches only at a target the
+                            // engine path plan reaches (a building behind a cliff
+                            // used to soak the whole wave).
+                            waveTarget = PickReachableSortieTarget(units[0], wcx, wcy, wcz, n, waveDist);
+                            if (waveTarget == nullptr)
+                                waveTarget = PickSortieTarget(units[0], wcx, wcy, wcz, n, waveDist);
+                        }
                     }
                     // 1.1.0.282: no hostile target (allied-only skirmish) - do not
                     // send the wave on a targetless hunt: hold the line. Live
@@ -6889,6 +7140,7 @@ namespace BZROpenShim::Hooks
                 // the surplus units keep marching out instead of piling up on
                 // the Recycler.
                 ReclaimSurplus(team, tr, now, n);
+                ReclaimRoam(team, tr, now, n);
 
                 // ---- spread: undeployed turrets / howitzers move to a ring -------
                 // Golden-angle ring around the base so they spread instead of
