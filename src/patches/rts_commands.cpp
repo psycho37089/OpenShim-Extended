@@ -7546,7 +7546,17 @@ namespace BZROpenShim::Hooks
                 // keeper resumes the hunt from open ground once the move ends.
                 // Rides the resupply pass' UnitTrack (move/fire stamps), so it
                 // only runs while Auto Resupply is on.
-                if (scrapReleaseOn && scrapCount > 0 &&
+                // 1.1.0.286 (user 2026-12-30: "my units are fighting each other
+                // what is causing this? its happening with scouts"): the
+                // scrap-pile release was converting the PLAYER's own idle craft
+                // (a ride in a scrap heap = 30 s) to HUNT on its own - live
+                // 1.1.0.285: 'scrap-pile unit sent to hunt handle=0xDEC0048E'
+                // (team 1 bvraz) and 0xEB00021B (team 1 bvltnk), then the idle
+                // hunter hover attack sent them at an enemy armory. The
+                // player's units take orders from the player only: the release
+                // stays AI-team only. A hunt the player ordered still gets the
+                // hover attack / re-send below.
+                if (scrapReleaseOn && scrapCount > 0 && !IsPlayerTeam(obj) &&
                     (currentWhat == Policy::kWhatHunt || Policy::HuntKeepResumes(currentWhat) ||
                      currentWhat == RtsPlacement::kCmdStop))
                 {
