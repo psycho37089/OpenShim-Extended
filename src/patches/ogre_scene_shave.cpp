@@ -901,8 +901,8 @@ namespace BZROpenShim
 
         int ShavePartsFromConfig()
         {
-            const int all = kPartS1 | kPartS2 | kPartS3 | kPartProbe | kPartSetNoop | kPartVisMemo;
-            const int safe = kPartS1 | kPartS2 | kPartProbe | kPartVisMemo;  // S3/S4 off
+            const int all = kPartS1 | kPartS2 | kPartS3 | kPartProbe | kPartSetNoop;
+            const int safe = kPartS1 | kPartS2 | kPartProbe;  // S3/S4 off
             wchar_t exe[MAX_PATH] = {};
             if (GetModuleFileNameW(nullptr, exe, MAX_PATH) == 0)
                 return safe;
@@ -922,14 +922,14 @@ namespace BZROpenShim
             // StubVisibleChildrenAdvance/StubBoundsChildrenHead themselves.
             // 's3clean-s2' keeps the old set for an A/B.
             if (_wcsicmp(value, L"s3clean") == 0)
-                return kPartS1 | kPartS3Clean | kPartProbe | kPartSetNoop | kPartVisMemo;
+                return kPartS1 | kPartS3Clean | kPartProbe | kPartSetNoop;
             // 1.1.0.217: 'no-s4' = the 1.1.0.216 set (S4 transform-setter no-op off) for an A/B.
             if (_wcsicmp(value, L"no-s4") == 0)
-                return kPartS1 | kPartS3Clean | kPartProbe | kPartVisMemo;
+                return kPartS1 | kPartS3Clean | kPartProbe;
             if (_wcsicmp(value, L"s3clean-s2") == 0)
-                return kPartS1 | kPartS2 | kPartS3Clean | kPartProbe | kPartSetNoop | kPartVisMemo;
+                return kPartS1 | kPartS2 | kPartS3Clean | kPartProbe | kPartSetNoop;
             if (_wcsicmp(value, L"no-s2") == 0)
-                return kPartS1 | kPartS3 | kPartProbe | kPartSetNoop | kPartVisMemo;
+                return kPartS1 | kPartS3 | kPartProbe | kPartSetNoop;
             // 1.1.0.222: 's3blind' = the blind once-per-frame gate WITH S4 and
             // without the S2 stubs (the same set as 'no-s2', readable name).
             // A/B for late game: live 1.1.0.220 stats show roots/frame 3.0 at
@@ -937,18 +937,22 @@ namespace BZROpenShim
             // still refuses ~2 repeat passes a frame because the tree is dirty
             // again (animation). The shell screens stay protected: the gate
             // stands down while ShellScreens::AnyLiveScreen() (1.1.0.220).
-            // 1.1.0.290: 'no-memo' = the s3blind set without the S5 visibility-walk
-            // memo, for an A/B.
-            if (_wcsicmp(value, L"no-memo") == 0)
-                return kPartS1 | kPartS3 | kPartProbe | kPartSetNoop;
-            if (_wcsicmp(value, L"s3blind") == 0)
+            // 1.1.0.291: S5 visibility memo is OPT-IN: live 1.1.0.290 sessions
+            // (menu + mission) showed vis-memo hits=0 - the mission renders
+            // 5 DISTINCT cameras per frame (Camera::_renderScene cam list
+            // 0x19e1c868/0x2c984378/0x2a8db230/0x2a8db718/...), each one walk
+            // per epoch, so there is no repeat pass to replay. Default modes
+            // leave it out; 'memo' = s3blind + S5 for an A/B.
+            if (_wcsicmp(value, L"memo") == 0)
                 return kPartS1 | kPartS3 | kPartProbe | kPartSetNoop | kPartVisMemo;
+            if (_wcsicmp(value, L"s3blind") == 0)
+                return kPartS1 | kPartS3 | kPartProbe | kPartSetNoop;
             if (_wcsicmp(value, L"full-s2") == 0)
-                return kPartS1 | kPartS2 | kPartS3 | kPartProbe | kPartSetNoop | kPartVisMemo;
+                return kPartS1 | kPartS2 | kPartS3 | kPartProbe | kPartSetNoop;
             if (_wcsicmp(value, L"no-s1") == 0)
-                return kPartS2 | kPartS3 | kPartProbe | kPartSetNoop | kPartVisMemo;
+                return kPartS2 | kPartS3 | kPartProbe | kPartSetNoop;
             if (_wcsicmp(value, L"no-probe") == 0)
-                return kPartS1 | kPartS2 | kPartS3 | kPartSetNoop | kPartVisMemo;
+                return kPartS1 | kPartS2 | kPartS3 | kPartSetNoop;
             return safe;
         }
 
@@ -1084,7 +1088,7 @@ namespace BZROpenShim
             }
 
             const int parts = ShavePartsFromConfig();
-            LogShimA(LogLevel::Info, kComponent, "[OGRE SHAVE] mode parts=%d (1=S1 2=S2 4=S3 8=probe 16=S3clean 32=S4setnoop)", parts);
+            LogShimA(LogLevel::Info, kComponent, "[OGRE SHAVE] mode parts=%d (1=S1 2=S2 4=S3 8=probe 16=S3clean 32=S4setnoop 64=S5visMemo)", parts);
             g_s3RootUpdateReturn = sceneNodeUpdate - 0x242D5;
             g_s3ModeClean = (parts & kPartS3Clean) != 0;
             g_s3Enabled = (parts & (kPartS3 | kPartS3Clean)) != 0;
