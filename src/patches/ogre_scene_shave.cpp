@@ -71,6 +71,7 @@
 //
 // Config: on by default; OPENSHIM_DISABLE_OGRE_SCENE_SHAVE=1 leaves it stock.
 #include "ogre_scene_shave.h"
+#include "ogre_frustum_fast.h"
 #include "bool_token.h"
 #include "hook_engine.h"
 #include "shim_log.h"
@@ -828,7 +829,7 @@ namespace BZROpenShim
                 const uint64_t nq = g_setNoopQuat;
                 const uint64_t ns = g_setNoopScale;
                 LogShimA(LogLevel::Info, kComponent,
-                         "[OGRE SHAVE] SceneNode::_update calls=%llu bounds=%llu clean-skips=%llu (%.1f%%) clean-with-objects=%llu root-updates=%llu s3-skips=%llu s3-dirty=%llu s3-epochs=%llu s3-roots=%d setnoop=%llu/%llu/%llu vis-memo hits=%llu full=%llu objs=%llu skip=%llu",
+                         "[OGRE SHAVE] SceneNode::_update calls=%llu bounds=%llu clean-skips=%llu (%.1f%%) clean-with-objects=%llu root-updates=%llu s3-skips=%llu s3-dirty=%llu s3-epochs=%llu s3-roots=%d setnoop=%llu/%llu/%llu vis-memo hits=%llu full=%llu objs=%llu skip=%llu frustum-fast=%llu",
                          static_cast<unsigned long long>(u), static_cast<unsigned long long>(u - s),
                          static_cast<unsigned long long>(s), u ? 100.0 * static_cast<double>(s) / static_cast<double>(u) : 0.0,
                          static_cast<unsigned long long>(b), static_cast<unsigned long long>(t),
@@ -839,7 +840,8 @@ namespace BZROpenShim
                          static_cast<unsigned long long>(g_visMemoHits),
                          static_cast<unsigned long long>(g_visMemoFullWalks),
                          static_cast<unsigned long long>(g_visMemoReplayed),
-                         static_cast<unsigned long long>(g_visMemoSkipped));
+                         static_cast<unsigned long long>(g_visMemoSkipped),
+                         static_cast<unsigned long long>(OgreFrustumFastCallCount()));
 
                 const uint64_t rc = g_renderSceneCalls;
                 if (rc > 0)

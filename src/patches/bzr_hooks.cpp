@@ -49,6 +49,7 @@
 #include "ogre_enhanced_light_selection.h"
 #include "d3d11_constant_lookup_cache.h"
 #include "ogre_scene_shave.h"
+#include "ogre_frustum_fast.h"
 #include "d3d_compile_cache.h"
 #include "render_effect_intent.h"
 #include "render_profile_runtime.h"
@@ -1799,6 +1800,7 @@ namespace BZROpenShim
         InstallEnhancedLightSelectionIfPossible();
         InstallD3D11ConstantLookupCacheIfPossible();
         InstallOgreSceneShaveIfPossible();
+        InstallOgreFrustumFastIfPossible();
         InstallD3DCompileCacheIfPossible();
         InstallShadowFarOverrideIfPossible();
         InstallEffectLightShadowFixIfPossible();
@@ -1893,6 +1895,7 @@ namespace BZROpenShim
             InstallEnhancedLightSelectionIfPossible();
             InstallD3D11ConstantLookupCacheIfPossible();
             InstallOgreSceneShaveIfPossible();
+            InstallOgreFrustumFastIfPossible();
         }
         RefreshPilotFlashlightState();
         RefreshWeaponPresentationState(WeaponPresentation::Runtime::SceneAccess::Full);
