@@ -3098,6 +3098,7 @@ namespace BZROpenShim::Hooks
         ResupplyCooldown g_PathDetourCooldown;
         ResupplyCooldown g_PathYieldCooldown;
         ResupplyCooldown g_PathReplanCooldown;
+        ResupplyCooldown g_PathTerrainCooldown;
 
         PathResumeEntry* PathResumeFor(uint32_t handle)
         {
@@ -8263,6 +8264,114 @@ namespace BZROpenShim::Hooks
                                                     RtsPlacement::kCurrentRecordOffset, what, x, z);
         }
 
+        // 1.1.0.295 (user 2026-12-30: "units still want to go uphill and ignore
+        // paths. they are hitting a wall"): the engine's path planner does not
+        // treat steep terrain as blocked, so a stalled unit's re-plan hands back
+        // the same through-cliff route. Probe the terrain on the straight line to
+        // the destination (Terrain::FloorQuery every 4 m): a step that climbs or
+        // drops more than kTerrainStepMaxRise is a wall. The rescue is a sideways
+        // waypoint along the wall whose own line is clean; the normal detour
+        // resume then brings the unit back toward its destination.
+        constexpr float kTerrainStepMeters = 4.0f;
+        constexpr float kTerrainStepMaxRise = 2.2f; // ~29 degrees over one 4 m step = wall
+        constexpr float kTerrainProbeMaxMeters = 160.0f;
+        constexpr ULONGLONG kTerrainDetourCooldownMs = 4000;
+
+        bool TerrainFloorYSample(float x, float z, float referenceY, float& outY)
+        {
+            if (g_FnFloorQuery == nullptr)
+                return false;
+            float fy = 0.0f;
+            FloorNormal normal{};
+            void* floorObject = nullptr;
+            bool ok = false;
+            __try
+            {
+                g_FnFloorQuery(0, static_cast<double>(x), static_cast<double>(referenceY),
+                               static_cast<double>(z), &fy, &normal, &floorObject);
+                ok = true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                ok = false;
+            }
+            outY = fy;
+            return ok;
+        }
+
+        // true when the terrain along the line has no wall step; outWallDist gets
+        // the distance of the first one (0 when clear). An unreadable sample counts
+        // as blocked so nothing is sent blind.
+        bool TerrainLineClear(float ux, float uz, float uy, float tx, float tz, float& outWallDist)
+        {
+            outWallDist = 0.0f;
+            const float vx = tx - ux, vz = tz - uz;
+            const float len = std::sqrt(vx * vx + vz * vz);
+            if (!(len > 1.0f))
+                return true;
+            float prevY = 0.0f;
+            if (!TerrainFloorYSample(ux, uz, uy + 30.0f, prevY))
+                return false;
+            const float maxD = len < kTerrainProbeMaxMeters ? len : kTerrainProbeMaxMeters;
+            for (float d = kTerrainStepMeters; d <= maxD + 0.01f; d += kTerrainStepMeters)
+            {
+                const float t = d < len ? d / len : 1.0f;
+                float y = 0.0f;
+                if (!TerrainFloorYSample(ux + vx * t, uz + vz * t, prevY + 30.0f, y))
+                    return false;
+                if (std::fabs(y - prevY) > kTerrainStepMaxRise)
+                {
+                    outWallDist = d;
+                    return false;
+                }
+                prevY = y;
+            }
+            return true;
+        }
+
+        bool TerrainWallWaypoint(void* craft, float ux, float uy, float uz, float destX, float destZ,
+                                 int& sideState, float& outX, float& outZ, float& wallDistOut)
+        {
+            const float vx = destX - ux, vz = destZ - uz;
+            const float len = std::sqrt(vx * vx + vz * vz);
+            if (!(len > 24.0f))
+                return false;
+            float wallDist = 0.0f;
+            if (TerrainLineClear(ux, uz, uy, destX, destZ, wallDist) || wallDist <= 0.0f)
+                return false; // no terrain wall on the line: the re-plan below handles it
+            const float dirX = vx / len, dirZ = vz / len;
+            float L = wallDist + 26.0f;
+            if (L < 40.0f) L = 40.0f;
+            if (L > 120.0f) L = 120.0f;
+            const int first = sideState <= 0 ? -1 : 1;
+            static const float kOffs[] = { 90.0f, 65.0f, 115.0f, 45.0f, 135.0f, 30.0f };
+            for (int k = 0; k < 6; ++k)
+            {
+                for (int s2 = 0; s2 < 2; ++s2)
+                {
+                    const int side = s2 == 0 ? first : -first;
+                    const float a = kOffs[k] * 0.017453292f;
+                    const float ca = std::cos(a), sa = std::sin(a);
+                    // rotate the direction by +-kOffs degrees away from the wall
+                    const float rx = dirX * ca + (-dirZ * side) * sa;
+                    const float rz = dirZ * ca + (dirX * side) * sa;
+                    const float wx = ux + rx * L, wz = uz + rz * L;
+                    float wd = 0.0f;
+                    if (!TerrainLineClear(ux, uz, uy, wx, wz, wd))
+                        continue;
+                    float planLen = 0.0f;
+                    if (!ProbeCraftPlan(craft, wx, wz, planLen))
+                        continue;
+                    sideState = side;
+                    outX = wx;
+                    outZ = wz;
+                    wallDistOut = wallDist;
+                    return true;
+                }
+            }
+            return false;
+        }
+
         // Layer 2 + 3: resume stored detours, watch Go To orders for stalls,
         // sidestep around the blocker, move an idle friendly blocker aside.
         // Runs on the alerts scan while Auto Resupply is on (its pass keeps the
@@ -8436,6 +8545,28 @@ namespace BZROpenShim::Hooks
                                 Log(L"[RTS] rig lane yield handle=0x%08X -> dest(%.0f, %.0f)\n", handle,
                                     static_cast<double>(dx), static_cast<double>(dz));
                             continue;
+                        }
+                    }
+                    // 1.1.0.295: a terrain wall on the line to the destination ->
+                    // sideways waypoint along it (then the detour resume brings the
+                    // unit back; the engine's planner cannot go around a cliff).
+                    if (g_FnFloorQuery != nullptr && havePos &&
+                        g_PathTerrainCooldown.Ready(handle, now, kTerrainDetourCooldownMs))
+                    {
+                        float wx = 0.0f, wz = 0.0f, wallDist = 0.0f;
+                        if (TerrainWallWaypoint(obj, px, py, pz, dx, dz, track.detourSide, wx, wz, wallDist))
+                        {
+                            const float target[3] = { wx, py, wz };
+                            if (SafeSetCommandWhere(obj, kCmdGoToPosition, target, 1u))
+                            {
+                                g_PathTerrainCooldown.Note(handle, now);
+                                PathResumeSet(handle, dx, dz, now + PPath::kDetourResumeMs);
+                                if (InterlockedDecrement(&g_PathAwareLogBudget) >= 0)
+                                    Log(L"[RTS] terrain detour handle=0x%08X side=%d -> (%.0f, %.0f) (wall at %.0f m) then dest(%.0f, %.0f)\n",
+                                        handle, track.detourSide, static_cast<double>(wx), static_cast<double>(wz),
+                                        static_cast<double>(wallDist), static_cast<double>(dx), static_cast<double>(dz));
+                                continue;
+                            }
                         }
                     }
                     // No obstacle at hand: the path itself is stale - re-issue
