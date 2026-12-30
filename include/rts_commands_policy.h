@@ -767,7 +767,11 @@ namespace BZROpenShim
         // 30 m; the same radius bounds the pod-walk route. Distances are
         // squared metres and computed in 3D, so mid-flight arc pods (hundreds
         // of metres up) never qualify.
-        inline constexpr double kPodWalkRadiusSq = 30.0 * 30.0;
+        // 2026-12-30 (user: "can you make the repairs and ammo pods be able to be
+        // picked up from a bit farther ... i want to able to pick them up twice as
+        // far. nou you would have to touch them"): the collection / pod-walk
+        // radius doubles from the stock 30 m to 60 m.
+        inline constexpr double kPodWalkRadiusSq = 60.0 * 60.0;
         // The look-around radius (2026-12-17, user: "change behavior of units
         // to check if ammo and repairs are around before requesting more ...
         // non deployed"). A calm unit hunts for a landed pod of the kind it
@@ -789,14 +793,19 @@ namespace BZROpenShim
         // pod to the unit with GivePower once the unit is within this radius
         // (kPodGiveRangeSq, horizontal) - at any stack height.
         inline constexpr double kPodStackVerticalReachMeters = 60.0;
-        inline constexpr double kPodGiveRangeSq = 30.0 * 30.0;
+        // 2026-12-30 (user: pods sit on top of the howitzers, "i want to able to
+        // pick them up twice as far. nou you would have to touch them"): the
+        // hand-over radius doubles from 30 m to 60 m (horizontal, any stack
+        // height) - a unit no longer has to drive onto the pod.
+        inline constexpr double kPodGiveRangeSq = 60.0 * 60.0;
         // Deployed defense craft cannot drive onto a landed pod (stock pickup
         // is contact while moving). The armory's pod is lobbed to the craft's
         // position; the stock pod-fetch radius is 30 m (UnitProcess::DoRepair
         // GetClosestObject 'RKIT' 0x41f00000), so a matching pod parked within
         // that radius is handed to the deployed craft directly
         // (Health/AmmoPowerup::GivePower) instead of piling up uncollected.
-        inline constexpr double kDeployedPodGiveRadiusSq = 30.0 * 30.0;
+        // 2026-12-30: doubled with the moving-unit radius (30 m -> 60 m).
+        inline constexpr double kDeployedPodGiveRadiusSq = 60.0 * 60.0;
 
         // Airborne-person engagement (user, 2026-12-16 night: in the
         // Advanced skirmish mode Campaign Reimagined's aiCore rains sssold

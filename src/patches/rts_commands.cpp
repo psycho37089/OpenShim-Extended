@@ -3555,7 +3555,7 @@ namespace BZROpenShim::Hooks
                                 maxAmmo, health, maxHealth);
                         return;
                     }
-                    if (parked != nullptr && parkedD2 <= 36.0)
+                    if (parked != nullptr && parkedD2 <= 72.0) // 1.1.0.288: twice the doubled 60 m pod radius, still waiting
                     {
                         g_ResupplyCooldown.Note(handle, now);
                         if (InterlockedDecrement(&g_ResupplyLogBudget) >= 0)

@@ -1242,8 +1242,10 @@ namespace
               "old motion and old shots: eligible");
 
         // Stacked pods & scrap-pile release (2026-12-25).
-        Check(kPodGiveRangeSq == 30.0 * 30.0 && kPodStackVerticalReachMeters >= 30.0,
-              "pods are collected within the pod-walk radius at any stack height");
+        Check(kPodGiveRangeSq == 60.0 * 60.0 && kPodStackVerticalReachMeters >= 30.0,
+              "pods are collected within the doubled pod-walk radius (60 m) at any stack height");
+        Check(kDeployedPodGiveRadiusSq == 60.0 * 60.0 && kPodWalkRadiusSq == 60.0 * 60.0,
+              "deployed and pod-walk radii doubled with the give range");
         Check(kScrapStuckWindowMs == 30000 && kScrapNearRadiusSq == 15.0 * 15.0,
               "scrap-pile release waits 30 s for a craft in a 15 m heap");
         Check(!ScrapStuckEligible(0, 0, 999999), "no motion sample: no scrap release");
