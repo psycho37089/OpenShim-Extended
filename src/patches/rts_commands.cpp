@@ -3586,7 +3586,12 @@ namespace BZROpenShim::Hooks
                     const ServiceSite* const armSite =
                         NearestServiceSite(team, sites, siteCount, kSiteArmory, px, pz);
                     void* const armoryObj = armSite ? armSite->obj : nullptr;
-                    if (armoryObj != nullptr)
+                    // 1.1.0.292 (user 2026-12-30: "i place an armory and it stops moving after i move it
+                    // half way"): never send the armory order to a PLAYER-team armory. The armory is a
+                    // mobile craft (bvslf: CraftClass/HoverCraftClass): a what 10/11 order replaces its
+                    // own command record, so the shim's resupply order stopped the player's armory
+                    // (handle 0xEB500470, team 1) mid move. AI teams keep the 1.1.0.262 armory order.
+                    if (armoryObj != nullptr && !IsPlayerTeam(armoryObj))
                     {
                         int aw = -1;
                         int apw = 0;
