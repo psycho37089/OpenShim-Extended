@@ -380,26 +380,61 @@ namespace
         if (Equals(name, "OPENSHIM_ENABLE_FOG_DISTANCE_CULL") ||
             Equals(name, "BZR_ENABLE_FOG_DISTANCE_CULL"))
         {
+            // 1.1.0.289: default ON when the key is absent (the shipped ini sets 1).
+            std::string raw;
+            if (!ini(IniFile::Main, "Fixes", "FogDistanceCull", raw))
+            {
+                out = "1";
+                return true;
+            }
             return TryReadMappedBool(ini, "Fixes", "FogDistanceCull", false, out);
         }
         if (Equals(name, "OPENSHIM_ENABLE_ANIMATION_RATE_LOD") ||
             Equals(name, "BZR_ENABLE_ANIMATION_RATE_LOD"))
         {
+            // 1.1.0.289: default ON when the key is absent (the shipped ini sets 1).
+            std::string raw;
+            if (!ini(IniFile::Main, "Fixes", "AnimationRateLod", raw))
+            {
+                out = "1";
+                return true;
+            }
             return TryReadMappedBool(ini, "Fixes", "AnimationRateLod", false, out);
         }
         if (Equals(name, "OPENSHIM_ENABLE_HALF_RATE_FAR_SHADOWS") ||
             Equals(name, "BZR_ENABLE_HALF_RATE_FAR_SHADOWS"))
         {
+            // 1.1.0.289: default ON when the key is absent (the shipped ini sets 1).
+            std::string raw;
+            if (!ini(IniFile::Main, "Fixes", "HalfRateFarShadows", raw))
+            {
+                out = "1";
+                return true;
+            }
             return TryReadMappedBool(ini, "Fixes", "HalfRateFarShadows", false, out);
         }
         if (Equals(name, "OPENSHIM_ENABLE_SKIP_DEBRIS_SHADOWS") ||
             Equals(name, "BZR_ENABLE_SKIP_DEBRIS_SHADOWS"))
         {
+            // 1.1.0.289: default ON when the key is absent (the shipped ini sets 1).
+            std::string raw;
+            if (!ini(IniFile::Main, "Fixes", "SkipDebrisShadows", raw))
+            {
+                out = "1";
+                return true;
+            }
             return TryReadMappedBool(ini, "Fixes", "SkipDebrisShadows", false, out);
         }
         if (Equals(name, "OPENSHIM_ENABLE_SKIP_NON_EMISSIVE_GLOW") ||
             Equals(name, "BZR_ENABLE_SKIP_NON_EMISSIVE_GLOW"))
         {
+            // 1.1.0.289: default ON when the key is absent (the shipped ini sets 1).
+            std::string raw;
+            if (!ini(IniFile::Main, "Fixes", "SkipNonEmissiveGlow", raw))
+            {
+                out = "1";
+                return true;
+            }
             return TryReadMappedBool(ini, "Fixes", "SkipNonEmissiveGlow", false, out);
         }
         if (Equals(name, "OPENSHIM_DISABLE_UNFOCUSED_MOUSE_RELEASE") ||

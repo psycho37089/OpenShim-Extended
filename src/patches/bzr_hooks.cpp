@@ -1204,23 +1204,23 @@ namespace BZROpenShim
             {&g_BoundsTraceEnabled, EnvSwitches::Kind::OptIn,
              "OPENSHIM_BOUNDS_TRACE", "BZR_BOUNDS_TRACE"},
             // Render-only: skip main-view submission of entities and pure-FX
-            // movables wholly past full linear fog ([Fixes] FogDistanceCull, default OFF).
+            // movables wholly past full linear fog ([Fixes] FogDistanceCull, default ON since 1.1.0.289).
             {&g_FogDistanceCullEnabled, EnvSwitches::Kind::OptIn,
              "OPENSHIM_ENABLE_FOG_DISTANCE_CULL", "BZR_ENABLE_FOG_DISTANCE_CULL"},
             // Render-only: throttle skeletal Entity::_updateAnimation on distant
-            // visible units ([Fixes] AnimationRateLod, default OFF).
+            // visible units ([Fixes] AnimationRateLod, default ON since 1.1.0.289).
             {&g_AnimationRateLodEnabled, EnvSwitches::Kind::OptIn,
              "OPENSHIM_ENABLE_ANIMATION_RATE_LOD", "BZR_ENABLE_ANIMATION_RATE_LOD"},
             // Render-only: update PSSM cascades 1 & 2 on alternating frames
-            // ([Fixes] HalfRateFarShadows, default OFF).
+            // ([Fixes] HalfRateFarShadows, default ON since 1.1.0.289).
             {&g_HalfRateFarShadowsEnabled, EnvSwitches::Kind::OptIn,
              "OPENSHIM_ENABLE_HALF_RATE_FAR_SHADOWS", "BZR_ENABLE_HALF_RATE_FAR_SHADOWS"},
             // Render-only: skip shadow casting on chunks, gibs, and casings
-            // ([Fixes] SkipDebrisShadows, default OFF).
+            // ([Fixes] SkipDebrisShadows, default ON since 1.1.0.289).
             {&g_SkipDebrisShadowsEnabled, EnvSwitches::Kind::OptIn,
              "OPENSHIM_ENABLE_SKIP_DEBRIS_SHADOWS", "BZR_ENABLE_SKIP_DEBRIS_SHADOWS"},
             // Render-only: skip glow pass for meshes with no emissive material
-            // ([Fixes] SkipNonEmissiveGlow, default OFF).
+            // ([Fixes] SkipNonEmissiveGlow, default ON since 1.1.0.289).
             {&g_SkipNonEmissiveGlowEnabled, EnvSwitches::Kind::OptIn,
              "OPENSHIM_ENABLE_SKIP_NON_EMISSIVE_GLOW", "BZR_ENABLE_SKIP_NON_EMISSIVE_GLOW"},
         };

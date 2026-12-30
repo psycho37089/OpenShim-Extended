@@ -2727,7 +2727,7 @@ void InstallEntityFrustumCullingIfEnabled()
     if (!s_scrapShadowSettingRead)
     {
         s_scrapShadowSettingRead = true;
-        long requested = 0;
+        long requested = 150; // 1.1.0.289: default 150 m when the key is absent (0 in the ini = off)
         std::string text;
         if (TryGetUserConfigString("Fixes", "ScrapShadowDistance", text))
             requested = std::strtol(text.c_str(), nullptr, 10);
@@ -2750,7 +2750,7 @@ void InstallEntityFrustumCullingIfEnabled()
         ScrapRender::TryParseScrapGlowSetting(std::getenv("OPENSHIM_SCRAP_GLOW"), g_ScrapGlowEnabled);
 
         // [Fixes] ScrapDrawDistance, same pattern as ScrapShadowDistance.
-        long drawRequested = 0;
+        long drawRequested = 600; // 1.1.0.289: default 600 m when the key is absent (0 in the ini = off)
         std::string drawText;
         if (TryGetUserConfigString("Fixes", "ScrapDrawDistance", drawText))
             drawRequested = std::strtol(drawText.c_str(), nullptr, 10);

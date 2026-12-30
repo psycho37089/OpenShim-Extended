@@ -143,8 +143,8 @@ static const char* const kShimSettingsRemoteSmoothingValues[] = { "0", "50", "10
 static const char* const kShimSettingsRemoteSmoothingLabels[] = { "Off", "50 ms", "100 ms", "150 ms", "200 ms" };
 static const char* const kShimSettingsScrapShadowValues[] = { "0", "50", "100", "150" };
 static const char* const kShimSettingsScrapShadowLabels[] = { "Off", "Past 50 m", "Past 100 m", "Past 150 m" };
-static const char* const kShimSettingsScrapDrawValues[] = { "0", "150", "250", "400" };
-static const char* const kShimSettingsScrapDrawLabels[] = { "Off", "Past 150 m", "Past 250 m", "Past 400 m" };
+static const char* const kShimSettingsScrapDrawValues[] = { "0", "150", "250", "400", "600" };
+static const char* const kShimSettingsScrapDrawLabels[] = { "Off", "Past 150 m", "Past 250 m", "Past 400 m", "Past 600 m" };
 static const char* const kShimSettingsShadowFarValues[] = { "256", "stock" };
 static const char* const kShimSettingsShadowFarLabels[] = { "Full (256 m)", "Stock (128 m)" };
 static const char* const kShimSettingsNetRouteLabels[] = { "Stock", "Prefer Direct", "Force Relay" };
@@ -1364,27 +1364,27 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "Give craft their real bounding boxes so off-screen and distant craft are "
       "skipped by the camera and shadows. Rendering only. Restart required." },
     { "Fog Culling", "Fixes", "FogDistanceCull", nullptr, 0,
-      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::RestartRequired,
       "Skip drawing objects and particles that sit wholly inside the fully fogged distance. "
       "Rendering only. Restart required." },
     { "Distant Animation LOD", "Fixes", "AnimationRateLod", nullptr, 0,
-      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::RestartRequired,
       "Update skeletal animations at half rate past 80 m and quarter rate past 150 m, "
       "and throttle off-screen bone pose syncing to save CPU in large battles. Rendering only. Restart required." },
     { "Half-Rate Far Shadows", "Fixes", "HalfRateFarShadows", nullptr, 0,
-      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::RestartRequired,
       "Update mid shadows at half rate and far shadows at quarter rate while keeping near "
       "shadows at full rate. Cuts shadow-pass CPU cost by about 42% in busy battles. Rendering only. Restart required." },
     { "Skip Debris Shadows", "Fixes", "SkipDebrisShadows", nullptr, 0,
-      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::RestartRequired,
       "Stop destruction chunks, shell casings and gibs from casting shadows to save CPU "
       "during heavy explosions. Rendering only. Restart required." },
     { "Skip Non-Glowing Bloom", "Fixes", "SkipNonEmissiveGlow", nullptr, 0,
-      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 1,
+      kShimSettingsOnOffValues, kShimSettingsOnOffLabels, 2, 0,
       ShimSettingApplyGroup::RestartRequired,
       "Skip drawing meshes with no glowing material in the bloom pass to cut draw calls in busy "
       "fights. Distant glow may occasionally show through unlit hulls. Rendering only. Restart required." },
@@ -1399,13 +1399,13 @@ static const ShimSettingDescriptor g_ShimSettingsRegistry[] =
       "Sort effect-sprite batches without calling into Ogre for every compare. "
       "Same order, same pixels. Restart required." },
     { "Scrap Shadows", "Fixes", "ScrapShadowDistance", nullptr, 0,
-      kShimSettingsScrapShadowValues, kShimSettingsScrapShadowLabels, 4, 0,
+      kShimSettingsScrapShadowValues, kShimSettingsScrapShadowLabels, 4, 3,
       ShimSettingApplyGroup::RestartRequired,
       "Stop scrap pieces beyond this distance from casting shadows. Scrap stays "
       "visible and collectable; only its tiny shadow goes. Saves CPU on scrap-heavy "
       "maps. Rendering only. Restart required." },
     { "Scrap Draw Distance", "Fixes", "ScrapDrawDistance", nullptr, 0,
-      kShimSettingsScrapDrawValues, kShimSettingsScrapDrawLabels, 4, 0,
+      kShimSettingsScrapDrawValues, kShimSettingsScrapDrawLabels, 5, 4,
       ShimSettingApplyGroup::RestartRequired,
       "Stop drawing scrap pieces beyond this distance. Far scrap disappears from view "
       "but still exists and can be collected. Saves CPU in big battles. Rendering only. "
