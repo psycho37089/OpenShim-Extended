@@ -4518,6 +4518,8 @@ namespace BZROpenShim::Hooks
             // 1.1.0.268: silo candidate probe throttle (why every scrap-pile
             // ring site was rejected).
             ULONGLONG lastSiloProbeMs;
+            // 1.1.0.283: rotating kind pick (silos no longer starve barracks / towers).
+            int expandKindCursor;
         };
         ExpandTeamTrack g_ExpandTrack[16];
         constexpr ULONGLONG kExpandCooldownMs = 15000;
@@ -5100,23 +5102,41 @@ namespace BZROpenShim::Hooks
                 int kindN = 0;
                 if (defenceFirst)
                     kinds[kindN++] = kKindTurret;
+                // 1.1.0.283 (live 2026-12-30, user: "contructor is not building
+                // more barracks or gun towers"): the list was a fixed order with
+                // the silo first while silos < 6, and a silo always found a
+                // scrap-pile site, so the rig got 26 cbsilo orders in a row and
+                // never one for a barracks or a gun tower (live: 4 silos built,
+                // barr 0, turr 0 after 24 min). The wanted kinds now ROTATE: after
+                // each order the next pass starts at the following kind, so
+                // silos, barracks and gun towers all get their turn.
+                ExpandKind want[8];
+                int wantN = 0;
                 if (silos < 6)
-                    kinds[kindN++] = kKindSilo;
+                    want[wantN++] = kKindSilo;
                 // 1.1.0.268: live 1.1.0.266 had 6 barracks crowded around the
                 // Recycler (all scrap went there instead of units); 2 is room
                 // for the pilots, then silos / towers / support.
                 if (barracks < 2)
-                    kinds[kindN++] = kKindBarracks;
-                if (!defenceFirst && turrets < kExpandMaxTurrets)
-                    kinds[kindN++] = kKindTurret;
+                    want[wantN++] = kKindBarracks;
+                if (turrets < kExpandMaxTurrets)
+                    want[wantN++] = kKindTurret;
                 if (powers < 1)
-                    kinds[kindN++] = kKindPower;
+                    want[wantN++] = kKindPower;
                 if (comms < 1)
-                    kinds[kindN++] = kKindComm;
+                    want[wantN++] = kKindComm;
                 if (supplies < 1)
-                    kinds[kindN++] = kKindSupply;
+                    want[wantN++] = kKindSupply;
                 if (hangars < 1)
-                    kinds[kindN++] = kKindHangar;
+                    want[wantN++] = kKindHangar;
+                int rotateStart = 0;
+                if (wantN > 0)
+                {
+                    if (!defenceFirst && tr.expandKindCursor > 0)
+                        rotateStart = tr.expandKindCursor % wantN;
+                    for (int w = 0; w < wantN; ++w)
+                        kinds[kindN++] = want[(rotateStart + w) % wantN];
+                }
                 if (kindN == 0)
                     continue; // everything capped: nothing more to build
 
@@ -5541,6 +5561,7 @@ namespace BZROpenShim::Hooks
                     tr.orderX = pos[0];
                     tr.orderZ = pos[2];
                     tr.orderClass = newOrderClass;
+                    tr.expandKindCursor = rotateStart + (ki >= (defenceFirst ? 1 : 0) ? (ki - (defenceFirst ? 1 : 0)) + 1 : 0); // 1.1.0.283: next kind first
                     if (InterlockedDecrement(&g_ExpandLogBudget) >= 0)
                         Log(L"[RTS] ai expand team %d rig=0x%08X build %hs class=0x%08X at (%.0f, %.0f) site=%hs scrap %d/%d (rich, fac %d arm %d silo %d barr %d turr %d thr %d%hs)\n",
                             team, SafeGetHandle(rig), odf, static_cast<uint32_t>(reinterpret_cast<uintptr_t>(cls)),
