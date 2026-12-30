@@ -428,6 +428,210 @@ namespace BZROpenShim
             }
         }
 
+        // ---- S5: visibility-walk memo (1.1.0.290) ------------------------------
+        // The scene graph is walked by SceneNode::_findVisibleObjects once per
+        // camera pass; the glow compositor chain renders the same camera 6 times
+        // a frame (1.1.0.222 census), and passes 2..N repeat the identical tree
+        // walk + frustum AABB tests inside the same Ogre epoch (Root::mNextFrame,
+        // the epoch S3 uses) - only the RenderQueue is cleared and refilled.
+        // The memo records the visible object list submitted by pass 1 via the
+        // RenderQueue::processVisibleObject detour (ogre_entity_frustum_cull.cpp
+        // -> NoteOgreSceneShaveVisibleObject) and replays it for later passes
+        // whose camera signature (camera pointer + Frustum fields/planes) and
+        // epoch match, instead of walking the tree again. Replay calls the same
+        // processVisibleObject export, so every pass still runs the shim cull
+        // rules against its own queue/material state. Root's own attached objects
+        // and the displayNodes / bounding-box tail run through the engine body
+        // with includeChildren = 0; the recorded children submissions follow.
+        struct VisMemoEntry
+        {
+            uint32_t epoch;
+            uint64_t sig;
+            uint32_t selfCount;
+            bool valid;
+            std::vector<void*> objs;
+        };
+        constexpr int kVisMemoSlots = 6;
+        constexpr size_t kVisMemoMaxObjects = 16384;
+        // Camera/Frustum 1.10.12 layout (getters: mProjType [ecx+0F4h],
+        // mFOVy [F8h], mFarDist [FCh], mNearDist [100h], mAspect [104h],
+        // mFrustumPlanes[6] at [118h]); one block covers the frustum shape.
+        constexpr uint32_t kVisMemoCamBlockOffset = 0xF4;
+        constexpr size_t kVisMemoCamBlockLength = 0x84;
+        VisMemoEntry g_visMemo[kVisMemoSlots] = {};
+        int g_visMemoNextSlot = 0;
+        bool g_visMemoEnabled = false;
+        bool g_visMemoRecording = false;
+        bool g_visMemoOverflow = false;
+        std::vector<void*> g_visMemoRecBuf;
+        int g_visMemoDepth = 0;
+        uint64_t g_visMemoHits = 0;
+        uint64_t g_visMemoFullWalks = 0;
+        uint64_t g_visMemoReplayed = 0;
+        uint64_t g_visMemoSkipped = 0;
+        using FnFindVisibleObjects = void(__fastcall*)(void* self, void* edx, void* cam, void* queue, void* bounds,
+                                                       uint32_t includeChildren, uint32_t displayNodes,
+                                                       uint32_t onlyShadowCasters);
+        using FnRenderQueueProcessVisibleObject = void(__thiscall*)(void* queue, void* movableObject, void* camera,
+                                                                   bool onlyShadowCasters, void* visibleBounds);
+        FnFindVisibleObjects g_findVisibleNext = nullptr;
+        FnRenderQueueProcessVisibleObject g_visProcessVisibleObject = nullptr;
+
+        void VisMemoRecord(void* movableObject)
+        {
+            if (!g_visMemoRecording)
+                return;
+            if (g_visMemoRecBuf.size() >= kVisMemoMaxObjects)
+            {
+                g_visMemoOverflow = true;
+                return;
+            }
+            g_visMemoRecBuf.push_back(movableObject);
+        }
+
+        uint32_t VisMemoEpoch()
+        {
+            if (g_rootGetSingleton == nullptr)
+                return 0;
+            const uint8_t* root = static_cast<const uint8_t*>(g_rootGetSingleton());
+            return root != nullptr ? *reinterpret_cast<const uint32_t*>(root + kRootNextFrameOffset) : 0;
+        }
+
+        uint64_t VisMemoSignature(void* cam, uint32_t displayNodes, uint32_t onlyShadowCasters, bool& ok)
+        {
+            ok = false;
+            if (cam == nullptr)
+                return 0;
+            uint64_t h = 1469598103934665603ull;
+            // No lambdas / non-POD locals here: this function uses __try, and
+            // MSVC rejects SEH in frames that need object unwinding (C2712).
+            const uint32_t cam32 = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(cam));
+            for (int shift = 0; shift < 32; shift += 8)
+            {
+                h ^= (cam32 >> shift) & 0xFFu;
+                h *= 1099511628211ull;
+            }
+            for (int shift = 0; shift < 32; shift += 8)
+            {
+                h ^= (displayNodes >> shift) & 0xFFu;
+                h *= 1099511628211ull;
+            }
+            for (int shift = 0; shift < 32; shift += 8)
+            {
+                h ^= (onlyShadowCasters >> shift) & 0xFFu;
+                h *= 1099511628211ull;
+            }
+            __try
+            {
+                const uint8_t* p = static_cast<const uint8_t*>(cam) + kVisMemoCamBlockOffset;
+                for (size_t i = 0; i < kVisMemoCamBlockLength; ++i)
+                {
+                    h ^= p[i];
+                    h *= 1099511628211ull;
+                }
+                ok = true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                ok = false;
+            }
+            return h;
+        }
+
+        // Root node's own attached MovableObjects: they are the first
+        // processVisibleObject calls of a walk (map [node+120h], next [node]).
+        uint32_t VisMemoCountOwnObjects(const void* node)
+        {
+            uint32_t n = 0;
+            __try
+            {
+                const uint8_t* head = *reinterpret_cast<const uint8_t* const*>(
+                    static_cast<const uint8_t*>(node) + kObjectsByNameOffset);
+                if (head != nullptr)
+                {
+                    const uint8_t* cur = *reinterpret_cast<const uint8_t* const*>(head);
+                    while (cur != head && n < 4096)
+                    {
+                        ++n;
+                        cur = *reinterpret_cast<const uint8_t* const*>(cur);
+                    }
+                    if (cur != head)
+                        return 0xFFFFFFFFu;
+                }
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return 0xFFFFFFFFu;
+            }
+            return n;
+        }
+
+        void __fastcall HookSceneNodeFindVisibleObjects(void* self, void* /*edx*/, void* cam, void* queue, void* bounds,
+                                                        uint32_t includeChildren, uint32_t displayNodes,
+                                                        uint32_t onlyShadowCasters)
+        {
+            if (g_findVisibleNext == nullptr)
+                return;
+            if (!g_visMemoEnabled || g_visMemoDepth != 0 || includeChildren == 0)
+            {
+                g_findVisibleNext(self, nullptr, cam, queue, bounds, includeChildren, displayNodes, onlyShadowCasters);
+                return;
+            }
+            const uint32_t epoch = VisMemoEpoch();
+            bool sigOk = false;
+            const uint64_t sig = VisMemoSignature(cam, displayNodes, onlyShadowCasters, sigOk);
+            if (sigOk && epoch != 0)
+            {
+                for (int i = 0; i < kVisMemoSlots; ++i)
+                {
+                    const VisMemoEntry& e = g_visMemo[i];
+                    if (e.valid && e.epoch == epoch && e.sig == sig)
+                    {
+                        ++g_visMemoHits;
+                        g_visMemoReplayed += static_cast<uint64_t>(e.objs.size() - e.selfCount);
+                        g_visMemoDepth = 1;
+                        g_findVisibleNext(self, nullptr, cam, queue, bounds, 0u, displayNodes, onlyShadowCasters);
+                        g_visMemoDepth = 0;
+                        for (size_t k = e.selfCount; k < e.objs.size(); ++k)
+                            g_visProcessVisibleObject(queue, e.objs[k], cam, onlyShadowCasters != 0, bounds);
+                        return;
+                    }
+                }
+            }
+            const bool canMemo = sigOk && epoch != 0 && g_visProcessVisibleObject != nullptr &&
+                                 BZROpenShim::Hooks::g_OgreVisibleRecorderArmed;
+            if (canMemo)
+            {
+                g_visMemoRecording = true;
+                g_visMemoOverflow = false;
+                g_visMemoRecBuf.clear();
+            }
+            g_visMemoDepth = 1;
+            g_findVisibleNext(self, nullptr, cam, queue, bounds, includeChildren, displayNodes, onlyShadowCasters);
+            g_visMemoDepth = 0;
+            if (canMemo)
+            {
+                g_visMemoRecording = false;
+                ++g_visMemoFullWalks;
+                const uint32_t selfCount = VisMemoCountOwnObjects(self);
+                if (!g_visMemoOverflow && selfCount != 0xFFFFFFFFu && selfCount <= g_visMemoRecBuf.size())
+                {
+                    VisMemoEntry& e = g_visMemo[g_visMemoNextSlot];
+                    g_visMemoNextSlot = (g_visMemoNextSlot + 1) % kVisMemoSlots;
+                    e.epoch = epoch;
+                    e.sig = sig;
+                    e.selfCount = selfCount;
+                    e.objs.swap(g_visMemoRecBuf);
+                    e.valid = true;
+                }
+                else
+                {
+                    ++g_visMemoSkipped;
+                    g_visMemoRecBuf.clear();
+                }
+            }
+        }
+
         // Pending work under `obj`: its own transform flag, the full-children
         // flag, or a non-empty mChildrenToUpdate set (Ogre propagates every
         // descendant's needUpdate up the parent chain into this set).
@@ -624,14 +828,18 @@ namespace BZROpenShim
                 const uint64_t nq = g_setNoopQuat;
                 const uint64_t ns = g_setNoopScale;
                 LogShimA(LogLevel::Info, kComponent,
-                         "[OGRE SHAVE] SceneNode::_update calls=%llu bounds=%llu clean-skips=%llu (%.1f%%) clean-with-objects=%llu root-updates=%llu s3-skips=%llu s3-dirty=%llu s3-epochs=%llu s3-roots=%d setnoop=%llu/%llu/%llu",
+                         "[OGRE SHAVE] SceneNode::_update calls=%llu bounds=%llu clean-skips=%llu (%.1f%%) clean-with-objects=%llu root-updates=%llu s3-skips=%llu s3-dirty=%llu s3-epochs=%llu s3-roots=%d setnoop=%llu/%llu/%llu vis-memo hits=%llu full=%llu objs=%llu skip=%llu",
                          static_cast<unsigned long long>(u), static_cast<unsigned long long>(u - s),
                          static_cast<unsigned long long>(s), u ? 100.0 * static_cast<double>(s) / static_cast<double>(u) : 0.0,
                          static_cast<unsigned long long>(b), static_cast<unsigned long long>(t),
                          static_cast<unsigned long long>(s3), static_cast<unsigned long long>(wet),
                          static_cast<unsigned long long>(epochs), g_s3RootCount,
                          static_cast<unsigned long long>(np), static_cast<unsigned long long>(nq),
-                         static_cast<unsigned long long>(ns));
+                         static_cast<unsigned long long>(ns),
+                         static_cast<unsigned long long>(g_visMemoHits),
+                         static_cast<unsigned long long>(g_visMemoFullWalks),
+                         static_cast<unsigned long long>(g_visMemoReplayed),
+                         static_cast<unsigned long long>(g_visMemoSkipped));
 
                 const uint64_t rc = g_renderSceneCalls;
                 if (rc > 0)
@@ -688,12 +896,13 @@ namespace BZROpenShim
             kPartProbe = 8,
             kPartS3Clean = 16,  // S3 that only skips while the root tree is clean
             kPartSetNoop = 32,  // S4: skip transform setters that write the stored value
+            kPartVisMemo = 64,  // S5: replay the visibility walk for repeat camera passes of a frame
         };
 
         int ShavePartsFromConfig()
         {
-            const int all = kPartS1 | kPartS2 | kPartS3 | kPartProbe | kPartSetNoop;
-            const int safe = kPartS1 | kPartS2 | kPartProbe;  // S3/S4 off
+            const int all = kPartS1 | kPartS2 | kPartS3 | kPartProbe | kPartSetNoop | kPartVisMemo;
+            const int safe = kPartS1 | kPartS2 | kPartProbe | kPartVisMemo;  // S3/S4 off
             wchar_t exe[MAX_PATH] = {};
             if (GetModuleFileNameW(nullptr, exe, MAX_PATH) == 0)
                 return safe;
@@ -713,14 +922,14 @@ namespace BZROpenShim
             // StubVisibleChildrenAdvance/StubBoundsChildrenHead themselves.
             // 's3clean-s2' keeps the old set for an A/B.
             if (_wcsicmp(value, L"s3clean") == 0)
-                return kPartS1 | kPartS3Clean | kPartProbe | kPartSetNoop;
+                return kPartS1 | kPartS3Clean | kPartProbe | kPartSetNoop | kPartVisMemo;
             // 1.1.0.217: 'no-s4' = the 1.1.0.216 set (S4 transform-setter no-op off) for an A/B.
             if (_wcsicmp(value, L"no-s4") == 0)
-                return kPartS1 | kPartS3Clean | kPartProbe;
+                return kPartS1 | kPartS3Clean | kPartProbe | kPartVisMemo;
             if (_wcsicmp(value, L"s3clean-s2") == 0)
-                return kPartS1 | kPartS2 | kPartS3Clean | kPartProbe | kPartSetNoop;
+                return kPartS1 | kPartS2 | kPartS3Clean | kPartProbe | kPartSetNoop | kPartVisMemo;
             if (_wcsicmp(value, L"no-s2") == 0)
-                return kPartS1 | kPartS3 | kPartProbe | kPartSetNoop;
+                return kPartS1 | kPartS3 | kPartProbe | kPartSetNoop | kPartVisMemo;
             // 1.1.0.222: 's3blind' = the blind once-per-frame gate WITH S4 and
             // without the S2 stubs (the same set as 'no-s2', readable name).
             // A/B for late game: live 1.1.0.220 stats show roots/frame 3.0 at
@@ -728,14 +937,18 @@ namespace BZROpenShim
             // still refuses ~2 repeat passes a frame because the tree is dirty
             // again (animation). The shell screens stay protected: the gate
             // stands down while ShellScreens::AnyLiveScreen() (1.1.0.220).
-            if (_wcsicmp(value, L"s3blind") == 0)
+            // 1.1.0.290: 'no-memo' = the s3blind set without the S5 visibility-walk
+            // memo, for an A/B.
+            if (_wcsicmp(value, L"no-memo") == 0)
                 return kPartS1 | kPartS3 | kPartProbe | kPartSetNoop;
+            if (_wcsicmp(value, L"s3blind") == 0)
+                return kPartS1 | kPartS3 | kPartProbe | kPartSetNoop | kPartVisMemo;
             if (_wcsicmp(value, L"full-s2") == 0)
-                return kPartS1 | kPartS2 | kPartS3 | kPartProbe | kPartSetNoop;
+                return kPartS1 | kPartS2 | kPartS3 | kPartProbe | kPartSetNoop | kPartVisMemo;
             if (_wcsicmp(value, L"no-s1") == 0)
-                return kPartS2 | kPartS3 | kPartProbe | kPartSetNoop;
+                return kPartS2 | kPartS3 | kPartProbe | kPartSetNoop | kPartVisMemo;
             if (_wcsicmp(value, L"no-probe") == 0)
-                return kPartS1 | kPartS2 | kPartS3 | kPartSetNoop;
+                return kPartS1 | kPartS2 | kPartS3 | kPartSetNoop | kPartVisMemo;
             return safe;
         }
 
@@ -814,6 +1027,22 @@ namespace BZROpenShim
             return mem;
         }
 
+        // S5 visibility memo: SceneNode::_findVisibleObjects prologue bytes
+        // (push ebp; mov ebp,esp; push ecx; push ebx; mov ebx,ecx).
+        bool VisMemoPrologueMatches(uint32_t addr)
+        {
+            static const uint8_t kPrologue[7] = { 0x55, 0x8B, 0xEC, 0x51, 0x53, 0x8B, 0xD9 };
+            __try
+            {
+                return std::memcmp(reinterpret_cast<const void*>(static_cast<uintptr_t>(addr)), kPrologue,
+                                   sizeof(kPrologue)) == 0;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return false;
+            }
+        }
+
         bool Install(HMODULE ogre)
         {
             uint32_t sceneNodeUpdate = 0, nodeUpdate = 0, updateBounds = 0;
@@ -862,7 +1091,7 @@ namespace BZROpenShim
 
             // S3 gate epoch source: Root::getSingleton() (export thunk -> real
             // function), mNextFrame read at Root+0xC4.
-            if (g_s3Enabled)
+            if (g_s3Enabled || (parts & kPartVisMemo))
                 g_rootGetSingleton = reinterpret_cast<FnRootGetSingleton>(
                     GetProcAddress(ogre, "?getSingleton@Root@Ogre@@SAAAV12@XZ"));
             if (g_s3Enabled && !g_rootGetSingleton)
@@ -981,6 +1210,40 @@ namespace BZROpenShim
                          posBody, posTramp ? "on" : "off", oriBody, oriTramp ? "on" : "off", scaleBody,
                          scaleTramp ? "on" : "off");
             }
+            // S5: visibility-walk memo (1.1.0.290). The recording rides the
+            // RenderQueue::processVisibleObject detour installed by
+            // ogre_entity_frustum_cull.cpp; g_OgreVisibleRecorderArmed turns true
+            // on that detour's first call, so an order without the detour simply
+            // never memoizes (full walk every pass, stock behaviour).
+            if ((parts & kPartVisMemo) && g_rootGetSingleton != nullptr)
+            {
+                g_visProcessVisibleObject = reinterpret_cast<FnRenderQueueProcessVisibleObject>(
+                    GetProcAddress(ogre, "?processVisibleObject@RenderQueue@Ogre@@QAEXPAVMovableObject@2@PAVCamera@2@_NPAUVisibleObjectsBoundsInfo@2@@Z"));
+                const bool prologueOk = VisMemoPrologueMatches(findVisible);
+                if (prologueOk && g_visProcessVisibleObject != nullptr)
+                {
+                    void* const tramp = AllocTrampoline(findVisible, 7, findVisible + 7);
+                    std::vector<uint8_t> payload = JmpPayload(findVisible,
+                        static_cast<uint32_t>(reinterpret_cast<uintptr_t>(&HookSceneNodeFindVisibleObjects)), 7);
+                    if (tramp != nullptr && WriteCode(findVisible, payload.data(), payload.size()))
+                    {
+                        g_findVisibleNext = reinterpret_cast<FnFindVisibleObjects>(tramp);
+                        g_visMemoEnabled = true;
+                        LogShimA(LogLevel::Info, kComponent, "[OGRE SHAVE] S5 visibility memo hooked at 0x%08X", findVisible);
+                    }
+                    else
+                    {
+                        if (tramp != nullptr)
+                            VirtualFree(tramp, 0, MEM_RELEASE);
+                        LogShimA(LogLevel::Warn, kComponent, "[OGRE SHAVE] S5 visibility memo could not patch 0x%08X; off", findVisible);
+                    }
+                }
+                else
+                {
+                    LogShimA(LogLevel::Warn, kComponent,
+                             "[OGRE SHAVE] S5 visibility memo prologue/export mismatch at 0x%08X; off", findVisible);
+                }
+            }
             if (!(parts & kPartProbe))
                 return true;
 
@@ -1002,6 +1265,11 @@ namespace BZROpenShim
             }
             return true;
         }
+    }
+
+    void NoteOgreSceneShaveVisibleObject(void* movableObject)
+    {
+        VisMemoRecord(movableObject);
     }
 
     void InstallOgreSceneShaveIfPossible()

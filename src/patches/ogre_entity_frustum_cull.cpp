@@ -175,6 +175,7 @@
 #include "net_optimizer.h"
 #include "pond_class_label.h"
 #include "animation_rate_lod.h"
+#include "ogre_scene_shave.h"
 #include "battle_render_pass_opt.h"
 #include "fog_distance_cull.h"
 #include <Windows.h>
@@ -206,6 +207,7 @@ namespace BZROpenShim
     namespace Hooks
     {
 bool g_EntityFrustumCullEnabled = false;
+bool g_OgreVisibleRecorderArmed = false;
 static bool g_EntityFrustumCullInstalled = false;
 static bool g_EntityFrustumCullStoodDown = false;
 bool g_FrustumCullCensusEnabled = false;
@@ -2495,6 +2497,10 @@ static void __fastcall ProcessVisibleObjectHook(
     bool onlyShadowCasters,
     void* visibleBounds)
 {
+    // S5 visibility-walk memo recorder (ogre_scene_shave.cpp): arms once this
+    // detour is live and collects the visible list during a recorded walk.
+    g_OgreVisibleRecorderArmed = true;
+    BZROpenShim::NoteOgreSceneShaveVisibleObject(movableObject);
     const bool frustumActive = g_EntityFrustumCullEnabled && !g_EntityFrustumCullStoodDown;
     if (!frustumActive && !g_FogDistanceCullEnabled && !g_AnimationRateLodActive &&
         !g_CulledBoneSyncActive && !g_SkipDebrisShadowsActive && !g_SkipNonEmissiveGlowActive &&
