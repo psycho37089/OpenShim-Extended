@@ -4608,7 +4608,15 @@ namespace BZROpenShim::Hooks
         // towers ... the AI should build around the other factories and
         // armories. i dont see enough building from them"): more towers, more
         // barracks, and both go out beside the outlying factories / armories.
-        constexpr int kExpandMaxTurrets = 36; // 1.1.0.285: 20 -> 36 (4 towers per outpost + base ring)
+        constexpr int kExpandMaxTurrets = 60; // 1.1.0.300: 36 -> 60 (base belt + outpost belts + corridor)
+        // 1.1.0.300 (user 2026-12-31: "also have AI build more gun towers. in its
+        // base"): a dedicated belt of gun towers around the Recycler, built
+        // before outpost / corridor towers; the census counts towers within
+        // kBaseBeltRadius of the Recycler against kBaseBeltTowers.
+        constexpr int kBaseBeltTowers = 16;
+        constexpr float kBaseBeltRadius = 130.0f;
+        constexpr float kBaseBeltRing = 84.0f;
+        constexpr float kBaseBeltRingAlt = 102.0f;
         constexpr int kExpandMaxBarracks = 4; // 1.1.0.285: 2 -> 4
         // 1.1.0.275: while enemies are known to be out, towers come first up to this many.
         constexpr int kExpandThreatTurretCap = 8;
@@ -4735,7 +4743,7 @@ namespace BZROpenShim::Hooks
                 if (scrap < kExpandMinScrap || scrapMax <= 0)
                     continue;
                 if (static_cast<long long>(scrap) * 100 < static_cast<long long>(scrapMax) * 40 &&
-                    scrap < 20)
+                    scrap < 10) // 1.1.0.300: was 20 - the constructor keeps building gun towers at low scrap
                     continue; // 1.1.0.207: the constructor keeps building from 40% of the cap down
                 ExpandTeamTrack& tr = g_ExpandTrack[team];
                 if (tr.lastOrderMs != 0 && now - tr.lastOrderMs < kExpandCooldownMs)
@@ -4745,6 +4753,9 @@ namespace BZROpenShim::Hooks
 
                 int factories = 0, armories = 0, silos = 0, barracks = 0, turrets = 0;
                 int powers = 0, comms = 0, supplies = 0, hangars = 0;
+                // 1.1.0.300: own gun tower positions, for the base belt count.
+                AiPlacementPolicy::Point towerPts[64] = {};
+                int towerPtCount = 0;
                 float bx = 0.0f, by = 0.0f, bz = 0.0f;
                 int bcount = 0;
                 char prefix = 0;
@@ -4856,7 +4867,12 @@ namespace BZROpenShim::Hooks
                     else if (std::strcmp(label, "barracks") == 0)
                         ++barracks;
                     else if (std::strcmp(label, "turret") == 0)
+                    {
                         ++turrets;
+                        float tx = 0.0f, ty = 0.0f, tz = 0.0f;
+                        if (towerPtCount < 64 && SafeReadObjectPosition(obj, tx, ty, tz))
+                            towerPts[towerPtCount++] = AiPlacementPolicy::Point{ tx, tz };
+                    }
                     else if (std::strcmp(label, "powerplant") == 0)
                         ++powers;
                     else if (std::strcmp(label, "commtower") == 0)
@@ -5149,10 +5165,23 @@ namespace BZROpenShim::Hooks
                         if (memEnts[e].isStructure || memEnts[e].sightings > 0)
                             ++freshThreats;
                 }
+                // 1.1.0.300: base belt of gun towers around the Recycler (user:
+                // "also have AI build more gun towers. in its base").
+                int baseTowerCount = 0;
+                if (haveRecycler)
+                {
+                    for (int t = 0; t < towerPtCount; ++t)
+                    {
+                        const float ddx = towerPts[t].x - recyX, ddz = towerPts[t].z - recyZ;
+                        if (ddx * ddx + ddz * ddz <= kBaseBeltRadius * kBaseBeltRadius)
+                            ++baseTowerCount;
+                    }
+                }
+                const bool baseBeltNeeded = haveRecycler && baseTowerCount < kBaseBeltTowers;
                 const bool defenceFirst = freshThreats > 0 && turrets < kExpandThreatTurretCap;
                 ExpandKind kinds[8];
                 int kindN = 0;
-                if (defenceFirst)
+                if (defenceFirst || baseBeltNeeded)
                     kinds[kindN++] = kKindTurret;
                 // 1.1.0.283 (live 2026-12-30, user: "contructor is not building
                 // more barracks or gun towers"): the list was a fixed order with
@@ -5523,6 +5552,25 @@ namespace BZROpenShim::Hooks
                     }
                     else if (wantTurret)
                     {
+                        // 1.1.0.300: the base belt first - gun towers on the ring
+                        // around the Recycler (16 bearings, alternating 84 / 102 m),
+                        // before outpost and corridor towers.
+                        if (haveRecycler && baseTowerCount < kBaseBeltTowers)
+                        {
+                            siteY = cy;
+                            for (int aa = 0; aa < 16 && !placed; ++aa)
+                            {
+                                const int slot = (aa + team * 3 + baseTowerCount) & 15;
+                                const float ang = (3.14159265f * 2.0f / 16.0f) * static_cast<float>(slot);
+                                const float rad = (slot & 1) ? kBaseBeltRing : kBaseBeltRingAlt;
+                                if (trySite(cx + rad * std::cos(ang), cz + rad * std::sin(ang)))
+                                {
+                                    placed = true;
+                                    siteTag = "basebelt";
+                                }
+                            }
+                            siteY = cy;
+                        }
                         // 1.1.0.279: a gun tower of its own for every outlying
                         // factory / armory comes before the corridor towers.
                         // 1.1.0.285: four rings x 12 bearings for the 4-tower belt.
