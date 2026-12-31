@@ -2791,6 +2791,12 @@ namespace BZROpenShim::Hooks
             ULONGLONG shimGoToMs; // last Go To issued by the shim itself (1.1.0.186)
             float shimGoToX;
             float shimGoToZ;
+            // 1.1.0.297: the destination the player gave this unit (a manual
+            // Go To, or the exact spot our terrain rescue resumed it to) so the
+            // manual-order rule holds after our own resume re-issues the order.
+            float playerDestX;
+            float playerDestZ;
+            ULONGLONG playerDestMs;
             int savedWhat;      // the targeted order an override pulled us off
             uint32_t savedWho;  // its target handle; 0 = nothing captured
             ULONGLONG savedSinceMs;
@@ -8508,7 +8514,19 @@ namespace BZROpenShim::Hooks
                     const bool shimOrder = track.shimGoToMs != 0 &&
                                            (now - track.shimGoToMs) <= kShimGoToFreshMs &&
                                            PPath::DistSq(dx, dz, track.shimGoToX, track.shimGoToZ) <= 25.0f;
-                    manualOrder = !shimOrder;
+                    // 1.1.0.297: a destination the player gave stays "manual"
+                    // even after our own detour resume re-issued it (the resume
+                    // marks it as a shim Go To), so the terrain-only rule below
+                    // holds for the whole trip.
+                    const bool playerDest = track.playerDestMs != 0 &&
+                                            PPath::DistSq(dx, dz, track.playerDestX, track.playerDestZ) <= 25.0f;
+                    manualOrder = !shimOrder || playerDest;
+                    if (manualOrder)
+                    {
+                        track.playerDestX = dx;
+                        track.playerDestZ = dz;
+                        track.playerDestMs = now;
+                    }
                     humanTeamUnit = true;
                 }
                 if (manualOrder && havePos && PPath::DistSq(px, pz, dx, dz) <= 30.0f * 30.0f)
@@ -8526,6 +8544,37 @@ namespace BZROpenShim::Hooks
                     continue; // practically on the spot
                 if (!EnsureSetCommandWhereBound())
                     continue;
+                if (manualOrder)
+                {
+                    // 1.1.0.297 (user 2026-12-31: "units are stopping and going
+                    // when i send them out. when they stop they stay there"):
+                    // the 1.1.0.294 AI-style rescue turned the player's move
+                    // orders into a waypoint-hop dance - each hop ends the Go To,
+                    // the unit stops, the resume re-issues it, it stalls again -
+                    // and the last hop could leave it parked where the engine
+                    // path ended. Manual orders go back to the engine's own
+                    // steering; only a terrain wall on the straight line (the
+                    // 1.1.0.295 probe) still gets a sideways waypoint.
+                    if (g_FnFloorQuery != nullptr && havePos &&
+                        g_PathTerrainCooldown.Ready(handle, now, kTerrainDetourCooldownMs))
+                    {
+                        float wx = 0.0f, wz = 0.0f, wallDist = 0.0f;
+                        if (TerrainWallWaypoint(obj, px, py, pz, dx, dz, track.detourSide, wx, wz, wallDist))
+                        {
+                            const float target[3] = { wx, py, wz };
+                            if (SafeSetCommandWhere(obj, kCmdGoToPosition, target, 1u))
+                            {
+                                g_PathTerrainCooldown.Note(handle, now);
+                                PathResumeSet(handle, dx, dz, now + PPath::kDetourResumeMs);
+                                if (InterlockedDecrement(&g_PathAwareLogBudget) >= 0)
+                                    Log(L"[RTS] terrain detour handle=0x%08X side=%d -> (%.0f, %.0f) (wall at %.0f m) then dest(%.0f, %.0f)\n",
+                                        handle, track.detourSide, static_cast<double>(wx), static_cast<double>(wz),
+                                        static_cast<double>(wallDist), static_cast<double>(dx), static_cast<double>(dz));
+                            }
+                        }
+                    }
+                    continue;
+                }
                 PathObstacles set;
                 BuildPathObstacles(obj, nullptr, set);
                 // The blocker: the nearest obstacle touching the unit.
