@@ -1572,6 +1572,72 @@ namespace BZROpenShim
             }
         }
 
+        // 1.1.0.298 (user 2026-12-31: "fix scavengers trying to go uphill when
+        // they physically cant. the hill is too steep ... they try to do a
+        // shortcut and just hit a wall"): the engine's path planner does not
+        // treat steep ground as blocked, so scrap behind a cliff scored like
+        // scrap on open ground. Probe the straight line with Terrain::FloorQuery
+        // every kScrapWallStepMeters (6 m, <= 40 samples); a step climbing or
+        // dropping more than kScrapWallStepRise adds kScrapWallPenalty, so
+        // the scavenger picks a reachable pile instead of a wall to drive into.
+        constexpr float kScrapWallStepMeters = 6.0f;
+        constexpr float kScrapWallStepRise = 3.3f; // ~29 degrees per step = wall
+        constexpr float kScrapWallMaxProbeMeters = 240.0f; // 40 samples max
+        constexpr float kScrapWallPenalty = 1.0e6f;
+        using FnScrapFloorQuery = void(__cdecl*)(int ignore, double x, double y, double z, float* floorY,
+                                                 void* normal, void* floorObject);
+        FnScrapFloorQuery g_FnScrapFloorQuery = nullptr;
+
+        bool ScrapFloorSample(float x, float z, float referenceY, float& outY)
+        {
+            if (g_FnScrapFloorQuery == nullptr)
+                return false;
+            float fy = 0.0f;
+            float normal[3] = { 0.0f, 0.0f, 0.0f };
+            void* floorObject = nullptr;
+            bool ok = false;
+            __try
+            {
+                g_FnScrapFloorQuery(0, static_cast<double>(x), static_cast<double>(referenceY),
+                                    static_cast<double>(z), &fy, normal, &floorObject);
+                ok = true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                ok = false;
+            }
+            outY = fy;
+            return ok;
+        }
+
+        bool ScrapTerrainWallOnLine(float ux, float uz, float uy, float tx, float tz)
+        {
+            if (g_FnScrapFloorQuery == nullptr)
+                g_FnScrapFloorQuery = reinterpret_cast<FnScrapFloorQuery>(
+                    HookEngine::ResolveNamedAddress("Terrain::FloorQuery"));
+            if (g_FnScrapFloorQuery == nullptr)
+                return false;
+            const float vx = tx - ux, vz = tz - uz;
+            const float len = std::sqrt(vx * vx + vz * vz);
+            if (!(len > 1.0f))
+                return false;
+            const float maxD = len < kScrapWallMaxProbeMeters ? len : kScrapWallMaxProbeMeters;
+            float prevY = 0.0f;
+            if (!ScrapFloorSample(ux, uz, uy + 30.0f, prevY))
+                return false;
+            for (float d = kScrapWallStepMeters; d <= maxD + 0.01f; d += kScrapWallStepMeters)
+            {
+                const float t = d < len ? d / len : 1.0f;
+                float y = 0.0f;
+                if (!ScrapFloorSample(ux + vx * t, uz + vz * t, prevY + 30.0f, y))
+                    return false;
+                if (std::fabs(y - prevY) > kScrapWallStepRise)
+                    return true;
+                prevY = y;
+            }
+            return false;
+        }
+
         static __declspec(noinline) float __cdecl ScoreScrapCandidateFromCallsite(
             const uint8_t* callerFrame,
             const uint8_t* originalStack)
@@ -1620,6 +1686,12 @@ namespace BZROpenShim
             if (!IsSinglePlayerSession())
                 return threatModified ? threatAdjustedScore : straightSquared;
 
+            // 1.1.0.298: steep-ground penalty (see ScrapTerrainWallOnLine).
+            float terrainPenalty = 0.0f;
+            if (ScrapTerrainWallOnLine(scavengerPosition.x, scavengerPosition.z, scavengerPosition.y,
+                                       candidatePosition.x, candidatePosition.z))
+                terrainPenalty = kScrapWallPenalty;
+
             AiTuningConfig tuning = {};
             const bool hasTuning =
                 g_AiOdfGameplayTuningActive && TryGetAiTuningForObject(craft, tuning);
@@ -1628,7 +1700,7 @@ namespace BZROpenShim
                 pathingEnabled = tuning.scrapPathingAI;
             if (!pathingEnabled)
             {
-                return threatModified ? threatAdjustedScore : straightSquared;
+                return (threatModified ? threatAdjustedScore : straightSquared) + terrainPenalty;
             }
 
             const float straightDistance = std::sqrt((std::max)(straightSquared, 0.0f));
@@ -1683,7 +1755,7 @@ namespace BZROpenShim
                 !g_BzrFn_AiPathGetLength ||
                 !g_BzrFn_AiPathDelete)
             {
-                return straightSquared;
+                return straightSquared + terrainPenalty;
             }
 
             // One path plan per candidate per rescore was 24-100 ms on
@@ -1784,7 +1856,7 @@ namespace BZROpenShim
             {
                 TraceScrapPathScore("probe-fallback", craft, candidateObject,
                                     straightDistance, 0.0f, straightSquared);
-                return straightSquared;
+                return straightSquared + terrainPenalty;
             }
 
             if (badPath || !std::isfinite(pathLength))
@@ -1800,7 +1872,8 @@ namespace BZROpenShim
                         { now + cooldown, candidatePosition.x, candidatePosition.z };
                 }
 
-                const float failedScore = failPenalty + straightDistance * straightWeight;
+                const float failedScore =
+                    failPenalty + straightDistance * straightWeight + terrainPenalty;
                 const float safeFailedScore = std::isfinite(failedScore)
                     ? (std::min)(failedScore, kScrapRejectedScore)
                     : kScrapRejectedScore;
@@ -1809,7 +1882,8 @@ namespace BZROpenShim
                 return safeFailedScore;
             }
 
-            float score = pathLength * pathWeight + straightDistance * straightWeight;
+            float score =
+                pathLength * pathWeight + straightDistance * straightWeight + terrainPenalty;
             if (threatModified)
                 score += 500.0f;
             bool incumbentBonusApplied = false;
