@@ -8408,11 +8408,29 @@ namespace BZROpenShim::Hooks
                     float px = 0.0f, py = 0.0f, pz = 0.0f;
                     if (SafeReadObjectPosition(obj, px, py, pz) && EnsureSetCommandWhereBound())
                     {
-                        PathObstacles set;
-                        BuildPathObstacles(obj, nullptr, set);
+                        // 1.1.0.296 (user 2026-12-31: "units are not getting
+                        // placed where i order them. they only go half way"):
+                        // the player's own team keeps the exact destination it
+                        // was given. ChooseOrderTarget's clear-slot rule (a
+                        // 24 m ring: kCraftClearance 12 + kMinClearance 6 +
+                        // radius 6) moved a spot tucked beside gun towers and
+                        // turrets 24 m away, so the resumed Go To ended where
+                        // the player had not ordered it.
+                        int resTeam = 0, resHuman = 0;
+                        const bool resHumanTeam =
+                            user &&
+                            ReadInt(reinterpret_cast<uintptr_t>(user) + kObjectTeamOffset, resHuman) &&
+                            resHuman != 0 &&
+                            ReadInt(reinterpret_cast<uintptr_t>(obj) + kObjectTeamOffset, resTeam) &&
+                            resTeam == resHuman;
                         float rx = e.x, rz = e.z;
                         bool adjusted = false;
-                        ChooseOrderTarget(obj, px, pz, e.x, e.z, 6.0f, set, rx, rz, adjusted);
+                        if (!resHumanTeam)
+                        {
+                            PathObstacles set;
+                            BuildPathObstacles(obj, nullptr, set);
+                            ChooseOrderTarget(obj, px, pz, e.x, e.z, 6.0f, set, rx, rz, adjusted);
+                        }
                         const float target[3] = { rx, py, rz };
                         issued = SafeSetCommandWhere(obj, kCmdGoToPosition, target, 1u);
                     }
@@ -8481,6 +8499,7 @@ namespace BZROpenShim::Hooks
                 // ridge would push the wall forever.
                 int moverTeam = 0, humanTeam = 0;
                 bool manualOrder = false;
+                bool humanTeamUnit = false;
                 if (user && ReadInt(reinterpret_cast<uintptr_t>(user) + kObjectTeamOffset, humanTeam) &&
                     humanTeam != 0 &&
                     ReadInt(reinterpret_cast<uintptr_t>(obj) + kObjectTeamOffset, moverTeam) &&
@@ -8490,6 +8509,7 @@ namespace BZROpenShim::Hooks
                                            (now - track.shimGoToMs) <= kShimGoToFreshMs &&
                                            PPath::DistSq(dx, dz, track.shimGoToX, track.shimGoToZ) <= 25.0f;
                     manualOrder = !shimOrder;
+                    humanTeamUnit = true;
                 }
                 if (manualOrder && havePos && PPath::DistSq(px, pz, dx, dz) <= 30.0f * 30.0f)
                     continue; // close to its spot: not a wall-stuck mover
@@ -8573,9 +8593,12 @@ namespace BZROpenShim::Hooks
                     // the same destination so the engine re-plans it.
                     if (g_PathReplanCooldown.Ready(handle, now, kPathReplanCooldownMs))
                     {
+                        // 1.1.0.296: the player's own team re-plans to the exact
+                        // destination it was given (no clear-slot shift).
                         float rx = dx, rz = dz;
                         bool adjusted = false;
-                        ChooseOrderTarget(obj, px, pz, dx, dz, 6.0f, set, rx, rz, adjusted);
+                        if (!humanTeamUnit)
+                            ChooseOrderTarget(obj, px, pz, dx, dz, 6.0f, set, rx, rz, adjusted);
                         const float target[3] = { rx, py, rz };
                         if (SafeSetCommandWhere(obj, kCmdGoToPosition, target, 1u))
                         {
