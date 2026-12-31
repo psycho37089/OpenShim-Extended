@@ -5713,8 +5713,8 @@ namespace BZROpenShim::Hooks
             bool hasHostileTarget;      // 1.1.0.282: any hostile building/craft exists for this team
         };
         RichUnitTrack g_RichUnitTrack[16];
-        constexpr ULONGLONG kRichUnitOrderMs = 2000; // 1.1.0.280: was 6000 (ramp up production)
-        constexpr int kRichProduceBatch = 3;         // 1.1.0.280: idle factories served per pass (was 1)
+        constexpr ULONGLONG kRichUnitOrderMs = 1000; // 1.1.0.299 (user 2026-12-31: "can you increase the units AI produces"): was 2000
+        constexpr int kRichProduceBatch = 6;         // 1.1.0.299: was 3 (all factories a pass)
         constexpr ULONGLONG kRichUnitFailMs = 20000;
         constexpr ULONGLONG kRichSortieMs = 12000;
         constexpr ULONGLONG kRichSortieReactiveMs = 10000; // enemy craft seen out: answer fast
@@ -5748,7 +5748,7 @@ namespace BZROpenShim::Hooks
         // structures than the map's geysers can hold (the Recycler counts as
         // one of them).
         constexpr int kRichMaxArmories = 3;
-        constexpr ULONGLONG kRichRecyclerOrderMs = 5000; // 1.1.0.280: was 10000
+        constexpr ULONGLONG kRichRecyclerOrderMs = 2500; // 1.1.0.299: was 5000
         constexpr ULONGLONG kRichProcDeployMs = 8000;
         bool g_RichUnitsOff = false;
         bool g_RichUnitsOffRead = false;
@@ -6405,7 +6405,7 @@ namespace BZROpenShim::Hooks
                 // a quarter of the cap (was 40%) / 12 scrap (was 20).
                 const bool canProduce =
                     (scrapMax > 0 && static_cast<long long>(scrap) * 100 >= static_cast<long long>(scrapMax) * 25) ||
-                    scrap >= 12;
+                    scrap >= 4; // 1.1.0.299: was 12 - spend down to a light tank again (AI hoarded a 12-20 scrap buffer)
                 RichUnitTrack& tr = g_RichUnitTrack[team];
 
                 void* factories[kRichMaxFactories] = {};
