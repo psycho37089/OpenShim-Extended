@@ -225,6 +225,12 @@ local FULL_CONFIG = {
     requireConstructorFirst = true, -- as the CR missions: a Constructor before units
     enableParatroopers = true,
     paratrooperChance = 20,
+    -- 1.1.0.312: DiffUtils sets paratrooperInterval = 0 on Easy/Very Easy
+    -- (paratroopers off there) and aiCore reads Lua 0 as truthy, so with the
+    -- chance turned on above it dropped 3-8 soldiers EVERY FRAME (785 sssold
+    -- in 30 s, 2026-12-31). Always give the drop a real interval.
+    paratrooperInterval = 600,
+    paratrooperFirstDelay = 300,
     enableWreckers = true,
     dynamicDefense = true,          -- towers/power where attacks reach the base
     forwardOutposts = true,         -- fortified point toward the enemy base

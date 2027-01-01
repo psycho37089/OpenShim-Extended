@@ -9863,7 +9863,10 @@ namespace BZROpenShim::Hooks
         g_HuntBuildingsEnabled = ReadBoolOption("RtsHuntBuildings", true);
         // 1.1.0.193 (user): AI expansion build orders for aiCore (full mode)
         // teams - rides the AI commander switch ([Gameplay] AiCommander).
-        g_AiExpandEnabled = ReadBoolOption("AiCommander", false);
+        // 1.1.0.312: same absent-key default as the commander itself (on,
+        // 1.1.0.311): a clean install had no AiCommander key and this read
+        // kept expansion/sortie/wave gated off while [AICOMM] logged on.
+        g_AiExpandEnabled = ReadBoolOption("AiCommander", true);
         std::string hold;
         g_HoldMode = Policy::kHoldOff;
         if (TryGetUserConfigString("Gameplay", "RtsHold", hold) && !hold.empty())
