@@ -6507,6 +6507,43 @@ namespace BZROpenShim::Hooks
                 float bx = 0.0f, by = 0.0f, bz = 0.0f;
                 int bcount = 0;
                 char prefix = 0;
+                // 1.1.0.316 (user: "compare the units ... the AI should have
+                // something similar. but dynamic should have double. and advanced
+                // should have whatever it has but more"): the human player's own
+                // army is the unit recipe. Count the player's units and this
+                // team's own units by stem (the kRichUnitStems suffixes); the
+                // factory picker below aims at 2 x the player's count per type:
+                // Dynamic (units) stops at the double, Advanced (full) reaches
+                // it first and then keeps its mixed rotation going.
+                int ownStem[kRichUnitStemCount] = {};
+                int playerStem[kRichUnitStemCount] = {};
+                int stemCanon[kRichUnitStemCount];
+                for (int s = 0; s < kRichUnitStemCount; ++s)
+                {
+                    stemCanon[s] = s;
+                    for (int q = 0; q < s; ++q)
+                        if (std::strcmp(kRichUnitStems[q], kRichUnitStems[s]) == 0)
+                        {
+                            stemCanon[s] = q;
+                            break;
+                        }
+                }
+                const auto StemIndexOf = [&stemCanon](const char* name) -> int {
+                    for (int s = 0; s < kRichUnitStemCount; ++s)
+                    {
+                        if (stemCanon[s] != s)
+                            continue;
+                        if (std::strstr(name, kRichUnitStems[s]) != nullptr)
+                            return s;
+                    }
+                    return -1;
+                };
+                int playerTeamId = -1;
+                {
+                    void* const playerObj = UserObject();
+                    if (playerObj != nullptr)
+                        ReadInt(reinterpret_cast<uintptr_t>(playerObj) + kGameObjectActualTeamOffset, playerTeamId);
+                }
                 for (size_t i = 0; i < n; ++i)
                 {
                     void* const obj = g_ObjectScratch[i];
@@ -6517,6 +6554,20 @@ namespace BZROpenShim::Hooks
                         continue;
                     char label[24] = {};
                     const bool labelled = TryGetCraftClassLabel(obj, label, sizeof(label)) && label[0] != '\0';
+                    {
+                        const int stemIdx = StemIndexOf(odf);
+                        if (stemIdx >= 0)
+                        {
+                            int stemTeam = -1;
+                            if (ReadInt(reinterpret_cast<uintptr_t>(obj) + kGameObjectActualTeamOffset, stemTeam))
+                            {
+                                if (stemTeam == team)
+                                    ++ownStem[stemIdx];
+                                else if (playerTeamId >= 0 && stemTeam == playerTeamId)
+                                    ++playerStem[stemIdx];
+                            }
+                        }
+                    }
                     // 1.1.0.255: geysers and standing structures of EVERY team -
                     // the Recycler's free-geyser gate and a geyser's occupancy.
                     if (labelled && std::strcmp(label, "geyser") == 0)
@@ -6787,23 +6838,45 @@ namespace BZROpenShim::Hooks
                         }
                         if (idleFactory == nullptr)
                             break;
+                        // 1.1.0.316 (see the recipe note above the census):
+                        // pass 0 = a stem still under its 2 x player target
+                        // (canonical index - the list repeats some stems); only
+                        // an Advanced (full) team falls through to the old mixed
+                        // rotation (pass 1) once every target is met - Dynamic
+                        // (units) stops at the double.
+                        const bool advancedTeam = Hooks::SkirmishTeamUsesAiCore(team);
                         void* cls = nullptr;
                         char odf[16] = {};
-                        for (int k = 0; k < kRichUnitStemCount && cls == nullptr; ++k)
+                        for (int pass = 0; pass < 2 && cls == nullptr; ++pass)
                         {
-                            const int idx = (tr.nextPick + k) % kRichUnitStemCount;
-                            odf[0] = prefix;
-                            strncpy_s(odf + 1, sizeof(odf) - 1, kRichUnitStems[idx], _TRUNCATE);
-                            __try
+                            if (pass == 1 && !advancedTeam)
+                                break;
+                            for (int k = 0; k < kRichUnitStemCount && cls == nullptr; ++k)
                             {
-                                cls = findClass(odf);
-                            }
-                            __except (EXCEPTION_EXECUTE_HANDLER)
-                            {
-                                cls = nullptr;
-                            }
-                            if (cls != nullptr)
+                                const int idx = (tr.nextPick + k) % kRichUnitStemCount;
+                                const int canon = stemCanon[idx];
+                                char cand[16] = {};
+                                cand[0] = prefix;
+                                strncpy_s(cand + 1, sizeof(cand) - 1, kRichUnitStems[idx], _TRUNCATE);
+                                void* candCls = nullptr;
+                                __try
+                                {
+                                    candCls = findClass(cand);
+                                }
+                                __except (EXCEPTION_EXECUTE_HANDLER)
+                                {
+                                    candCls = nullptr;
+                                }
+                                if (candCls == nullptr)
+                                    continue;
+                                const int wantCount = playerStem[canon] * 2;
+                                const bool take = (pass == 0) ? (ownStem[canon] < wantCount) : true;
+                                if (!take)
+                                    continue;
+                                cls = candCls;
+                                strncpy_s(odf, sizeof(odf), cand, _TRUNCATE);
                                 tr.nextPick = (idx + 1) % kRichUnitStemCount;
+                            }
                         }
                         if (cls == nullptr || g_BzrFn_ProducerSetActiveMode == nullptr)
                             break;

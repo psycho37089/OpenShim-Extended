@@ -65,3 +65,37 @@ starts at a per-kind ring instead of always at 36 m:
 Outpost-first rules stay: a new barracks beside an outlying factory/armory
 (26/40/56 m), a gun-tower belt around every outpost (4 towers, 18-54 m rings),
 factory/armory placed on free geysers via the Recycler.
+
+
+## Unit recipe (1.1.0.316) - the player's own army is the baseline
+
+Live census taken in the same match (pid 31796, ~45 min in; `units_compare.py`,
+same probe as the buildings):
+
+| Unit | Player (team 1) | AI (team 2) |
+|---|---|---|
+| Turret tank (`avturr` / `svturr`) | 19 | 9 |
+| Howitzer (`avartl` / `svartl`) | 13 | 0 |
+| Tank (`avtank` / `svtank`) | 1 | 1 |
+| Light tank (`svltnk`) | - | 4 |
+| Scout (`svfigh`) | - | 1 |
+| Walker (`svwalk`) | - | 2 |
+| APC (`svapc`) | - | 6 |
+| Scavenger | 4 | 3 |
+| Constructor | 2 | 1 |
+| Gun towers (`abtowe`) | 20 | 0 |
+| Combat units total | 33 (19 + 13 + 1) | 23 |
+
+Rule implemented in `src/patches/rts_commands.cpp` (`ScanAiRichUnits`, the
+factory production pick):
+
+- Every pass counts the human player's units and each AI team's own units by
+  stem (`vturr`, `vartl`, `vtank`, `vwalk`, `vltnk`, `vrckt`, `vfigh`, `vapc`).
+- **Dynamic (units)**: the picker only chooses a stem whose own count is below
+  **2 x the player's count** for that stem, and stops ordering when every stem
+  is at its target - the AI army is double yours, in your mix.
+- **Advanced (full)**: the same 2 x targets are served first, then the picker
+  falls back to the previous mixed rotation (all stems, round-robin), so
+  Advanced keeps everything it had and more.
+- A missing class or a stem the player does not field simply stays at target 0
+  (Dynamic) / is served by the Advanced rotation.
