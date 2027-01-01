@@ -341,6 +341,43 @@ local function FindNewAiTeams()
     return found
 end
 
+-- 1.1.0.314 (user 2026-01-01): the difficulty row is a COST dial only. AI
+-- strategy (unit caps, scavenger counts, paratroopers, wreckers, zeal,
+-- tactical/strategic profiles, chance and upgrade timers) belongs to the AI
+-- MODE (Dynamic / Advanced), never to the difficulty. DiffUtils'
+-- ApplyAiCoreDifficulty writes all of it per difficulty, so right after it
+-- this re-applies the neutral (Medium) profile, leaving the difficulty only
+-- the cost/economy fields (resourceBoost + the boost's level scaling).
+local NEUTRAL_STRATEGY_KEYS = {
+    "pilotZeal", "thumperChance", "fieldChance", "doubleWeaponChance", "howitzerChance",
+    "upgradeInterval", "wreckerInterval", "pilotTopoff", "sniperTimeout", "flankFormationRushChance",
+    "scavengerCount", "minScavengers",
+    "tacticalRecomputeInterval", "tacticalThreatPriority", "tacticalDistancePriority",
+    "tacticalDefendBuildingsPriority", "tacticalAttackEnemyBasePriority", "tacticalPersistencePriority",
+    "tacticalScriptedPriority", "tacticalMinMatchingForceRatio", "tacticalMaxMatchingForceRatio",
+    "tacticalBuildingDefenseForceMin", "tacticalBuildingDefenseForceMax", "tacticalThreatRadius",
+    "tacticalGoalRadius", "tacticalMinSquadUnits", "tacticalMaxSquadUnits", "tacticalDefenseBias",
+    "tacticalRelaxationCycles", "tacticalRelaxationStep", "tacticalRelaxationCoefficient",
+    "strategicFsmInterval", "strategicPressureThreshold", "strategicSiegeTime",
+    "strategicRecoverScrapRatio", "strategicAttackRatio", "strategicRecoverRatio",
+    "buildAccountBias", "buildAccountSpendDecay", "buildAccountSpendScale",
+    "scrapHotspotInterval", "scrapHotspotMinValue", "scrapHotspotBattleWeight", "scrapHotspotSiloValue",
+    "scrapHotspotSiloDropoffDistance", "scrapDenyRadius", "scrapHotspotExtraScavengerValue",
+    "scrapHotspotExtraScavengerStep", "scrapHotspotMaxExtraScavengers",
+    "unitCaps", "slotCaps", "buildingCaps",
+    "enableWreckers", "enableParatroopers", "paratrooperChance", "paratrooperInterval",
+    "sniperTraining", "sniperStealth",
+}
+
+local function ApplyNeutralStrategy(t)
+    if not (DiffUtils and DiffUtils.Get) then return end
+    local base = DiffUtils.Get(2) -- Medium: the neutral strategy profile
+    if type(base) ~= "table" then return end
+    for _, key in ipairs(NEUTRAL_STRATEGY_KEYS) do
+        if base[key] ~= nil then t:SetConfig(key, base[key]) end
+    end
+end
+
 local function Activate(team, faction, odf)
     local mode = (S.modes and S.modes[team]) or CRSkirmish.Mode
     if mode == "aip" then
@@ -354,30 +391,16 @@ local function Activate(team, faction, odf)
     if level ~= nil and DiffUtils and DiffUtils.ApplyAiCoreDifficulty then
         DiffUtils.ApplyAiCoreDifficulty(t, "enemy", team, level)
     end
+    ApplyNeutralStrategy(t)
+    -- The difficulty's only remaining dial: the resource boost level (its
+    -- amount/interval scale with the enemy/timer multipliers); nil = game.
+    t.resourceBoostLevel = level
     local entry = { faction = faction, odf = odf, perimeterPending = false, mode = mode }
     if mode == "full" then
         t:SetStrategy(FULL_STRATEGY)
         for key, value in pairs(FULL_CONFIG) do t:SetConfig(key, value) end
-        -- 1.1.0.313: DiffUtils clamps Easy/Very Easy to a token army (tank 2,
-        -- lighttank 1, scout 1, rockettank 1, walker 0, apc 0, howitzer 0,
-        -- scavenger 2, turret 2, tower 2) with no resource boost; the skirmish
-        -- AI then sits on ~6 buildings with scrap 0-5 and never expands. Keep
-        -- the Easy combat multipliers but give the brain a working floor.
-        local caps = t.Config and t.Config.unitCaps
-        if type(caps) == "table" then
-            local floorCaps = {
-                scout = 2, lighttank = 2, tank = 4, rockettank = 2, walker = 1, heavy = 1,
-                howitzer = 1, siege = 1, bomber = 1, apc = 1, missile = 2, scavenger = 4,
-                tug = 1, turret = 4, tower = 4, minelayer = 1,
-            }
-            for key, value in pairs(floorCaps) do
-                if type(caps[key]) == "number" and caps[key] < value then caps[key] = value end
-            end
-        end
-        if (t.Config.scavengerCount or 0) < 4 then t:SetConfig("scavengerCount", 4) end
-        t:SetConfig("resourceBoost", true)
         -- Economy first, as the native AIPs do: turrets and scouts wait for the
-        -- difficulty's scavenger count (DiffUtils: 2..6).
+        -- neutral strategy profile (Medium) set by ApplyNeutralStrategy.
         t:SetConfig("minScavengers", (t.Config and t.Config.scavengerCount) or 4)
         -- Power and towers face the enemy base; planned once the Recycler is down.
         entry.perimeterPending = true
