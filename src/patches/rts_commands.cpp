@@ -4608,16 +4608,27 @@ namespace BZROpenShim::Hooks
         // towers ... the AI should build around the other factories and
         // armories. i dont see enough building from them"): more towers, more
         // barracks, and both go out beside the outlying factories / armories.
-        constexpr int kExpandMaxTurrets = 60; // 1.1.0.300: 36 -> 60 (base belt + outpost belts + corridor)
+        // 1.1.0.315 (user: "make the base building similar to mine"): the
+        // player's own NSDF base at ~36 min (live probe of team 1): 4 factories
+        // on geysers (74/160/233/269 m), 1 armory on a geyser (226 m),
+        // 4 power plants (215-355 m), 5 barracks in a row (375-394 m),
+        // 1 comm tower (179 m), repair depot 142 m, supply depot 140 m,
+        // 18 gun towers (109-463 m). The AI builds the same recipe in
+        // Dynamic and Advanced: tower cap 18 (was 60), base belt 10 (was 16),
+        // barracks 5 (was 4), powers 4 (was 1), silos 2 (was 6); factories 4
+        // (was 6) and armory 1 (was 3) live in the rich-unit block below.
+        constexpr int kExpandMaxTurrets = 18;
         // 1.1.0.300 (user 2026-12-31: "also have AI build more gun towers. in its
         // base"): a dedicated belt of gun towers around the Recycler, built
         // before outpost / corridor towers; the census counts towers within
         // kBaseBeltRadius of the Recycler against kBaseBeltTowers.
-        constexpr int kBaseBeltTowers = 16;
+        constexpr int kBaseBeltTowers = 10; // 1.1.0.315: 16 -> 10 (the 18-tower cap leaves room for outpost belts)
         constexpr float kBaseBeltRadius = 130.0f;
         constexpr float kBaseBeltRing = 84.0f;
         constexpr float kBaseBeltRingAlt = 102.0f;
-        constexpr int kExpandMaxBarracks = 4; // 1.1.0.285: 2 -> 4
+        constexpr int kExpandMaxBarracks = 5; // 1.1.0.315: 4 -> 5 (player base: 5 barracks in a row)
+        constexpr int kExpandMaxPowers = 4;   // 1.1.0.315: player base: 4 power plants
+        constexpr int kExpandMaxSilos = 2;    // 1.1.0.315: was 6
         // 1.1.0.275: while enemies are known to be out, towers come first up to this many.
         constexpr int kExpandThreatTurretCap = 8;
         // 1.1.0.279 (user 2026-12-28: "the other factories dont have defenses or
@@ -5193,7 +5204,7 @@ namespace BZROpenShim::Hooks
                 // silos, barracks and gun towers all get their turn.
                 ExpandKind want[8];
                 int wantN = 0;
-                if (silos < 6)
+                if (silos < kExpandMaxSilos)
                     want[wantN++] = kKindSilo;
                 // 1.1.0.268: live 1.1.0.266 had 6 barracks crowded around the
                 // Recycler (all scrap went there instead of units); 2 was room
@@ -5203,7 +5214,7 @@ namespace BZROpenShim::Hooks
                     want[wantN++] = kKindBarracks;
                 if (turrets < kExpandMaxTurrets)
                     want[wantN++] = kKindTurret;
-                if (powers < 1)
+                if (powers < kExpandMaxPowers)
                     want[wantN++] = kKindPower;
                 if (comms < 1)
                     want[wantN++] = kKindComm;
@@ -5629,7 +5640,20 @@ namespace BZROpenShim::Hooks
                     // now falls back to the OUTER rings only (152..350 m from
                     // the Recycler, kRingR index 7+). No pile data at all ->
                     // every ring as before.
-                    const int ringStart = (wantSilo && candCount > 0) ? 7 : 0;
+                    // 1.1.0.315: per-kind starting ring, matching how the player
+                    // lays a base out (live probe): powers 215-355 m, comm 179 m,
+                    // supply 140 m / hangar 142 m, barracks row ~380 m.
+                    int ringStart = 0;
+                    if (wantSilo && candCount > 0)
+                        ringStart = 7;
+                    else if (kind == kKindPower)
+                        ringStart = 10; // 230..350 m
+                    else if (kind == kKindComm)
+                        ringStart = 8; // 175..350 m
+                    else if (kind == kKindSupply || kind == kKindHangar)
+                        ringStart = 5; // 116..350 m
+                    else if (kind == kKindBarracks)
+                        ringStart = 11; // 265..350 m when no outpost site exists
                     for (int r = ringStart; r < 14 && !placed; ++r)
                     {
                         for (int a = 0; a < 16 && !placed; ++a)
@@ -5786,7 +5810,7 @@ namespace BZROpenShim::Hooks
         // the map's free geysers further and further out; the geyser ceiling
         // below still bounds the producers by the geyser count. Dynamic /
         // Basic teams do not come through this code at all.
-        constexpr int kRichMaxFactories = 6;
+        constexpr int kRichMaxFactories = 4; // 1.1.0.315: 6 -> 4 (player base: 4 factories)
         constexpr int kRichMaxUnits = 160;
         // 1.1.0.255: the Recycler builds the Factory and Armory (avrecy.odf
         // buildItem6/7); the constructor no longer does.
@@ -5795,7 +5819,7 @@ namespace BZROpenShim::Hooks
         // grows to 3 factories and 1 armory at most, and never more producer
         // structures than the map's geysers can hold (the Recycler counts as
         // one of them).
-        constexpr int kRichMaxArmories = 3;
+        constexpr int kRichMaxArmories = 1; // 1.1.0.315: 3 -> 1 (player base: 1 armory)
         constexpr ULONGLONG kRichRecyclerOrderMs = 2500; // 1.1.0.299: was 5000
         constexpr ULONGLONG kRichProcDeployMs = 8000;
         bool g_RichUnitsOff = false;
