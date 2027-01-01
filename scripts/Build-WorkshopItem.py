@@ -175,14 +175,17 @@ The OpenShim engine patch suite (build 1.1.0.308, upstream v1.0.0.90 base); ever
 
 [b]Lag in big battles?[/b] The one real win: turn [b]GLOW[/b] off (Options → Graphics) — it redraws the whole scene 4 extra times per frame, the biggest cost at 1,000+ units. [b]SkipNonEmissiveGlow=1[/b] in openshim.ini is lighter.
 
-[b]New in 1.1.0.281[/b]
+[b]New in 1.1.0.308[/b]
 [list]
-[*][b]Crash fix[/b] — a destroyed unit left in an AI team list crashed the engine's hunt spot pick right after a Day Wrecker exploded; dead entries are cleared first.
-[*][b]Turrets hold their post[/b] — deployed turret tanks are no longer packed up by the AI's 8-second Deploy toggle, and a packed turret goes back to its post.
-[*][b]Outpost defence[/b] — every AI factory or armory out at a geyser gets two gun towers and a turret garrison on a ring around it.
-[*][b]AI attacks in stages[/b] — defence priority first, then waves of 6+ units at one target, then a 140 m defensive line at the base and outposts.
-[*][b]Faster AI production[/b] — every idle factory orders (3 per beat, every 2 s), the recycler expands at 25% scrap, and silos sit at the scrap piles.
-[*][b]Includes 1.1.0.274–1.1.0.281[/b] — silo placement fixes, wave attacks, defensive line, turret garrisons, outpost gun towers, faster production, crash fix.
+[*][b]Units stop hitting walls[/b] — a move order over a steep slope is routed around it, and units end exactly where you clicked.
+[*][b]Scavengers skip scrap behind walls[/b] — a pile behind a climb is no longer scored.
+[*][b]AI builds up its base[/b] — a gun-tower belt around the recycler, towers and barracks at outposts, faster factory orders, rotating constructor builds.
+[*][b]APCs and walkers hunt like tanks[/b] — reachable targets, roaming spots between them.
+[*][b]Your units obey only you[/b] — no auto-hunt, no attack on a friendly, no stale attack after a resupply.
+[*][b]Pods collect from 60 m[/b] — repair/ammo pods from twice as far.
+[*][b]Smoother big battles[/b] — faster culling; the glow/fog/shadow cuts default on.
+[*][b]Shift+F1[/b] — shows the vehicle HUD while you are on foot as the pilot.
+[*][b]Includes 1.1.0.274–1.1.0.307[/b] — crash fix, turrets hold their post, outpost towers, staged AI attacks, faster AI production, silos at scrap piles, howitzer reach, CPU Affinity, Vulkan DXVK fix.
 [/list]
 
 [b]New in 1.1.0.273[/b]
