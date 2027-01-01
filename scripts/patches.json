@@ -6231,6 +6231,24 @@
       "identity": "Released GOG 2.2.301 HUD pass 0x00617600: cmp dword [0x008EAAB0],0; je over the call to 0x004B6F10, which draws the HUD element list (each element's vtable slot 6: ScrapGauge, CockpitRadar, MapRadar, ControlPanel...). Read-only guard proving HudDisplayInterfaceFlag's address in this build."
     },
     {
+      "name": "HudElementListDispatchCall",
+      "address": "0x004B6F19",
+      "expected": "E8 92 FE FF FF 83 C4 04 5D C3",
+      "identity": "Released GOG 2.2.301 HUD element-list dispatcher 0x004B6F10: mov eax,[0x008EAAD8]; push eax; call 0x004B6DB0; add esp,4; pop ebp; ret. This is the call instruction inside it (E8 rel32 -> 0x004B6DB0), whose only caller is the HUD pass 0x00617600. Redirected by the on-foot HUD hook so view code 12 (the pilot first-person camera) draws the vehicle HUD list."
+    },
+    {
+      "name": "HudElementListDraw",
+      "address": "0x004B6DB0",
+      "expected": "55 8B EC 83 EC 1C 6A 00",
+      "identity": "Released GOG 2.2.301 cdecl (int viewCode): if [0x008EAAB0] != 0, walks the HUD element list *(0x0260D79C + viewCode*4) and calls each element's vtable slot 6 (offset 0x18) draw. Live lists: 0 = vehicle HUD (11 elements), 1 = 10, 3 = overview (7, Shift+F3), 12 = empty (on-foot first-person camera, set by 0x7C7450)."
+    },
+    {
+      "name": "GameObjectUserObjectSlot",
+      "address": "0x00917AFC",
+      "kind": "data",
+      "identity": "GameObject::userObject slot (the local player's GameObject*): the twin of the resolves row GameObject::userObject (accessor 0x00417C70 = mov eax,[0x00917AFC]; ret) for BindEngineRows, which binds only engine_addresses rows. A data row (no guard bytes checked beyond the file address); live value matches the resolves row (Person after an eject, Wingman in a vehicle)."
+    },
+    {
       "name": "LegacyTextEditorFocusLookup",
       "address": "0x00823CE0",
       "expected": "55 8B EC 83 EC 08 A1 40 1B CC 02",
