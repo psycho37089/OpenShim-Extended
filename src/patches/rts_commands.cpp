@@ -5781,6 +5781,8 @@ namespace BZROpenShim::Hooks
             ULONGLONG lastRecyOrderMs; // 1.1.0.255: Recycler build-order spacing
             ULONGLONG lastRecyFailMs;
             ULONGLONG lastProdDeployMs; // 1.1.0.255: go-to-geyser order spacing
+            ULONGLONG lastScavOrderMs;  // 1.1.0.317: Recycler scavenger rebuild spacing
+            ULONGLONG lastScavDefendMs; // 1.1.0.317: scavenger guard response spacing
             ULONGLONG lastNoTargetLogMs; // 1.1.0.282: "wave held - no hostile target" log beat
             bool hasHostileTarget;      // 1.1.0.282: any hostile building/craft exists for this team
         };
@@ -5810,6 +5812,18 @@ namespace BZROpenShim::Hooks
         // the map's free geysers further and further out; the geyser ceiling
         // below still bounds the producers by the geyser count. Dynamic /
         // Basic teams do not come through this code at all.
+        // 1.1.0.317 (user: "have the AI build more scavengers i dont want it to
+        // starve for scrap. apply it to both modes"): the Recycler keeps the team
+        // at >= 8 scavengers (avrecy.odf buildItem1 = avscav, scrapCost 4; the
+        // player fields 4). Counted before any other Recycler build order.
+        constexpr int kAiScavengerTarget = 8;
+        constexpr ULONGLONG kRichScavOrderMs = 1500;
+        // 1.1.0.317 ("the defenses should keep the scavengers safe"): a hostile
+        // craft this close to an own scavenger is attacked by the nearest idle
+        // combat units (up to 2); the deployed turrets and gun towers fire on
+        // their own range. Per-team cooldown.
+        constexpr float kScavDefendRadius = 120.0f;
+        constexpr ULONGLONG kScavDefendCooldownMs = 6000;
         constexpr int kRichMaxFactories = 4; // 1.1.0.315: 6 -> 4 (player base: 4 factories)
         constexpr int kRichMaxUnits = 160;
         // 1.1.0.255: the Recycler builds the Factory and Armory (avrecy.odf
@@ -6496,6 +6510,9 @@ namespace BZROpenShim::Hooks
                 int allBlockCount = 0;
                 void* units[kRichMaxUnits] = {};
                 int unitCount = 0;
+                // 1.1.0.317: own scavengers (rebuild target + guard response).
+                void* scavs[16] = {};
+                int scavCount = 0;
                 void* deployers[64] = {};
                 int deployerCount = 0;
                 // 1.1.0.279: every own turret craft (any order/state) + own deployed producers.
@@ -6663,6 +6680,13 @@ namespace BZROpenShim::Hooks
                     }
                     const AiCommander::Role role = AiCommander::ClassifyName(odf);
                     const bool howitzer = std::strstr(odf, "artl") != nullptr;
+                    // 1.1.0.317: own scavengers (rebuild target + guard response).
+                    if (role == AiCommander::Role::Scavenger && !howitzer)
+                    {
+                        if (scavCount < 16)
+                            scavs[scavCount++] = obj;
+                        continue;
+                    }
                     if (role != AiCommander::Role::Army && role != AiCommander::Role::Turret && !howitzer)
                         continue;
                     // 1.1.0.279: track every own turret tank whatever its order / state.
@@ -6907,6 +6931,59 @@ namespace BZROpenShim::Hooks
                     }
                 }
 
+                // ---- 1.1.0.317: scavengers first --------------------------------
+                // (user: "have the AI build more scavengers i dont want it to starve
+                // for scrap. apply it to both modes") The Recycler builds the
+                // scavenger (avrecy.odf buildItem1 = avscav, scrapCost 4) while
+                // the team holds fewer than kAiScavengerTarget; Dynamic and
+                // Advanced both come through here.
+                bool scavOrdered = false;
+                if (canProduce && recycler != nullptr && prefix != 0 && scavCount < kAiScavengerTarget &&
+                    (tr.lastScavOrderMs == 0 || now - tr.lastScavOrderMs >= kRichScavOrderMs) &&
+                    (tr.lastRecyFailMs == 0 || now - tr.lastRecyFailMs >= kRichUnitFailMs) &&
+                    g_BzrFn_ProducerSetActiveMode != nullptr)
+                {
+                    int rcw = 0, rpw = 0;
+                    if (RichFactoryIdle(recycler, rcw, rpw))
+                    {
+                        char odf[16] = {};
+                        odf[0] = prefix;
+                        strcpy_s(odf + 1, sizeof(odf) - 1, "vscav");
+                        void* cls = nullptr;
+                        __try
+                        {
+                            cls = findClass(odf);
+                        }
+                        __except (EXCEPTION_EXECUTE_HANDLER)
+                        {
+                            cls = nullptr;
+                        }
+                        if (cls != nullptr)
+                        {
+                            bool ok = false;
+                            __try
+                            {
+                                ok = g_BzrFn_ProducerSetActiveMode(
+                                    recycler, static_cast<int>(reinterpret_cast<uintptr_t>(cls)));
+                            }
+                            __except (EXCEPTION_EXECUTE_HANDLER)
+                            {
+                                ok = false;
+                            }
+                            tr.lastScavOrderMs = now;
+                            if (!ok)
+                                tr.lastRecyFailMs = now;
+                            scavOrdered = ok;
+                            if (InterlockedDecrement(&g_RichUnitLogBudget) >= 0)
+                                Log(L"[RTS] ai unit team %d: recycler 0x%08X build %hs class=0x%08X ok=%d "
+                                    L"(scav %d/%d) scrap %d/%d\n",
+                                    team, SafeGetHandle(recycler), odf,
+                                    static_cast<uint32_t>(reinterpret_cast<uintptr_t>(cls)), ok ? 1 : 0,
+                                    scavCount, kAiScavengerTarget, scrap, scrapMax);
+                        }
+                    }
+                }
+
                 // ---- recycler expansion: Factory / Armory (1.1.0.255) -------------
                 // User 2026-12-27: "those come from the recycler ... any factory
                 // and armory should be going to a geyser if available". avrecy.odf
@@ -6915,7 +6992,7 @@ namespace BZROpenShim::Hooks
                 // (Producer::SetActiveMode with the building class, the call the
                 // build menu makes) while a free geyser exists - both buildings
                 // deploy on one (avmuf.odf blockedGeyserMsg).
-                if (canProduce && recycler != nullptr && prefix != 0 && freeGeyserCount > 0 &&
+                if (canProduce && recycler != nullptr && prefix != 0 && !scavOrdered && freeGeyserCount > 0 &&
                     (tr.lastRecyOrderMs == 0 || now - tr.lastRecyOrderMs >= kRichRecyclerOrderMs) &&
                     (tr.lastRecyFailMs == 0 || now - tr.lastRecyFailMs >= kRichUnitFailMs))
                 {
@@ -7360,6 +7437,78 @@ namespace BZROpenShim::Hooks
                             static_cast<double>(std::sqrt(nearestThreatSq)), scrap, scrapMax);
                     }
                 waveDone:;
+                }
+
+                // ---- 1.1.0.317: the defenses keep the scavengers safe -------------
+                // (user: "the defenses should keep the scavengers safe") A hostile
+                // craft within kScavDefendRadius of an own scavenger is attacked
+                // by the nearest idle combat units (up to 2, 6 s cooldown); the
+                // deployed turrets and gun towers answer on their own range.
+                if (scavCount > 0 && unitCount > 0 &&
+                    (tr.lastScavDefendMs == 0 || now - tr.lastScavDefendMs >= kScavDefendCooldownMs))
+                {
+                    void* threat = nullptr;
+                    float threatDist = 0.0f;
+                    uint32_t scavH = 0;
+                    for (int s = 0; s < scavCount && threat == nullptr; ++s)
+                    {
+                        float sx = 0.0f, sy = 0.0f, sz = 0.0f;
+                        if (!SafeReadObjectPosition(scavs[s], sx, sy, sz))
+                            continue;
+                        float d = 0.0f;
+                        void* const e = PickNearestHostileCraft(scavs[s], sx, sy, sz, n, d);
+                        if (e != nullptr && d <= kScavDefendRadius)
+                        {
+                            threat = e;
+                            threatDist = d;
+                            scavH = SafeGetHandle(scavs[s]);
+                        }
+                    }
+                    if (threat != nullptr)
+                    {
+                        float tx = 0.0f, ty = 0.0f, tz = 0.0f;
+                        const bool haveThreatPos = SafeReadObjectPosition(threat, tx, ty, tz);
+                        int best[2] = { -1, -1 };
+                        float bestD2[2] = { 1.0e30f, 1.0e30f };
+                        for (int u = 0; u < unitCount; ++u)
+                        {
+                            int32_t ds = 0;
+                            if (ReadInt(reinterpret_cast<uintptr_t>(units[u]) + kCraftDeployState, ds) && ds != 0)
+                                continue;
+                            float d2 = 0.0f;
+                            float ux = 0.0f, uy = 0.0f, uz = 0.0f;
+                            if (haveThreatPos && SafeReadObjectPosition(units[u], ux, uy, uz))
+                            {
+                                const float dx = ux - tx, dz = uz - tz;
+                                d2 = dx * dx + dz * dz;
+                            }
+                            if (d2 < bestD2[0])
+                            {
+                                bestD2[1] = bestD2[0];
+                                best[1] = best[0];
+                                bestD2[0] = d2;
+                                best[0] = u;
+                            }
+                            else if (d2 < bestD2[1])
+                            {
+                                bestD2[1] = d2;
+                                best[1] = u;
+                            }
+                        }
+                        int sent = 0;
+                        for (int k = 0; k < 2; ++k)
+                        {
+                            if (best[k] >= 0 && SafeSetCommandObj(units[best[k]], Policy::kCmdAttack, threat))
+                                ++sent;
+                        }
+                        if (sent > 0)
+                        {
+                            tr.lastScavDefendMs = now;
+                            if (InterlockedDecrement(&g_RichUnitLogBudget) >= 0)
+                                Log(L"[RTS] scav defend team %d: %d unit(s) -> 0x%08X %.0f m from scavenger 0x%08X\n",
+                                    team, sent, SafeGetHandle(threat), static_cast<double>(threatDist), scavH);
+                        }
+                    }
                 }
 
                 // ---- reclaim: aiCore's 5 s role pass re-DEFENDs the sortie units --

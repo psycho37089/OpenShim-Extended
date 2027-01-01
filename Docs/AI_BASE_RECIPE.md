@@ -99,3 +99,27 @@ factory production pick):
   Advanced keeps everything it had and more.
 - A missing class or a stem the player does not field simply stays at target 0
   (Dynamic) / is served by the Advanced rotation.
+
+
+## Scavengers (1.1.0.317) - more of them, and guarded
+
+User: "have the AI build more scavengers i dont want it to starve for scrap.
+apply it to both modes. the defenses should keep the scavengers safe".
+
+- `resources/cr/CRSkirmish.lua` (`Activate`, right after `ApplyNeutralStrategy`)
+  - scavenger floor of **8** on the neutral profile for every aiCore team, in
+    both modes: `scavengerCount` 4 -> 8, `unitCaps.scavenger` 5 -> 8 (table
+    copied before the edit - the Medium table is shared), `minScavengers` >= 4.
+    In Advanced (full) the existing `minScavengers = scavengerCount` line then
+    makes it 8 as well (economy before turrets/scouts).
+- `src/patches/rts_commands.cpp` (`ScanAiRichUnits`)
+  - own scavengers are collected in the census (`Role::Scavenger`, up to 16);
+  - the Recycler builds the scavenger (`avrecy.odf` buildItem1 = `avscav`,
+    `scrapCost = 4`) whenever the team holds fewer than `kAiScavengerTarget`
+    (8), before any Factory/Armory order in the same pass (1.5 s spacing,
+    log `[RTS] ai unit team N: recycler 0x.. build svscav ... (scav k/8)`);
+  - guard: a hostile craft within `kScavDefendRadius` (120 m) of one of the
+    team's scavengers is attacked by the nearest 2 idle combat units (6 s
+    cooldown, log `[RTS] scav defend team N: ...`); deployed turrets and gun
+    towers fire on their own range; the earlier ScavengerThreatAvoidance
+    retreat (100 m) still pulls the scavenger out.

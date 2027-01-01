@@ -392,6 +392,24 @@ local function Activate(team, faction, odf)
         DiffUtils.ApplyAiCoreDifficulty(t, "enemy", team, level)
     end
     ApplyNeutralStrategy(t)
+    -- 1.1.0.317 (user 2026-01-01: "have the AI build more scavengers i dont
+    -- want it to starve for scrap. apply it to both modes"): scavenger floor
+    -- of 8 on the neutral profile (Medium gives scavengerCount 4,
+    -- unitCaps.scavenger 5). unitCaps is copied - the Medium table is shared.
+    do
+        local cfg = t.Config
+        if cfg then
+            local caps = cfg.unitCaps
+            if type(caps) == "table" and (tonumber(caps.scavenger) or 0) < 8 then
+                local copy = {}
+                for k, v in pairs(caps) do copy[k] = v end
+                copy.scavenger = 8
+                t:SetConfig("unitCaps", copy)
+            end
+            if (tonumber(cfg.scavengerCount) or 0) < 8 then t:SetConfig("scavengerCount", 8) end
+            if (tonumber(cfg.minScavengers) or 0) < 4 then t:SetConfig("minScavengers", 4) end
+        end
+    end
     -- The difficulty's only remaining dial: the resource boost level (its
     -- amount/interval scale with the enemy/timer multipliers); nil = game.
     t.resourceBoostLevel = level
