@@ -288,13 +288,41 @@ namespace BZROpenShim::HudVisibility
         // list: the HUD stays up on foot in the normal camera.
         using FnHudElementListDraw = uint32_t(__cdecl*)(uint32_t code);
         FnHudElementListDraw g_hudElementListDraw = nullptr;
+        uint32_t g_hudUserObjectSlot = 0;
         bool g_onFootHudChecked = false;
+        bool g_onFootHudMapLogged = false;
 
         uint32_t __cdecl HudElementListDispatch(uint32_t code)
         {
-            // 1 = the on-foot pilot view; draw the full vehicle HUD list.
-            if (code == 1)
-                code = 0;
+            // 1.1.0.302: on foot the live view code is 12 (set by 0x7C7450, the
+            // first-person sniper/pilot camera) - 1.1.0.301 only mapped 1 and
+            // the HUD stayed empty. Both on-foot codes draw the vehicle HUD
+            // list 0 (11 elements: gauges, radar, control panel...) while the
+            // user object is a Person; every other view is left alone.
+            if ((code == 1 || code == 12) && g_hudUserObjectSlot != 0)
+            {
+                void* user = nullptr;
+                __try
+                {
+                    user = *reinterpret_cast<void* const*>(
+                        static_cast<uintptr_t>(g_hudUserObjectSlot));
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    user = nullptr;
+                }
+                if (user != nullptr && Hooks::IsPilotOnFoot(user))
+                {
+                    if (!g_onFootHudMapLogged)
+                    {
+                        g_onFootHudMapLogged = true;
+                        LogShimA(LogLevel::Info, "hudvisibility",
+                                 "on-foot HUD: view code %u draws the vehicle HUD list (user 0x%08X)",
+                                 code, static_cast<unsigned>(reinterpret_cast<uintptr_t>(user)));
+                    }
+                    code = 0;
+                }
+            }
             return g_hudElementListDraw ? g_hudElementListDraw(code) : 0;
         }
 
@@ -309,6 +337,7 @@ namespace BZROpenShim::HudVisibility
             const HookEngine::EngineRow rows[] = {
                 { "HudElementListDispatchCall", &callAddr },
                 { "HudElementListDraw", &drawAddr },
+                { "GameObject::userObject", &g_hudUserObjectSlot },
             };
             if (!HookEngine::BindEngineRows("On-foot HUD list", rows))
                 return;
