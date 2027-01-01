@@ -4457,6 +4457,12 @@ namespace BZROpenShim::Hooks
                     ++scanReach;
                     continue; // in reach but nothing live stands at the remembered place
                 }
+                // 1.1.0.318 (user: "anything that deploys like howitzers and turrets
+                // need to stay in place and only move when there are no enemies"):
+                // no standoff drive while the team has a fresh enemy contact - the
+                // attack order above still fires from where the howitzer stands.
+                if (AiMemory::Count(team, memNow, 60000ull) > 0) // 60 s fresh contacts
+                    continue;
                 ++scanEmpty;
                 PathObstacles set;
                 BuildPathObstacles(obj, nullptr, set);
@@ -5824,6 +5830,16 @@ namespace BZROpenShim::Hooks
         // their own range. Per-team cooldown.
         constexpr float kScavDefendRadius = 120.0f;
         constexpr ULONGLONG kScavDefendCooldownMs = 6000;
+        // 1.1.0.318 (user: "have offensive units do the job anything that deploys
+        // like howitzers and turrets need to stay in place and only move when
+        // there are no enemies"): a deployable (turret tank / howitzer) gets no
+        // move order from the shim while the team has a fresh enemy contact
+        // (AiMemory::Count within 60 s > 0) - it holds its post and fires from
+        // there; ring spread and siege standoff moves only run on a quiet field.
+        // 1.1.0.318 ("offensive extra offensive units should defend scavengers"):
+        // the kScavGuardReserve nearest-base idle combat units stay behind the
+        // wave as the scavenger guard pool (the guard pass sends them).
+        constexpr int kScavGuardReserve = 4;
         constexpr int kRichMaxFactories = 4; // 1.1.0.315: 6 -> 4 (player base: 4 factories)
         constexpr int kRichMaxUnits = 160;
         // 1.1.0.255: the Recycler builds the Factory and Armory (avrecy.odf
@@ -7261,6 +7277,7 @@ namespace BZROpenShim::Hooks
                 // memory ledger = the enemy has units out; answer within 10 s
                 // instead of waiting for the next 30 s beat.
                 bool enemyOut = false;
+                bool enemiesPresent = false; // 1.1.0.318: any fresh enemy contact for this team
                 float nearestThreatSq = 1.0e30f;
                 float nearestOutpostThreatSq = 1.0e30f;
                 {
@@ -7270,6 +7287,7 @@ namespace BZROpenShim::Hooks
                         AiMemory::Snapshot(team, ents, AiMemoryPolicy::kMaxEntries, memNow, 60000ull);
                     const float tcx = bcount > 0 ? bx / static_cast<float>(bcount) : 0.0f;
                     const float tcz = bcount > 0 ? bz / static_cast<float>(bcount) : 0.0f;
+                    enemiesPresent = memCount > 0; // 1.1.0.318: fresh contacts (60 s) -> deployables hold
                     for (int e = 0; e < memCount; ++e)
                     {
                         if (!ents[e].isStructure)
@@ -7354,7 +7372,12 @@ namespace BZROpenShim::Hooks
                     // combat unit is sent out to hunt; the base keeps only the
                     // defensive units (deployers spread on the ring below) and
                     // the deployed turrets/howitzers/gun towers.
-                    const int reserve = 0;
+                    // 1.1.0.318 (user: "offensive extra offensive units should
+                    // defend scavengers"): the kScavGuardReserve nearest-base idle
+                    // units stay behind as the scavenger guard pool (the guard
+                    // pass below sends them at threats around the scavengers);
+                    // the rest forms the wave.
+                    const int reserve = unitCount > kScavGuardReserve ? kScavGuardReserve : 0;
                     // 1.1.0.276: one shared target for the whole wave - the
                     // nearest hostile structure to the base (craft when none).
                     void* waveTarget = nullptr;
@@ -7470,8 +7493,63 @@ namespace BZROpenShim::Hooks
                         const bool haveThreatPos = SafeReadObjectPosition(threat, tx, ty, tz);
                         int best[2] = { -1, -1 };
                         float bestD2[2] = { 1.0e30f, 1.0e30f };
-                        for (int u = 0; u < unitCount; ++u)
+                        // 1.1.0.318 (user: "offensive extra offensive units should
+                        // defend scavengers"): the guard pool is the reserve the
+                        // wave skips - the kScavGuardReserve idle combat units
+                        // nearest the base centroid (every idle unit when the
+                        // army is that small).
+                        int pool[kRichMaxUnits];
+                        int poolCount = 0;
+                        if (unitCount > kScavGuardReserve)
                         {
+                            float pbestD[kScavGuardReserve];
+                            int pbest[kScavGuardReserve];
+                            for (int k = 0; k < kScavGuardReserve; ++k)
+                            {
+                                pbestD[k] = 1.0e30f;
+                                pbest[k] = -1;
+                            }
+                            const float ccx = bcount > 0 ? bx / static_cast<float>(bcount) : 0.0f;
+                            const float ccz = bcount > 0 ? bz / static_cast<float>(bcount) : 0.0f;
+                            for (int u = 0; u < unitCount; ++u)
+                            {
+                                float ux = 0.0f, uy = 0.0f, uz = 0.0f;
+                                float d2 = 1.0e30f;
+                                if (SafeReadObjectPosition(units[u], ux, uy, uz))
+                                {
+                                    const float dx = ux - ccx, dz = uz - ccz;
+                                    d2 = dx * dx + dz * dz;
+                                }
+                                int slot = kScavGuardReserve;
+                                for (int k = 0; k < kScavGuardReserve; ++k)
+                                    if (d2 < pbestD[k])
+                                    {
+                                        slot = k;
+                                        break;
+                                    }
+                                if (slot < kScavGuardReserve)
+                                {
+                                    for (int k = kScavGuardReserve - 1; k > slot; --k)
+                                    {
+                                        pbestD[k] = pbestD[k - 1];
+                                        pbest[k] = pbest[k - 1];
+                                    }
+                                    pbestD[slot] = d2;
+                                    pbest[slot] = u;
+                                }
+                            }
+                            for (int k = 0; k < kScavGuardReserve; ++k)
+                                if (pbest[k] >= 0)
+                                    pool[poolCount++] = pbest[k];
+                        }
+                        else
+                        {
+                            for (int u = 0; u < unitCount; ++u)
+                                pool[poolCount++] = u;
+                        }
+                        for (int pi = 0; pi < poolCount; ++pi)
+                        {
+                            const int u = pool[pi];
                             int32_t ds = 0;
                             if (ReadInt(reinterpret_cast<uintptr_t>(units[u]) + kCraftDeployState, ds) && ds != 0)
                                 continue;
@@ -7647,6 +7725,9 @@ namespace BZROpenShim::Hooks
                             }
                             if (crowded)
                             {
+                                // 1.1.0.318: no repositioning while enemies are around.
+                                if (enemiesPresent)
+                                    continue;
                                 const float angC = 2.39996323f * static_cast<float>(d + team * 7) + 0.7f;
                                 const float tcx2 = tcx0 + std::cos(angC) * (want + 14.0f);
                                 const float tcz2 = tcz0 + std::sin(angC) * (want + 14.0f);
@@ -7664,6 +7745,13 @@ namespace BZROpenShim::Hooks
                                 ++dugIn;
                             continue;
                         }
+                        // 1.1.0.318 (user: "anything that deploys like howitzers and
+                        // turrets need to stay in place and only move when there are no
+                        // enemies"): an undeployed deployable only drives to its ring
+                        // post on a quiet field; with contacts it holds where it stands
+                        // (the on-ring DEPLOY branch above is not a move).
+                        if (enemiesPresent)
+                            continue;
                         const float ang = 2.39996323f * static_cast<float>(d + team * 7);
                         const float tx = tcx0 + std::cos(ang) * want;
                         const float tz = tcz0 + std::sin(ang) * want;

@@ -123,3 +123,23 @@ apply it to both modes. the defenses should keep the scavengers safe".
     cooldown, log `[RTS] scav defend team N: ...`); deployed turrets and gun
     towers fire on their own range; the earlier ScavengerThreatAvoidance
     retreat (100 m) still pulls the scavenger out.
+
+
+## Deployables hold their post, extra offensive units guard the scavengers (1.1.0.318)
+
+User: "have offensive units do the job anything that deploys like howitzers and
+turrets need to stay in place and only move when there are no enemies.
+offensive extra offensive units should defend scavengers".
+
+- `enemiesPresent = AiMemory::Count(team, now, 60 s) > 0` in `ScanAiRichUnits`.
+- Spread pass (undeployed turret tanks / howitzers to the ring): both move
+  paths (ring GoTo, crowded step-out) are skipped while `enemiesPresent`; the
+  on-ring DEPLOY (29) still runs. Deployed turrets keep their pin; deployed
+  howitzers only attack (ScanAiSiege `deployed` path).
+- `ScanAiSiege`: the standoff drive (GoTo firing position) is skipped while
+  `AiMemory::Count(team, now, 60 s) > 0`; the attack order from where the
+  howitzer stands still fires from range.
+- Wave reserve: `reserve = unitCount > kScavGuardReserve (4) ? 4 : 0` - the 4
+  idle combat units nearest the base centroid stay behind the wave and are the
+  scavenger guard pool; the 1.1.0.317 guard picks its 2 attackers from that
+  pool (nearest to the threat first).
