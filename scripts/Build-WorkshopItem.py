@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Steam Workshop upload folder for the OpenShim 1.1.0.312 build.
+"""Build the Steam Workshop upload folder for the OpenShim 1.1.0.313 build.
 
 Layout mirrors the Campaign Reimagined item (item 3686673790) so the game-side
 auto-copy and OpenShim's own updater/asset-sync understand it:
@@ -30,7 +30,7 @@ REPO = args.repo
 CRITEM = args.cr_item
 OUT = args.out
 ITEM = os.path.join(OUT, "openshim")
-VERSION = "1.1.0.312"
+VERSION = "1.1.0.313"
 
 def sha256(path):
     h = hashlib.sha256()
@@ -171,23 +171,23 @@ with open(P("OPENSHIM_PIN.txt"), "w", newline="\r\n") as f:
 
 DESCRIPTION_TEXT = r"""[b]OpenShim — extended caps, regeneration, and an AI that builds big.[/b]
 
-The OpenShim engine patch suite (build 1.1.0.312, upstream v1.0.0.90 base); every switch lives on the [b]Options → OpenShim Features[/b] page.
+The OpenShim engine patch suite (build 1.1.0.313, upstream v1.0.0.90 base); every switch lives on the [b]Options → OpenShim Features[/b] page.
 
 [b]Lag in big battles?[/b] The one real win: turn [b]GLOW[/b] off (Options → Graphics) — it redraws the whole scene 4 extra times per frame, the biggest cost at 1,000+ units. [b]SkipNonEmissiveGlow=1[/b] in openshim.ini is lighter.
 
-[b]New in 1.1.0.312[/b]
+[b]New in 1.1.0.313[/b]
 [list]
-[*][b]Soldier drop fixed[/b] — Easy-mode Advanced AI dropped soldiers every frame; now one drop per 10 min.
-[*][b]Power on placement[/b] — a tower spot outside a plant's reach reads yellow, not green; power rings show.
+[*][b]Easy AI fixed[/b] — no soldier flood (one drop per 10 min); Easy AI keeps building (4 scavengers, Medium caps, resource boost).
+[*][b]Power on placement[/b] — a tower spot beyond a plant's reach is yellow, not green; power rings show.
 [*][b]Defaults on[/b] — Build Queue, Queue Orders, AutoSave and the AI commander ship on.
 [*][b]Units stop hitting walls[/b] — move orders route around steep slopes, landing where you clicked.
 [*][b]Scavengers skip scrap behind walls[/b].
 [*][b]AI builds up its base[/b] — gun-tower belt around the recycler, outpost towers, faster factory orders.
 [*][b]APCs and walkers hunt like tanks[/b].
-[*][b]Your units obey only you[/b] — no auto-hunt, no friendly fire, no stale attack after resupply.
+[*][b]Your units obey only you[/b] — no friendly fire, no stale attack after resupply.
 [*][b]Pods collect from 60 m[/b]; [*][b]Shift+F1[/b] vehicle HUD on foot.
 [*][b]Smoother big battles[/b] — faster culling; glow/fog/shadow cuts default on.
-[*][b]Includes 1.1.0.274–1.1.0.307[/b] — turrets hold their post, outpost towers, staged AI attacks, faster production, silos at scrap piles, howitzer reach.
+[*][b]Includes 1.1.0.274–1.1.0.307[/b] — turrets hold their post, outpost towers, AI attacks, faster production, silos at scrap piles, howitzer reach.
 [/list]
 
 [b]New in 1.1.0.273[/b]
@@ -304,7 +304,7 @@ with open(f"{OUT}/Upload-README.txt", "w", newline="\r\n", encoding="utf-8") as 
         "What is inside (mirrors the Campaign Reimagined item layout, so the game-side\r\n"
         "auto-copy and OpenShim's own updater/asset-sync understand it):\r\n"
         "  winmm.dll, bzloader.dll, openshim.dll, bzfile_replace_helper.exe, bzfile.dll   loose bootstrap\r\n"
-        "  OpenShimManifest.lua          formatVersion 3, version 1.1.0.312, sha256+size for every payload\r\n"
+        "  OpenShimManifest.lua          formatVersion 3, version 1.1.0.313, sha256+size for every payload\r\n"
         "  *.payload                     the support files the runtime stages (patches.json, net.ini, ini...)\r\n"
         "  openshim/renderer/enhanced/   renderer asset set (118 files)\r\n"
         "  OpenShimPayload/ui/           custom widget asset set (29 files)\r\n"

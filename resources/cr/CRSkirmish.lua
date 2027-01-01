@@ -358,6 +358,24 @@ local function Activate(team, faction, odf)
     if mode == "full" then
         t:SetStrategy(FULL_STRATEGY)
         for key, value in pairs(FULL_CONFIG) do t:SetConfig(key, value) end
+        -- 1.1.0.313: DiffUtils clamps Easy/Very Easy to a token army (tank 2,
+        -- lighttank 1, scout 1, rockettank 1, walker 0, apc 0, howitzer 0,
+        -- scavenger 2, turret 2, tower 2) with no resource boost; the skirmish
+        -- AI then sits on ~6 buildings with scrap 0-5 and never expands. Keep
+        -- the Easy combat multipliers but give the brain a working floor.
+        local caps = t.Config and t.Config.unitCaps
+        if type(caps) == "table" then
+            local floorCaps = {
+                scout = 2, lighttank = 2, tank = 4, rockettank = 2, walker = 1, heavy = 1,
+                howitzer = 1, siege = 1, bomber = 1, apc = 1, missile = 2, scavenger = 4,
+                tug = 1, turret = 4, tower = 4, minelayer = 1,
+            }
+            for key, value in pairs(floorCaps) do
+                if type(caps[key]) == "number" and caps[key] < value then caps[key] = value end
+            end
+        end
+        if (t.Config.scavengerCount or 0) < 4 then t:SetConfig("scavengerCount", 4) end
+        t:SetConfig("resourceBoost", true)
         -- Economy first, as the native AIPs do: turrets and scouts wait for the
         -- difficulty's scavenger count (DiffUtils: 2..6).
         t:SetConfig("minScavengers", (t.Config and t.Config.scavengerCount) or 4)
