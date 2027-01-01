@@ -289,9 +289,28 @@ namespace BZROpenShim::HudVisibility
         uint32_t g_hudUserObjectSlot = 0;
         bool g_onFootHudChecked = false;
         bool g_onFootHudMapLogged = false;
+        // 1.1.0.305 diagnostics: the pass silently saw something other than
+        // the on-foot view code (1.1.0.304 installed and mapped nothing), so
+        // count what the HUD element-list call receives and log a summary.
+        std::atomic<uint32_t> g_hudPassCalls{0};
+        std::atomic<uint32_t> g_hudPassCode0{0};
+        std::atomic<uint32_t> g_hudPassCode1{0};
+        std::atomic<uint32_t> g_hudPassCode12{0};
+        std::atomic<uint32_t> g_hudPassOther{0};
+        ULONGLONG g_hudDiagLastMs = 0;
+        int g_hudDiagBudget = 30;
 
         uint32_t __cdecl HudElementListDispatch(uint32_t code)
         {
+            g_hudPassCalls.fetch_add(1, std::memory_order_relaxed);
+            if (code == 0)
+                g_hudPassCode0.fetch_add(1, std::memory_order_relaxed);
+            else if (code == 1)
+                g_hudPassCode1.fetch_add(1, std::memory_order_relaxed);
+            else if (code == 12)
+                g_hudPassCode12.fetch_add(1, std::memory_order_relaxed);
+            else
+                g_hudPassOther.fetch_add(1, std::memory_order_relaxed);
             if ((code == 1 || code == 12) && g_hudUserObjectSlot != 0)
             {
                 void* user = nullptr;
@@ -328,6 +347,58 @@ namespace BZROpenShim::HudVisibility
             {
                 return 0;
             }
+        }
+
+        int ReadIntAt(uint32_t address, int fallback) noexcept
+        {
+            if (!address)
+                return fallback;
+            __try
+            {
+                return *reinterpret_cast<const volatile int*>(address);
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                return fallback;
+            }
+        }
+
+        void HudDiagTick() noexcept
+        {
+            if (g_hudDiagBudget <= 0)
+                return;
+            const ULONGLONG now = GetTickCount64();
+            if (g_hudDiagLastMs != 0 && now - g_hudDiagLastMs < 5000)
+                return;
+            g_hudDiagLastMs = now;
+            --g_hudDiagBudget;
+            const uint32_t calls = g_hudPassCalls.exchange(0, std::memory_order_relaxed);
+            const uint32_t c0 = g_hudPassCode0.exchange(0, std::memory_order_relaxed);
+            const uint32_t c1 = g_hudPassCode1.exchange(0, std::memory_order_relaxed);
+            const uint32_t c12 = g_hudPassCode12.exchange(0, std::memory_order_relaxed);
+            const uint32_t co = g_hudPassOther.exchange(0, std::memory_order_relaxed);
+            void* user = nullptr;
+            if (g_hudUserObjectSlot != 0)
+            {
+                __try
+                {
+                    user = *reinterpret_cast<void* const*>(
+                        static_cast<uintptr_t>(g_hudUserObjectSlot));
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    user = nullptr;
+                }
+            }
+            char cls[64] = {};
+            if (user != nullptr)
+                Hooks::TryGetRttiClassName(user, cls, sizeof(cls));
+            const int view = ReadIntAt(HookEngine::EngineAddress("HudViewRecordView"), -1);
+            const int app = ReadIntAt(HookEngine::EngineAddress("HudAppMode"), -1);
+            const int hud = ReadIntAt(HookEngine::EngineAddress("HudDisplayInterfaceFlag"), -1);
+            LogShimA(LogLevel::Info, "hudvisibility",
+                     "on-foot HUD diag: calls=%u code0=%u code1=%u code12=%u other=%u user=%s view=%d app=%d hud=%d",
+                     calls, c0, c1, c12, co, user ? cls : "-", view, app, hud);
         }
 
         void InstallOnFootHud() noexcept
@@ -398,6 +469,7 @@ namespace BZROpenShim::HudVisibility
             return;
         EnsureKeyFilters();
         InstallOnFootHud();
+        HudDiagTick();
 
         if (g_toggleRequested.exchange(false, std::memory_order_acq_rel))
             SetHidden(!g_hidden.load(std::memory_order_acquire));
