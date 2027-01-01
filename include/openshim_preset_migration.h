@@ -99,6 +99,18 @@
 //              not added to old files; absent, they take the code defaults
 //              (150 m and 70 m).
 //
+//   Revision 14: the build queue / queued-order modifier and the strict
+//              power placement (with the power-range ring) turned on by
+//              default at the user's request on 2026-12-31 - a clean install
+//              re-seeded the preset with them off and the queue stopped
+//              working, and a Comm Tower spot at the rim of a plant's reach
+//              read valid but built unpowered:
+//                 Gameplay/RtsBuildQueue          = 1  (was 0)
+//                 Gameplay/RtsOrderQueue          = 1  (was 0)
+//                 Gameplay/RtsStrictPowerPlacement = 1  (was 0)
+//                 Gameplay/RtsPowerRange          = 1  (was 0)
+//              Only the old shipped 0 moves; a player's own value is kept.
+//
 // Migration policy is implemented here so it works for:
 //   - Campaign Reimagined Workshop users
 //   - standalone OpenShim releases
@@ -113,7 +125,7 @@
 namespace BZROpenShim
 {
 
-    constexpr int kCurrentPresetRevision = 13;
+    constexpr int kCurrentPresetRevision = 14;
     constexpr int kLegacyBadPresetRevision = 1;
 
     // SHA-256 of the exact e81d8b0a player preset as a Windows checkout

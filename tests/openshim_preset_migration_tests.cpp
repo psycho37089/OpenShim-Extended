@@ -863,6 +863,41 @@ int main()
               "6m: 160 chosen after the revision is respected");
     }
 
+    // 6n. revision 13 -> 14: the build queue, the queued-order modifier, the
+    // strict power placement and the power-range ring are on by default; only
+    // the old shipped 0 moves.
+    {
+        fs::path canonical = tmpRoot / "canonical6n.ini";
+        WriteLines(canonical, MakeCanonicalLines());
+        fs::path shipped = tmpRoot / "rev13_queue_off.ini";
+        WriteLines(shipped, {
+            "; OpenShimPresetRevision = 13",
+            "",
+            "[Gameplay]",
+            "RtsBuildQueue = 0",
+            "RtsOrderQueue = 0",
+            "RtsStrictPowerPlacement = 0",
+            "RtsPowerRange = 0",
+        });
+        auto r = MigratePresetFileIfNeeded(shipped, canonical);
+        Check(r.action == MigrationAction::SurgicalFixed && r.fromRevision == 13,
+              "6n: revision 13 file is migrated");
+        Check(FileContains(shipped, "RtsBuildQueue = 1") && FileContains(shipped, "RtsOrderQueue = 1") &&
+                  FileContains(shipped, "RtsStrictPowerPlacement = 1") && FileContains(shipped, "RtsPowerRange = 1"),
+              "6n: shipped 0 queue and power switches move to 1");
+
+        fs::path chosen = tmpRoot / "rev13_queue_player.ini";
+        WriteLines(chosen, {
+            "; " + CurrentRevisionMarker(),
+            "",
+            "[Gameplay]",
+            "RtsBuildQueue = 0",
+        });
+        auto again2 = MigratePresetFileIfNeeded(chosen, canonical);
+        Check(again2.action == MigrationAction::None && FileContains(chosen, "RtsBuildQueue = 0"),
+              "6n: queue off chosen after the revision is respected");
+    }
+
     // 7. unknown/custom file -> untouched
     {
         fs::path custom = tmpRoot / "custom.ini";

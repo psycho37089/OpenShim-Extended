@@ -3741,7 +3741,7 @@ RtsPendingBuildGhost = 0
 ;
 ; Accepted: boolean. Default: OFF.
 ; Exposed on the OpenShim Settings page as "Power Range".
-RtsPowerRange = 0
+RtsPowerRange = 1
 
 ; Strict Power Placement. The stock placement check measures a powered
 ; building's distance to the plant from the centre of its bounding sphere,
@@ -3838,7 +3838,7 @@ RtsAttackMarks = 0
 ;
 ; Accepted: boolean. Default: OFF.
 ; Exposed on the OpenShim Settings page as "Queue Orders".
-RtsOrderQueue = 0
+RtsOrderQueue = 1
 
 ; Attack-Move. Hold Ctrl while issuing a ground Go To order (Space) to make
 ; selected combat units engage enemies along the route and automatically resume
@@ -3895,7 +3895,7 @@ SmartStuckRecovery = 0
 ;
 ; Accepted: boolean. Default: OFF.
 ; Exposed on the OpenShim Settings page as "Build Queue".
-RtsBuildQueue = 0
+RtsBuildQueue = 1
 
 ; Unit Loadouts. Alt+pick a unit in your Recycler or Factory build menu to open
 ; its loadout pages in the same panel: its weapon slots, then for a slot

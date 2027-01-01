@@ -402,6 +402,20 @@ namespace BZROpenShim
             { "General", "ShellCasingsLinger", "6", "4" },
         };
 
+        // Revision 13 -> 14: the build queue, the queued-order modifier and
+        // the strict power placement (with the power-range ring while
+        // placing) turned on by default at the user's request on 2026-12-31
+        // - after a clean install re-seeded the preset with them off and the
+        // queue stopped working, and a Comm Tower spot at the rim of a power
+        // plant's reach still read green but built unpowered. Only the
+        // shipped 0 moves; any other value is the player's own.
+        const SurgicalEntry kRevision13SurgicalTable[] = {
+            { "Gameplay", "RtsBuildQueue", "0", "1" },
+            { "Gameplay", "RtsOrderQueue", "0", "1" },
+            { "Gameplay", "RtsStrictPowerPlacement", "0", "1" },
+            { "Gameplay", "RtsPowerRange", "0", "1" },
+        };
+
         // Narrow fixups that apply when migrating away from `fromRevision`:
         // that revision's table and every later one, in order, so a file
         // several revisions behind collects each step. Empty for an unknown
@@ -451,6 +465,9 @@ namespace BZROpenShim
             if (fromRevision <= 12)
                 append(kRevision12SurgicalTable,
                        sizeof(kRevision12SurgicalTable) / sizeof(kRevision12SurgicalTable[0]));
+            if (fromRevision <= 13)
+                append(kRevision13SurgicalTable,
+                       sizeof(kRevision13SurgicalTable) / sizeof(kRevision13SurgicalTable[0]));
             return entries;
         }
 
