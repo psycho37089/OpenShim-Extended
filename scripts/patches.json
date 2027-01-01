@@ -6231,18 +6231,6 @@
       "identity": "Released GOG 2.2.301 HUD pass 0x00617600: cmp dword [0x008EAAB0],0; je over the call to 0x004B6F10, which draws the HUD element list (each element's vtable slot 6: ScrapGauge, CockpitRadar, MapRadar, ControlPanel...). Read-only guard proving HudDisplayInterfaceFlag's address in this build."
     },
     {
-      "name": "HudElementListDispatchCall",
-      "address": "0x004B6F19",
-      "expected": "E8 92 FE FF FF 83 C4 04 5D C3",
-      "identity": "Released GOG 2.2.301 HUD element-list dispatcher 0x004B6F10: mov eax,[0x008EAAD8]; push eax; call 0x004B6DB0; add esp,4; pop ebp; ret (18 bytes). This is the call instruction inside it (E8 rel32 -> 0x004B6DB0). Called only by the HUD pass 0x00617600 while HudDisplayInterfaceFlag != 0."
-    },
-    {
-      "name": "HudElementListDraw",
-      "address": "0x004B6DB0",
-      "expected": "55 8B EC 83 EC 1C 6A 00",
-      "identity": "Released GOG 2.2.301 cdecl (int viewCode): draws the HUD element list for that view - list pointer = *(0x0260D79C + viewCode*4), iterates its elements and calls each element's vtable slot 6 (offset 0x18) draw. Views seen live: 0 cockpit/chase, 1 on-foot pilot, 3 overview, 9 cockpit-with-HUD, 12 pause/menu. Guarded by HudDisplayInterfaceFlag 0x008EAAB0."
-    },
-    {
       "name": "LegacyTextEditorFocusLookup",
       "address": "0x00823CE0",
       "expected": "55 8B EC 83 EC 08 A1 40 1B CC 02",

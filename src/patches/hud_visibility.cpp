@@ -33,9 +33,6 @@
 #include "hook_engine.h"
 #include "iat_patch.h"
 #include "shim_log.h"
-// 1.1.0.301: the on-foot HUD list override (RedirectCallTarget, EnvFlagEnabled).
-#include "bzr_hooks_internal.h"
-#include "bzr_options_ui.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -277,86 +274,6 @@ namespace BZROpenShim::HudVisibility
             LogShimA(LogLevel::Info, "hudvisibility", "HUD %s (stock switch %s)", hide ? "hidden" : "shown",
                      readable ? "driven" : "unreadable");
         }
-
-        // 1.1.0.301 (user 2026-12-31: "when i leave my vehicle i become a pilot
-        // and the hud is gone ... I just want the hud"). The stock on-foot view
-        // (view code 1, the Person default view SetViewMode(4)) draws a reduced
-        // HUD element list; the vehicle HUD is list 0 (cockpit/chase) and the
-        // overhead views are list 3 (overview). The HUD pass 0x00617600 calls
-        // 0x004B6F10 (loads Current_View 0x008EAAD8, calls 0x004B6DB0 with it).
-        // This redirects that single call so view code 1 uses the vehicle HUD
-        // list: the HUD stays up on foot in the normal camera.
-        using FnHudElementListDraw = uint32_t(__cdecl*)(uint32_t code);
-        FnHudElementListDraw g_hudElementListDraw = nullptr;
-        uint32_t g_hudUserObjectSlot = 0;
-        bool g_onFootHudChecked = false;
-        bool g_onFootHudMapLogged = false;
-
-        uint32_t __cdecl HudElementListDispatch(uint32_t code)
-        {
-            // 1.1.0.302: on foot the live view code is 12 (set by 0x7C7450, the
-            // first-person sniper/pilot camera) - 1.1.0.301 only mapped 1 and
-            // the HUD stayed empty. Both on-foot codes draw the vehicle HUD
-            // list 0 (11 elements: gauges, radar, control panel...) while the
-            // user object is a Person; every other view is left alone.
-            if ((code == 1 || code == 12) && g_hudUserObjectSlot != 0)
-            {
-                void* user = nullptr;
-                __try
-                {
-                    user = *reinterpret_cast<void* const*>(
-                        static_cast<uintptr_t>(g_hudUserObjectSlot));
-                }
-                __except (EXCEPTION_EXECUTE_HANDLER)
-                {
-                    user = nullptr;
-                }
-                if (user != nullptr && Hooks::IsPilotOnFoot(user))
-                {
-                    if (!g_onFootHudMapLogged)
-                    {
-                        g_onFootHudMapLogged = true;
-                        LogShimA(LogLevel::Info, "hudvisibility",
-                                 "on-foot HUD: view code %u draws the vehicle HUD list (user 0x%08X)",
-                                 code, static_cast<unsigned>(reinterpret_cast<uintptr_t>(user)));
-                    }
-                    code = 0;
-                }
-            }
-            return g_hudElementListDraw ? g_hudElementListDraw(code) : 0;
-        }
-
-        void InstallOnFootHud() noexcept
-        {
-            if (g_onFootHudChecked)
-                return;
-            g_onFootHudChecked = true;
-            if (EnvFlagEnabled("OPENSHIM_DISABLE_ONFOOT_HUD"))
-                return;
-            uint32_t callAddr = 0, drawAddr = 0;
-            const HookEngine::EngineRow rows[] = {
-                { "HudElementListDispatchCall", &callAddr },
-                { "HudElementListDraw", &drawAddr },
-                { "GameObject::userObject", &g_hudUserObjectSlot },
-            };
-            if (!HookEngine::BindEngineRows("On-foot HUD list", rows))
-                return;
-            g_hudElementListDraw =
-                reinterpret_cast<FnHudElementListDraw>(static_cast<uintptr_t>(drawAddr));
-            if (Hooks::RedirectCallTarget(callAddr, drawAddr,
-                                          reinterpret_cast<uintptr_t>(&HudElementListDispatch)))
-            {
-                LogShimA(LogLevel::Info, "hudvisibility",
-                         "on-foot HUD: view code 1 draws the vehicle HUD list (call 0x%08X -> draw 0x%08X)",
-                         callAddr, drawAddr);
-            }
-            else
-            {
-                LogShimA(LogLevel::Warn, "hudvisibility",
-                         "on-foot HUD override stands down: call at 0x%08X does not target 0x%08X",
-                         callAddr, drawAddr);
-            }
-        }
     }
 
     // Unknown reads as "an editor has focus": the key then stays the game's.
@@ -393,7 +310,6 @@ namespace BZROpenShim::HudVisibility
         if (!Bind())
             return;
         EnsureKeyFilters();
-        InstallOnFootHud();
 
         if (g_toggleRequested.exchange(false, std::memory_order_acq_rel))
             SetHidden(!g_hidden.load(std::memory_order_acquire));
