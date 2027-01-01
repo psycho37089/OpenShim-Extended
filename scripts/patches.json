@@ -6231,6 +6231,48 @@
       "identity": "Released GOG 2.2.301 HUD pass 0x00617600: cmp dword [0x008EAAB0],0; je over the call to 0x004B6F10, which draws the HUD element list (each element's vtable slot 6: ScrapGauge, CockpitRadar, MapRadar, ControlPanel...). Read-only guard proving HudDisplayInterfaceFlag's address in this build."
     },
     {
+      "name": "HudFrameStep",
+      "address": "0x00618130",
+      "expected": "55 8B EC C7 05 E0 83 91 00 00 00 00 00",
+      "identity": "Released GOG 2.2.301 cdecl (int arg1, int arg2) per-frame UI step, called from the frame loop 0x00618270 twice: with arg2 = 1 when the HUD pass may run ((g_8fe240 & 0xE) == 0) and with arg2 = 0 otherwise (on foot, app mode 4). Its pass block `if (arg2 != 0 && g_8fe240 == 1) { sub_6175C0(sub_439E60()); sub_682540(); }` is the only stock caller of the HUD pass. Prologue stolen by the on-foot HUD hook (13 bytes: push ebp; mov ebp,esp; mov dword [0x9183E0],0)."
+    },
+    {
+      "name": "HudPassFrame",
+      "address": "0x006175C0",
+      "expected": "55 8B EC 6A 01 E8 D6 D6 06 00",
+      "identity": "Released GOG 2.2.301 cdecl (void* viewRecord): HUD pass entry. sub_684ca0(1) gate, returns unless g_918310 == 0, then sub_6176A0(viewRecord) which calls sub_616E50, sub_616E80, sub_617600 (the 0x8EAAB0 gate and 0x4B6F10 list draw) and the view-specific HUD pieces. Called from HudFrameStep with the pointer returned by sub_439E60 (0x008EAAE0)."
+    },
+    {
+      "name": "HudPassPresent",
+      "address": "0x00682540",
+      "expected": "55 8B EC 6A FF 68 1E F8 84 00",
+      "identity": "Released GOG 2.2.301 HUD pass second half: called right after HudPassFrame inside the HudFrameStep pass block (sub_684CA0(1) gate, Ogre viewport work, 2D overlay flush). Invoked by the on-foot HUD hook together with HudPassFrame."
+    },
+    {
+      "name": "HudViewRecordView",
+      "address": "0x008EAAD8",
+      "kind": "data",
+      "identity": "ViewRecord.Current_View (HUD list index, int): 0 cockpit/chase, 1 FRONT_VIEW (action 4 / Shift+F3; 0x61B210 sets 1), 3 overview, 9 free eye, 12 on-foot first-person camera (0x7C7450). The on-foot HUD hook swaps it to 1 around its own HUD pass call and restores it."
+    },
+    {
+      "name": "HudAppMode",
+      "address": "0x008FE240",
+      "kind": "data",
+      "identity": "App/frame state (g_8fe240, int) read by the frame loop 0x00618270 ((& 0xE) == 0) and by the HudFrameStep pass gate (== 1). 0x7C645D sets 4 at the mission listener install, 0x7C6588 sets 1 back; live: 1 in a vehicle, 4 on foot. The on-foot HUD hook swaps it to 1 around its own HUD pass call and restores it."
+    },
+    {
+      "name": "GameObjectUserObjectSlot",
+      "address": "0x00917AFC",
+      "kind": "data",
+      "identity": "GameObject::userObject slot (the local player's GameObject*): the twin of the resolves row GameObject::userObject (accessor 0x00417C70 = mov eax,[0x00917AFC]; ret) for BindEngineRows, which binds only engine_addresses rows. A data row (no guard bytes checked beyond the file address); live value matches the resolves row (Person after an eject, Wingman in a vehicle)."
+    },
+    {
+      "name": "HudViewRecord",
+      "address": "0x008EAAE0",
+      "kind": "data",
+      "identity": "ViewRecord base pointer: the constant sub_439E60 (0x00439E60: mov eax,0x008EAAE0; ret) returns, passed as the HUD pass argument by HudFrameStep."
+    },
+    {
       "name": "LegacyTextEditorFocusLookup",
       "address": "0x00823CE0",
       "expected": "55 8B EC 83 EC 08 A1 40 1B CC 02",

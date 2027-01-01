@@ -29,6 +29,8 @@
 
 #include "hud_visibility.h"
 #include "hud_visibility_policy.h"
+#include "bzr_hooks_internal.h"
+#include "bzr_options_ui.h"
 #include "game_state.h"
 #include "hook_engine.h"
 #include "iat_patch.h"
@@ -148,6 +150,9 @@ namespace BZROpenShim::HudVisibility
             return gate;
         }
 
+        constexpr unsigned kScanF1 = 0x3B;
+        bool FilterShiftF1Key(const Policy::KeyMessage& key);
+
         // True when the message must be dropped.
         bool FilterKeyMessage(UINT msg, WPARAM, LPARAM lParam)
         {
@@ -159,12 +164,14 @@ namespace BZROpenShim::HudVisibility
             key.msg = msg;
             key.scanCode = (bits >> 16) & 0xFFu;
             key.extended = (bits & (1UL << 24)) != 0;
-            if (!Policy::IsChordKey(key))
-                return false;
             key.autorepeat = (bits & (1UL << 30)) != 0;
             key.ctrl = GetKeyState(VK_CONTROL) < 0;
             key.shift = GetKeyState(VK_SHIFT) < 0;
             key.alt = GetKeyState(VK_MENU) < 0;
+            if (key.scanCode == kScanF1 && !key.extended)
+                return FilterShiftF1Key(key);
+            if (!Policy::IsChordKey(key))
+                return false;
 
             // The game-state reads only matter for a fresh Ctrl+= press.
             const bool freshChord = (msg == Policy::kWmKeyDown || msg == Policy::kWmSysKeyDown) &&
@@ -253,6 +260,193 @@ namespace BZROpenShim::HudVisibility
                      Policy::kChordText, ctx.found, prev);
         }
 
+        // ---- On-foot HUD (Shift+F1): the vehicle HUD in the pilot view ------
+        // Stock Redux draws no HUD on foot. The on-foot camera 0x7C7450 sets
+        // view code 0xC (list 12 is empty) and the mission frame listener sets
+        // app mode 4 (0x7C645D); the frame step 0x618270 then calls 0x618130
+        // with the HUD-pass argument cleared (arg2 = 0) and its pass block
+        // also needs g_8fe240 == 1, so 0x6175C0 / 0x682540 never run. Pressing
+        // Shift+F3 (FRONT_VIEW) at that point leaves the on-foot view and
+        // shows the view-1 list. Shift+F1 instead keeps the first-person
+        // camera: the frame step is hooked and, while the toggle is on and
+        // the user object is a Person, the same two calls the stock pass makes
+        // (0x6175C0 with the view record pointer 0x8EAAE0, then 0x682540) run
+        // with the view-1 state (0x8EAAD8 = 1, 0x8FE240 = 1) for the duration
+        // of the call, restoring both afterwards.
+        // Kill switch: OPENSHIM_DISABLE_ONFOOT_HUD=1.
+        using FnHudFrameStep = uint32_t(__cdecl*)(uint32_t, uint32_t);
+        using FnHudPassFrame = uint32_t(__cdecl*)(uint32_t);
+        using FnHudPassPresent = uint32_t(__cdecl*)();
+
+        constexpr size_t kHudFrameStepSteal = 13; // push ebp; mov ebp,esp; mov dword [0x9183E0],0
+
+        Policy::KeyLatch g_shiftF1Latch;
+        std::atomic<bool> g_pilotHud{false};
+        std::atomic<bool> g_pilotHudToggle{false};
+
+        InlineDetour32 g_frameStepDetour;
+        FnHudFrameStep g_frameStepOrig = nullptr;
+        FnHudPassFrame g_hudPassFrame = nullptr;
+        FnHudPassPresent g_hudPassPresent = nullptr;
+        uint32_t g_hudFrameStepAddr = 0;
+        uint32_t g_hudPassFrameAddr = 0;
+        uint32_t g_hudPassPresentAddr = 0;
+        uint32_t g_hudViewRecordViewAddr = 0;
+        uint32_t g_hudAppModeAddr = 0;
+        uint32_t g_hudUserObjectSlotAddr = 0;
+        uint32_t g_hudViewRecordAddr = 0;
+        bool g_onFootHudAttempted = false;
+        bool g_onFootHudInstalled = false;
+        bool g_onFootHudPassLogged = false;
+
+        bool ReadUserObjectSlot(void*& out) noexcept
+        {
+            out = nullptr;
+            if (!g_hudUserObjectSlotAddr)
+                return false;
+            __try
+            {
+                out = *reinterpret_cast<void* const*>(
+                    static_cast<uintptr_t>(g_hudUserObjectSlotAddr));
+                return out != nullptr;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                out = nullptr;
+                return false;
+            }
+        }
+
+        bool OnFootNow() noexcept
+        {
+            void* user = nullptr;
+            return ReadUserObjectSlot(user) && Hooks::IsPilotOnFoot(user);
+        }
+
+        void RunPilotHudPass() noexcept
+        {
+            if (!g_hudPassFrame || !g_hudPassPresent || !g_hudViewRecordViewAddr || !g_hudAppModeAddr)
+                return;
+            int* view = nullptr;
+            int* app = nullptr;
+            int savedView = 0;
+            int savedApp = 0;
+            bool swapped = false;
+            __try
+            {
+                view = reinterpret_cast<int*>(static_cast<uintptr_t>(g_hudViewRecordViewAddr));
+                app = reinterpret_cast<int*>(static_cast<uintptr_t>(g_hudAppModeAddr));
+                savedView = *view;
+                savedApp = *app;
+                *view = 1;
+                *app = 1;
+                swapped = true;
+                g_hudPassFrame(g_hudViewRecordAddr);
+                g_hudPassPresent();
+                *view = savedView;
+                *app = savedApp;
+                swapped = false;
+                if (!g_onFootHudPassLogged)
+                {
+                    g_onFootHudPassLogged = true;
+                    LogShimA(LogLevel::Info, "hudvisibility",
+                             "on-foot HUD: view %d drawn as list 1 for one frame (saved app %d)",
+                             savedView, savedApp);
+                }
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+            }
+            if (swapped)
+            {
+                __try
+                {
+                    *view = savedView;
+                    *app = savedApp;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                }
+            }
+        }
+
+        uint32_t __cdecl HudFrameStepHook(uint32_t arg1, uint32_t arg2)
+        {
+            const uint32_t result = g_frameStepOrig ? g_frameStepOrig(arg1, arg2) : 0;
+            if (arg2 == 0 && g_pilotHud.load(std::memory_order_acquire) && OnFootNow())
+                RunPilotHudPass();
+            return result;
+        }
+
+        void EnsureOnFootHud()
+        {
+            if (g_onFootHudAttempted)
+                return;
+            g_onFootHudAttempted = true;
+            const HookEngine::EngineRow rows[] = {
+                { "HudFrameStep", &g_hudFrameStepAddr },
+                { "HudPassFrame", &g_hudPassFrameAddr },
+                { "HudPassPresent", &g_hudPassPresentAddr },
+                { "HudViewRecordView", &g_hudViewRecordViewAddr },
+                { "HudAppMode", &g_hudAppModeAddr },
+                { "GameObjectUserObjectSlot", &g_hudUserObjectSlotAddr },
+                { "HudViewRecord", &g_hudViewRecordAddr },
+            };
+            if (!HookEngine::BindEngineRows("On-foot HUD", rows))
+            {
+                LogShimA(LogLevel::Warn, "hudvisibility",
+                         "on-foot HUD (Shift+F1) unavailable: engine rows did not bind");
+                return;
+            }
+            if (EnvFlagEnabled("OPENSHIM_DISABLE_ONFOOT_HUD"))
+            {
+                LogShimA(LogLevel::Info, "hudvisibility", "on-foot HUD (Shift+F1) disabled by environment");
+                return;
+            }
+            if (!InstallInlineDetour32(g_frameStepDetour, static_cast<uintptr_t>(g_hudFrameStepAddr),
+                                       reinterpret_cast<void*>(&HudFrameStepHook), kHudFrameStepSteal, nullptr, 0))
+            {
+                LogShimA(LogLevel::Warn, "hudvisibility",
+                         "on-foot HUD: frame step detour failed at 0x%08X", g_hudFrameStepAddr);
+                return;
+            }
+            g_frameStepOrig = reinterpret_cast<FnHudFrameStep>(g_frameStepDetour.trampoline);
+            g_hudPassFrame = reinterpret_cast<FnHudPassFrame>(static_cast<uintptr_t>(g_hudPassFrameAddr));
+            g_hudPassPresent = reinterpret_cast<FnHudPassPresent>(static_cast<uintptr_t>(g_hudPassPresentAddr));
+            g_onFootHudInstalled = true;
+            LogShimA(LogLevel::Info, "hudvisibility",
+                     "on-foot HUD ready: Shift+F1 toggles the vehicle HUD in the pilot view (frame step 0x%08X hooked)",
+                     g_hudFrameStepAddr);
+        }
+
+        // True when the message must be swallowed.
+        bool FilterShiftF1Key(const Policy::KeyMessage& key)
+        {
+            const bool down = key.msg == Policy::kWmKeyDown || key.msg == Policy::kWmSysKeyDown;
+            const bool up = key.msg == Policy::kWmKeyUp || key.msg == Policy::kWmSysKeyUp;
+            if (!down && !up)
+                return false;
+            if (up)
+            {
+                if (g_shiftF1Latch.swallowed)
+                {
+                    g_shiftF1Latch.swallowed = false;
+                    return true;
+                }
+                return false;
+            }
+            if (key.autorepeat)
+                return g_shiftF1Latch.swallowed;
+            g_shiftF1Latch.swallowed = false;
+            if (!key.shift || key.ctrl || key.alt)
+                return false;
+            if (!g_onFootHudInstalled || !OnFootNow())
+                return false;
+            g_shiftF1Latch.swallowed = true;
+            g_pilotHudToggle.store(true, std::memory_order_release);
+            return true;
+        }
+
         void SetHidden(bool hide)
         {
             int current = 0;
@@ -310,6 +504,16 @@ namespace BZROpenShim::HudVisibility
         if (!Bind())
             return;
         EnsureKeyFilters();
+        EnsureOnFootHud();
+
+        if (g_pilotHudToggle.exchange(false, std::memory_order_acq_rel))
+        {
+            const bool nowOn = !g_pilotHud.load(std::memory_order_acquire);
+            g_pilotHud.store(nowOn, std::memory_order_release);
+            if (!nowOn)
+                g_onFootHudPassLogged = false;
+            LogShimA(LogLevel::Info, "hudvisibility", "on-foot HUD (Shift+F1) %s", nowOn ? "on" : "off");
+        }
 
         if (g_toggleRequested.exchange(false, std::memory_order_acq_rel))
             SetHidden(!g_hidden.load(std::memory_order_acquire));
