@@ -898,6 +898,24 @@ int main()
               "6n: queue off chosen after the revision is respected");
     }
 
+    // 6o. revision 14 -> 15: AutoSave is on by default; only the shipped 0 moves.
+    {
+        fs::path canonical = tmpRoot / "canonical6o.ini";
+        WriteLines(canonical, MakeCanonicalLines());
+        fs::path shipped = tmpRoot / "rev14_autosave_off.ini";
+        WriteLines(shipped, {
+            "; OpenShimPresetRevision = 14",
+            "",
+            "[AutoSave]",
+            "Enabled = 0",
+        });
+        auto r = MigratePresetFileIfNeeded(shipped, canonical);
+        Check(r.action == MigrationAction::SurgicalFixed && r.fromRevision == 14,
+              "6o: revision 14 file is migrated");
+        Check(FileContains(shipped, "Enabled = 1"),
+              "6o: shipped AutoSave off moves to on");
+    }
+
     // 7. unknown/custom file -> untouched
     {
         fs::path custom = tmpRoot / "custom.ini";

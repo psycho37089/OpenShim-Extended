@@ -111,6 +111,12 @@
 //                 Gameplay/RtsPowerRange          = 1  (was 0)
 //              Only the old shipped 0 moves; a player's own value is kept.
 //
+//   Revision 15: AutoSave turned on by default at the user's request on
+//              2026-12-31 (the preset shipped AutoSave/Enabled = 0, so a clean
+//              install re-seeded it off):
+//                 AutoSave/Enabled = 1  (was 0)
+//              Only the old shipped 0 moves.
+//
 // Migration policy is implemented here so it works for:
 //   - Campaign Reimagined Workshop users
 //   - standalone OpenShim releases
@@ -125,7 +131,7 @@
 namespace BZROpenShim
 {
 
-    constexpr int kCurrentPresetRevision = 14;
+    constexpr int kCurrentPresetRevision = 15;
     constexpr int kLegacyBadPresetRevision = 1;
 
     // SHA-256 of the exact e81d8b0a player preset as a Windows checkout

@@ -812,7 +812,10 @@ namespace BZROpenShim
                 return;
             s_ConfigRead = true;
 
-            bool enabled = false;
+            // 1.1.0.311: on unless the ini says otherwise - the preset never
+            // carried this key, so a clean install left the shim AI helpers
+            // (expansion, sorties, wave, defence) off and the AI passive.
+            bool enabled = true;
             std::string text;
             if (TryGetUserConfigString("Gameplay", "AiCommander", text))
                 enabled = std::atoi(text.c_str()) != 0;

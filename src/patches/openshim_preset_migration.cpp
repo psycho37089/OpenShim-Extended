@@ -416,6 +416,13 @@ namespace BZROpenShim
             { "Gameplay", "RtsPowerRange", "0", "1" },
         };
 
+        // Revision 14 -> 15: AutoSave turned on by default at the user's
+        // request on 2026-12-31 (the preset shipped it off). Only the old
+        // shipped 0 moves.
+        const SurgicalEntry kRevision14SurgicalTable[] = {
+            { "AutoSave", "Enabled", "0", "1" },
+        };
+
         // Narrow fixups that apply when migrating away from `fromRevision`:
         // that revision's table and every later one, in order, so a file
         // several revisions behind collects each step. Empty for an unknown
@@ -468,6 +475,9 @@ namespace BZROpenShim
             if (fromRevision <= 13)
                 append(kRevision13SurgicalTable,
                        sizeof(kRevision13SurgicalTable) / sizeof(kRevision13SurgicalTable[0]));
+            if (fromRevision <= 14)
+                append(kRevision14SurgicalTable,
+                       sizeof(kRevision14SurgicalTable) / sizeof(kRevision14SurgicalTable[0]));
             return entries;
         }
 
