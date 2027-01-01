@@ -175,17 +175,18 @@ The OpenShim engine patch suite (build 1.1.0.309, upstream v1.0.0.90 base); ever
 
 [b]Lag in big battles?[/b] The one real win: turn [b]GLOW[/b] off (Options → Graphics) — it redraws the whole scene 4 extra times per frame, the biggest cost at 1,000+ units. [b]SkipNonEmissiveGlow=1[/b] in openshim.ini is lighter.
 
-[b]New in 1.1.0.308[/b]
+[b]New in 1.1.0.309[/b]
 [list]
-[*][b]Units stop hitting walls[/b] — a move order over a steep slope is routed around it, and units end exactly where you clicked.
-[*][b]Scavengers skip scrap behind walls[/b] — a pile behind a climb is no longer scored.
-[*][b]AI builds up its base[/b] — a gun-tower belt around the recycler, towers and barracks at outposts, faster factory orders, rotating constructor builds.
-[*][b]APCs and walkers hunt like tanks[/b] — reachable targets, roaming spots between them.
-[*][b]Your units obey only you[/b] — no auto-hunt, no attack on a friendly, no stale attack after a resupply.
-[*][b]Pods collect from 60 m[/b] — repair/ammo pods from twice as far.
+[*][b]Crash fix[/b] — the 1.1.0.308 start-up crash with the Workshop item is fixed.
+[*][b]Units stop hitting walls[/b] — a move order over a steep slope is routed around it and units land where you clicked.
+[*][b]Scavengers skip scrap behind walls[/b] — a pile behind a climb is not scored.
+[*][b]AI builds up its base[/b] — a gun-tower belt around the recycler, towers and barracks at outposts, faster factory orders.
+[*][b]APCs and walkers hunt like tanks[/b] — reachable targets and roaming spots.
+[*][b]Your units obey only you[/b] — no auto-hunt, no friendly fire, no stale attack after resupply.
+[*][b]Pods collect from 60 m[/b] — twice as far.
 [*][b]Smoother big battles[/b] — faster culling; the glow/fog/shadow cuts default on.
-[*][b]Shift+F1[/b] — shows the vehicle HUD while you are on foot as the pilot.
-[*][b]Includes 1.1.0.274–1.1.0.307[/b] — crash fix, turrets hold their post, outpost towers, staged AI attacks, faster AI production, silos at scrap piles, howitzer reach, CPU Affinity, Vulkan DXVK fix.
+[*][b]Shift+F1[/b] — vehicle HUD on foot as the pilot.
+[*][b]Includes 1.1.0.274–1.1.0.307[/b] — turrets hold their post, outpost towers, staged AI attacks, faster AI production, silos at scrap piles, howitzer reach, CPU Affinity, Vulkan DXVK fix.
 [/list]
 
 [b]New in 1.1.0.273[/b]
